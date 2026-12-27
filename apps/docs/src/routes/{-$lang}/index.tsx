@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { Sky, Terraces } from "@/components/landing/Horizon";
 import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
+import { usePageAnalytics } from "@/lib/analytics";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
@@ -102,6 +103,7 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 }
 
 function Home() {
+	usePageAnalytics("/");
 	const guide = useRef<HTMLDivElement>(null);
 	const locale = useLocale();
 	const options = baseOptions(locale);

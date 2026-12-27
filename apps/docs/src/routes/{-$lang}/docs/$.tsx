@@ -20,7 +20,9 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
 
 import { CommunityLinks } from "@/components/community-links";
+import { Feedback } from "@/components/feedback";
 import { RecipeBook, Toast } from "@/components/toast";
+import { usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
 import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
@@ -127,6 +129,8 @@ function Content({
 	path: string;
 	meta: { title: string; description?: string };
 }) {
+	const canonicalPage = localizedPath(url, "en");
+	usePageAnalytics(canonicalPage);
 	const page = pages.getPage(path);
 	if (!page) {
 		throw new Error(`unknown page: ${path}`);
@@ -166,6 +170,7 @@ function Content({
 					}}
 				/>
 			</DocsBody>
+			<Feedback key={url} page={canonicalPage} />
 		</DocsPage>
 	);
 }

@@ -28,7 +28,8 @@
     "react-dom": "^19.3.1",
     "shiki": "^4.6.1",
     "three": "0.187.0",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.3",
@@ -61,7 +62,6 @@
     "typescript": "catalog:",
     "vfile": "6.0.3",
     "vite-plus": "catalog:",
-    "wrangler": "^4.176.0",
-    "zod": "catalog:"
+    "wrangler": "^4.176.0"
   }
 }

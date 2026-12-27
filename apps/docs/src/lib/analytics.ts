@@ -1,0 +1,72 @@
+import { useEffect } from "react";
+
+import type { DocsEvent } from "./collector";
+import { localeFromPath, localizedPath } from "./locales";
+
+const destinations = new Map<string, "github" | "discord" | "npm">([
+	["github.com", "github"],
+	["discord.gg", "discord"],
+	["www.npmjs.com", "npm"],
+]);
+
+export function track(action: DocsEvent) {
+	if (
+		location.origin !== "https://crustjs.com" ||
+		navigator.doNotTrack === "1" ||
+		("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
+	) {
+		return;
+	}
+	void fetch("/api/telemetry", {
+		method: "POST",
+		headers: { "content-type": "application/json" },
+		credentials: "omit",
+		referrerPolicy: "no-referrer",
+		redirect: "error",
+		keepalive: true,
+		body: JSON.stringify({ locale: localeFromPath(location.pathname), action }),
+	}).catch(() => undefined);
+}
+
+function isElement(target: EventTarget | null): target is Element {
+	return target !== null && "closest" in target;
+}
+
+// Use the published page URL from the loader, never an arbitrary browser URL.
+export function usePageAnalytics(page: string) {
+	useEffect(() => {
+		function click(event: MouseEvent) {
+			const link = isElement(event.target) && event.target.closest("a");
+			if (!link) {
+				return;
+			}
+			if (
+				link.origin === location.origin &&
+				localizedPath(link.pathname, "en") === "/docs/quick-start"
+			) {
+				track({ event: "quick_start_click", page });
+			} else {
+				const destination = destinations.get(link.hostname);
+				if (destination) {
+					track({ event: "outbound_click", page, destination });
+				}
+			}
+		}
+		document.addEventListener("click", click, true);
+		// Fumadocs marks its copy button only after the clipboard write succeeds.
+		const copies = new MutationObserver((changes) => {
+			for (const { target } of changes) {
+				if (isElement(target) && target.matches("figure.shiki button[data-checked]")) {
+					track({ event: "code_copy", page });
+				}
+			}
+		});
+		if (page !== "/") {
+			copies.observe(document.body, { subtree: true, attributeFilter: ["data-checked"] });
+		}
+		return () => {
+			document.removeEventListener("click", click, true);
+			copies.disconnect();
+		};
+	}, [page]);
+}

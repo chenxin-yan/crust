@@ -14,6 +14,7 @@ import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ApiGithubStarsRouteImport } from './routes/api/github-stars'
+import { Route as ApiTelemetryRouteImport } from './routes/api/telemetry'
 import { Route as Char123LangChar125IndexRouteImport } from './routes/{-$lang}/index'
 import { Route as Char123LangChar125DocsDotmdRouteImport } from './routes/{-$lang}/docs[.]md'
 import { Route as ApiSearchChar123localeChar125DotjsonRouteImport } from './routes/api/search/{$locale}[.]json'
@@ -43,6 +44,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const ApiGithubStarsRoute = ApiGithubStarsRouteImport.update({
   id: '/api/github-stars',
   path: '/api/github-stars',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiTelemetryRoute = ApiTelemetryRouteImport.update({
+  id: '/api/telemetry',
+  path: '/api/telemetry',
   getParentRoute: () => rootRouteImport,
 } as any)
 const Char123LangChar125IndexRoute = Char123LangChar125IndexRouteImport.update({
@@ -81,6 +87,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
@@ -93,6 +100,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
@@ -106,6 +114,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
@@ -120,6 +129,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
     | '/{-$lang}/'
     | '/api/search/{$locale}.json'
@@ -132,6 +142,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
     | '/{-$lang}'
     | '/api/search/{$locale}.json'
@@ -144,6 +155,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
     | '/{-$lang}/'
     | '/api/search/{$locale}.json'
@@ -157,6 +169,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiGithubStarsRoute: typeof ApiGithubStarsRoute
+  ApiTelemetryRoute: typeof ApiTelemetryRoute
   Char123LangChar125DocsDotmdRoute: typeof Char123LangChar125DocsDotmdRoute
   Char123LangChar125IndexRoute: typeof Char123LangChar125IndexRoute
   ApiSearchChar123localeChar125DotjsonRoute: typeof ApiSearchChar123localeChar125DotjsonRoute
@@ -199,6 +212,13 @@ declare module '@tanstack/react-router' {
       path: '/api/github-stars'
       fullPath: '/api/github-stars'
       preLoaderRoute: typeof ApiGithubStarsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/telemetry': {
+      id: '/api/telemetry'
+      path: '/api/telemetry'
+      fullPath: '/api/telemetry'
+      preLoaderRoute: typeof ApiTelemetryRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/{-$lang}/': {
@@ -245,6 +265,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiGithubStarsRoute: ApiGithubStarsRoute,
+  ApiTelemetryRoute: ApiTelemetryRoute,
   Char123LangChar125DocsDotmdRoute: Char123LangChar125DocsDotmdRoute,
   Char123LangChar125IndexRoute: Char123LangChar125IndexRoute,
   ApiSearchChar123localeChar125DotjsonRoute:

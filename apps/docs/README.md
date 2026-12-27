@@ -61,6 +61,17 @@ Local checks use the checked-in translations. A new English message key can caus
 
 The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. A missing index would force the Worker to build it on demand, which can exceed Cloudflare’s resource limits. The build fails if any index is missing or empty.
 
+## Usage events
+
+The docs Worker accepts POSTs at `/api/telemetry` from the site and the official `crust` CLI. Without a project token it drops events. No build-time key or browser SDK is needed.
+
+1. Create a dedicated **US** PostHog project on the free plan. Under **Settings → Project → IP data capture configuration**, enable **Discard client IP data**. Disable GeoIP enrichment and leave session replay and cookieless server hashing off. Keep the one-year retention and restrict project access to maintainers. Check [the public notice](content/docs/telemetry.mdx) before enabling collection.
+2. Check that rate-limit namespace `731094` is unused by other Workers on the account. Keep request logging off for this endpoint. Deploy the Worker with the rate-limit binding before releasing the CLI.
+3. In the Cloudflare dashboard, add `POSTHOG_PROJECT_TOKEN` as a secret on the production `crust-docs` Worker. Use the PostHog **project token** (`phc_…`), not a personal API key. Remove the secret to stop forwarding. Clients can still contact the Worker.
+4. Verify a landing-page copy in PostHog's activity feed. Check that the only application properties are manager and locale, with no IP, geo or person profile. Use total events, not unique users: every event has a different ID.
+
+For CLI trends, break down `command_finished` by command, version, outcome and duration. For docs, compare `search_completed` by results and locale with `search_result_selected`, and group `docs_feedback` by page and helpfulness. Delivery is best effort and the endpoint is public: counts can be incomplete or spoofed. Cloudflare Web Analytics remains separate.
+
 ## Validation
 
 The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.

@@ -2,6 +2,7 @@ import { T, useGT } from "gt-tanstack-start";
 import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
 import { siteConfig } from "@/lib/seo";
@@ -25,6 +26,10 @@ export function CopyButton({ text }: { text: string }) {
 		try {
 			await navigator.clipboard.writeText(text);
 			setStatus("copied");
+			const manager = text.split(" ", 1)[0];
+			if (manager === "npm" || manager === "pnpm" || manager === "yarn" || manager === "bun") {
+				track({ event: "install_copy", manager });
+			}
 		} catch {
 			setStatus("error");
 		}

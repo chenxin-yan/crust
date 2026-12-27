@@ -2,6 +2,8 @@
 
 ## Choose what runs on the user's machine
 
+The `crust` build tool can report interactive usage after a first-run notice. Inspect with `crust telemetry`, or set `CRUST_TELEMETRY=0` for one run. Do not change the user's saved preference unless asked. This does not add telemetry to the built app.
+
 Use `crustjs` in the app and `@crustjs/cli` as a local dev dependency. The build CLI runs on Node.js and needs `bun` on `PATH` even for Node targets. Check installed `crust build --help` for flags. In `package.json`:
 
 - Map each `bin` key to its executable source entry. The key must match the corresponding `defineCommand(name)` root. Keep definitions deterministic: preparation needs to discover the same commands as a normal run. Move network calls, credential reads and costly action-only imports into the action or lazy Context setup.

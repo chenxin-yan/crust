@@ -1,0 +1,51 @@
+---
+title: Usage and privacy
+description: Control Crust CLI telemetry and see what the documentation site reports.
+---
+
+## Turn off CLI telemetry
+
+```sh
+crust telemetry disable
+```
+
+This saves a preference for your user across projects. Run `crust telemetry` to check the setting and its source, or `crust telemetry enable` to turn it back on. These commands never report themselves.
+
+For one invocation, set `CRUST_TELEMETRY=0`. To opt out across tools that support it, set `DO_NOT_TRACK=1` in your environment. The [telemetry settings](/docs/modules/extensions/telemetry#when-it-sends) apply in this order: `DO_NOT_TRACK`, `CRUST_TELEMETRY`, saved preference, then the default (on). In particular, `CRUST_TELEMETRY=1` overrides a saved opt-out, but not `DO_NOT_TRACK=1`.
+
+## What the CLI reports
+
+The first eligible interactive run prints a notice on stderr instead of sending an event. Later runs of `crust build`, `crust combine` and `crust publish` can send one event each so maintainers can compare usage, failures and performance across releases. For example:
+
+```json
+{
+  "event": "command_finished",
+  "command": "build",
+  "version": "0.15.1",
+  "outcome": "completed",
+  "duration": "1-5s"
+}
+```
+
+The outcome is `completed` or `failed` (including cancellations). Duration ranges are under 1 second, 1 to under 5 seconds, 5 to under 30 seconds and 30 seconds or more. The event excludes arguments, flag values, paths, project files, environment values, error text and machine identifiers.
+
+- Run an eligible command with `CRUST_TELEMETRY_DEBUG=1` to print the event to stderr instead of sending it. The command itself still runs. Opt-outs also disable this preview.
+- The setting permits reporting, but the CLI skips CI (`CI` set to a nonempty value other than `0` or `false`), redirected input or output, `--json`, help and version requests. The CLI does not queue or retry events.
+- The [update check](/docs/modules/extensions/update-notifier) is separate. Set `NO_UPDATE_NOTIFIER=1` to skip it.
+- This does not instrument `create-crust`, the programmatic `build()` API, the framework or the CLIs you build with it.
+
+## Documentation site
+
+Cloudflare Web Analytics measures traffic and page performance. Separately, the site reports these interactions to help maintainers improve the guides and examples:
+
+- Install command copies (package manager), Quick start clicks and clicks to GitHub, Discord or npm
+- Code block copies and yes/no feedback on a page
+- Search results when closing search (none, one or many) and whether a result was selected
+
+These events include the site language and, where applicable, the published page path. Searches run locally. The site does not send search terms, copied content, URL parameters or fragments in these events. To skip these interaction events, enable Global Privacy Control or Do Not Track in your browser. The CLI settings do not control the website.
+
+## Where events go
+
+The CLI and site send events over HTTPS to `crustjs.com/api/telemetry`. Cloudflare processes the connection and uses the IP address to rate-limit requests. The Worker checks each event against an allowlist and forwards accepted fields to PostHog Cloud US with a new random ID for each event. It does not copy request headers into the event. Network providers can process connection metadata.
+
+Crust maintainers use event counts, not per-person histories. The PostHog project uses the free plan (one year of retention), with person profiles, IP storage and geolocation enrichment disabled for these events. No session recordings or tracking cookies are used for these events.
