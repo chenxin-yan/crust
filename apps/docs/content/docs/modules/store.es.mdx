@@ -38,7 +38,7 @@ Un almacén como este reemplaza el archivo completo en cada `write()`. Para modi
 - El JSON mal formado y las raíces que no son objetos se rechazan con `PARSE` (nunca se recurre a los valores predeterminados); `write()` reemplaza un archivo así.
 - Los archivos del almacén deben ser archivos regulares (o enlaces simbólicos a archivos regulares, salvo que se use un [bloqueo estricto](#strict-lock)) de menos de 16 MiB. La lectura de un archivo no regular o de más de 16 MiB se rechaza con `PATH` sin leer más allá del límite.
 - Una mutación cuya salida serializada supere los 16 MiB se rechaza con `VALIDATION` (un problema con `path: ""`) y deja el archivo intacto.
-- Las escrituras reemplazan el archivo de forma atómica. En Unix, conservan el propietario y el modo existentes a menos que `access` establezca bits de modo.
+- Las escrituras reemplazan el archivo de forma atómica. Escribir en un enlace simbólico a un archivo reemplaza el enlace, no el archivo al que apunta. En Unix, al reemplazar archivos normales se conservan el propietario y el modo, a menos que `access` establezca bits de modo.
 - `store.filePath` es la ruta absoluta del archivo.
 
 ### Lectura sin lanzar excepciones [#reading-without-throwing]
@@ -57,16 +57,11 @@ Un campo del núcleo con `required: true` debe estar presente en el archivo (no 
 
 ## Bloqueos [#locks]
 
-Un store sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo completo de forma atómica: prevalece la última escritura y el código de bloqueo no se incluye en los bundles. Para modificar partes de un archivo compartido de forma segura entre procesos, pasa un `lock` para habilitar `update()` y `patch()`:
+Un almacén sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo completo de forma atómica: prevalece la última escritura y el código de bloqueo no se incluye en los bundles. Para modificar partes de un archivo compartido de forma segura entre procesos, pasa un `lock` para habilitar `update()` y `patch()`:
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| Bloqueo        | Para                                                                               |
-| -------------- | ---------------------------------------------------------------------------------- |
-| `fileLock()`   | Archivos compartidos por varios procesos, como los de configuración.               |
-| `strictLock()` | Archivos privados que nunca deben perder una actualización, como las credenciales. |
-
-`lock` solo acepta `fileLock()` o `strictLock()` de la misma instancia de `@crustjs/store` (con cualquier otro valor, lanza `DEFINITION`).
+Ambos bloqueos serializan las actualizaciones. Usa `fileLock()` para ajustes compartidos o [`strictLock()`](#strict-lock) para archivos privados que necesitan comprobaciones adicionales del sistema de archivos. Importa el bloqueo y `createStore` de la misma instancia de `@crustjs/store`; de lo contrario, la creación falla con `DEFINITION`.
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
@@ -83,7 +78,7 @@ Un store sin bloqueo solo reemplaza (`write()`) o elimina (`reset()`) su archivo
 
 ### Bloqueo estricto [#strict-lock]
 
-`strictLock()` está pensado para archivos privados que nunca deben perder una actualización, como las credenciales. Añade comprobaciones de enlaces simbólicos, directorios y archivos al protocolo de bloqueo compartido y rechaza los destinos inseguros con `PATH` (`details.reason`):
+`strictLock()` añade comprobaciones de enlaces simbólicos, directorios y archivos al protocolo de bloqueo compartido y rechaza los destinos inseguros con `PATH` (`details.reason`):
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 

@@ -130,11 +130,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## Salida silenciosa [#quiet-output]
 
-Los errores siempre se muestran. Para que los usuarios puedan ocultar la salida opcional, como las líneas de progreso, define un flag `--quiet` en un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) y compruébalo en los comandos que lo usen con [`.use()`](/es/docs/guide/contexts#use-from-a-reusable-command):
+Los errores siempre se muestran. Para que los usuarios puedan ocultar la salida opcional, como las líneas de progreso, define un flag `--quiet` en un [Context](/es/docs/guide/contexts#flags-owned-by-a-context) y compruébalo en los comandos que lo usen con [`.use()`](/es/docs/guide/contexts#declare-dependencies):
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-Cada comando decide qué omitir; `--quiet` solo se acepta en los comandos que proporcionan `quiet` (y en sus hijos inline) o que declaran `.use(quiet)`, y las Extensions conservan su propia salida.
+Cada comando decide qué omitir; `--quiet` solo se acepta en los comandos que declaran `.use(quiet)`, y las extensiones conservan su propia salida.
 
 ## Cancelación [#cancellation]
 
@@ -170,15 +170,16 @@ Crust notifica sus propios fallos como [`CrustError`](/es/docs/api/errors): coma
 - `toJSON()` devuelve `{ code, message, details }` (`details` es `undefined` cuando no existe y `JSON.stringify()` lo omite).
 - No lances `CrustError` para tus propios fallos: sus códigos describen los de Crust. Lanza un `Error` o [tu propia clase](#define-error-classes).
 
-### Los errores nunca muestran los valores [#errors-never-echo-values]
+### Mantén los secretos fuera de los errores [#errors-never-echo-values]
 
-Los errores propios de Crust sobre el valor de un argumento o flag nunca imprimen ese valor, ni en el mensaje, ni en `details`, ni en `cause`. Solo indican el nombre del argumento o flag y, si el valor procede de una variable de entorno, también el de esa variable. Así, un secreto leído del entorno no acaba en los logs de CI ni en las transcripciones de agentes:
+Para los secretos, mejor usa [variables de entorno](/es/docs/guide/arguments-and-flags#environment-variables), stdin o preguntas de contraseña. Los errores de conversión integrados indican la entrada y su variable de entorno, pero nunca imprimen el valor de la variable:
 
 ```sh
 $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
 
+- **Sugerencias de sintaxis:** si falla la conversión de `-x=value`, el mensaje puede repetir `value` al sugerir `-x value`.
 - **Tokens sin correspondencia:** los comandos desconocidos y los argumentos posicionales de más se muestran tal cual para que cualquier errata quede a la vista.
 - **Tus propios mensajes:** los errores que lance un `parse` personalizado y los mensajes de incidencias de Standard Schema se imprimen tal como están escritos, así que eres tú quien debe asegurarse de que no incluyan secretos.
 

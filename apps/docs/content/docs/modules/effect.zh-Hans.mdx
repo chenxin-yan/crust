@@ -25,24 +25,24 @@ npm install crustjs @crustjs/effect effect@4
 
 ## 如何协同工作 [#how-it-fits]
 
-每次调用 `handler()` 都会运行一个 Effect 程序，并为其提供命令路径上的所有 `layer()`。程序结束后，这些 Layer 会由 Crust 常规的 Context 清理流程释放。
+每次调用 `handler()` 都会运行一个 Effect 程序，并为其提供该命令通过 `.use()` 声明的所有 `layer()` Context。程序结束后，这些 Layer 会由 Crust 常规的 Context 清理流程释放。
 
 | 边界                          | Crust 侧                               | Effect 侧                                          |
 | ----------------------------- | -------------------------------------- | -------------------------------------------------- |
 | action                        | `.action(handler(fn))`                 | `fn` 返回一个 Effect，或本身是生成器 (`function*`) |
 | 基于 Layer 的 Context         | `.provide(db())`、`.use(db)`、`ctx.db` | `yield* Db`：服务会自动注入                        |
 | 程序内的普通 Context          | `defineContext("config").setup(…)`     | `yield* service(config)`                           |
-| 程序中会抛出异常的 Crust 代码 | 提示、`CrustError`、`AbortError`       | `tryCrust(() => …)`：转为带标签的失败或中断        |
+| 程序中会抛出异常的 Crust 代码 | 内置的 `CrustError`、`AbortError`      | `tryCrust(() => …)`：转为带标签的失败或中断        |
 | Effect schema                 | `.result(…)`、`schema: …`              | `standardSchema(S)`：校验与 JSON Schema            |
 
 ### 错误结果 [#error-outcomes]
 
-| 程序结果                         | 用户看到的内容                                                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 成功                             | action 以该值 resolve                                                                                                                   |
-| `Fail` 且携带带标签的 Crust 错误 | 重新抛出被包装的 `CrustError`；Core 会像 action 直接抛出该错误一样进行渲染                                                              |
-| 其他 `Fail` 或 `Die`             | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误在 `1`–`255` 范围内的整数 `exitCode`)                                           |
-| 中断                             | 重新抛出 `AbortError`；Core 以退出码 130 退出 (收到 `SIGTERM` 后为 143，stdout 关闭后为 141) ，且不产生任何输出，与取消提示时的行为相同 |
+| 程序结果                         | 用户看到的内容                                                                                |
+| -------------------------------- | --------------------------------------------------------------------------------------------- |
+| 成功                             | action 以该值 resolve                                                                         |
+| `Fail` 且携带带标签的 Crust 错误 | 重新抛出被包装的 `CrustError`；Core 会像 action 直接抛出该错误一样进行渲染                    |
+| 其他 `Fail` 或 `Die`             | 原样重新抛出；按普通抛出的错误渲染 (退出码为 1，或该错误在 `1`–`255` 范围内的整数 `exitCode`) |
+| 中断                             | Core 将重新抛出的 `AbortError` 视为[取消](/zh-Hans/docs/api/errors#cancellation)              |
 
 程序和 Layer 构建会使用本次调用的 `signal` 运行，因此调用方取消、Ctrl-C 或 `SIGTERM` 都会中断它们。中断始终会转换为 `AbortError` (即使中止原因是自定义的也一样) ，并且 Layer 的终结器仍会执行。
 
@@ -55,28 +55,31 @@ npm install crustjs @crustjs/effect effect@4
 将一个已完全组合的 Layer 转换为普通的 Crust Context 工厂。其值为构建出的 `Context.Context`，类型为 `LayerValue<S>`。
 
 - 该 Layer 不能再有任何未满足的依赖：请先在 Effect 中完成组合，再传入结果。
-- 可通过 `.provide(db())` 挂载，也可在可复用的定义中通过 `.use(db)` 声明。
-- 在 handler 之外，可通过 `Context.get(await ctx.db, Db)` 读取服务。
+- 在命令或其祖先命令上通过 `.provide(db())` 提供它，并在每个 action 需要读取它的命令上声明 `.use(db)`。
+- 在处理器之外，可通过 `Context.get(await ctx.db, Db)` 读取服务。
 
 每次调用都会在一个新的 `Scope` 中构建该 Layer，并在 `postRun` 钩子执行完毕后，与其他 Context 一同关闭。
 
-- 终结器会收到 handler 的 `Exit`，因此 `Effect.acquireRelease` 的释放逻辑可以在成功时提交，在失败或中断时回滚。
+- 终结器收到的是处理器的 `Exit`，而非命令的最终结果。之后即使 `.result()` 或输出器失败，也不会回滚已成功的 Effect。如果提交操作依赖于此，请在程序内部完成校验。
 - 不经由 `handler()` 拉取的 Layer 会以 `Exit.void` 关闭。
 
 <Callout title="handler() 何时构建 Layer">
-  `handler()` action 启动时，命令路径上的所有 `layer()` Context 都会被构建，无论
-  程序是否用到。若某个 `layer()` 在子命令上被同名提供者替换，则不会被构建。普通 Context
-  仍保持惰性构建。请只将 Layer 挂载到需要它们的命令上。
+  `handler()` action 启动时，该命令通过 `.use()` 声明的所有 `layer()` Context 都会被
+  构建，无论程序是否用到其全部服务。在祖先命令上通过 `.provide()` 提供的
+  `layer()`，或在当前命令上提供但未通过 `.use()` 声明的 `layer()`，都不会被构建；被同名普通 Context
+  遮蔽的 `layer()` 同样不会被构建。普通 Context 仍保持惰性构建。
 </Callout>
 
 ## `handler(fn)` [#handlerfn]
+
+`function*` 处理器 yield 的是 Effect，而不是命令事件。如需[流式输出](/zh-Hans/docs/guide/commands#stream-events)，请改用异步生成器 action。
 
 <include lang="ts">../../../examples/modules/effect.ts#handler</include>
 
 `fn` 接收的输入与普通 action 相同，类型推断方式也相同。该 action 会 resolve 为程序的成功值。
 
-- 依赖会根据 `ServicesOf<Input>` 进行检查，其中包括命令路径上各 `layer()` Context 提供的服务，以及 `ctx` 中的每个 Context (供 `service()` 使用) 。
-- 依赖其他任何服务，或获取不在路径上的 Context，都会导致编译错误。如果普通 Context 的初始化返回的是 `Context.Context`，或者 `layer()` 没有字面量名称，则它不会提供任何服务。
+- 依赖会根据 `ServicesOf<Input>` 进行检查，其中包括 `ctx` 中各 `layer()` Context (通过 `.use()` 声明) 提供的服务，以及 `ctx` 中的每个 Context (供 `service()` 使用) 。
+- 依赖其他任何服务，或获取未通过 `.use()` 声明的 Context，都会导致编译错误。如果普通 Context 的初始化返回的是 `Context.Context`，或者 `layer()` 没有字面量名称，则它不会提供任何服务。
 
 ## `service(factory)` [#servicefactory]
 
@@ -86,7 +89,7 @@ npm install crustjs @crustjs/effect effect@4
 
 - 它与 `ctx.<name>` 一样是惰性的，多次获取会共享同一次构建。
 - 它只能在 `handler()` 内部使用：其 Effect 依赖 `HandlerInput` 和 `ContextService<Name, Value>`，两者均已导出，可用于为可复用的程序添加类型注解。
-- 命令的 `ctx` 必须包含该名称的 Context，且值类型完全一致，并已在其路径上提供或使用；否则 `handler()` 会产生编译错误。
+- 命令必须通过 `.use()` 声明该 Context，使 `ctx` 包含该名称且值类型完全一致；否则 `handler()` 会产生编译错误。
 - 若要在 `.action()` 之外定义 `handler()`，需要用它所使用的 Context 为其输入添加类型注解：`handler(function* (input: CrustCommandContext<any, any, { config: Config }>) { … })`。如果将该 handler 传给缺少这些 Context 的命令，会产生编译错误。
 - 路径上实际生效的提供者必须来自**同一个工厂** (或其 `.of(...)` 测试替身) ；若来自名称相同的其他工厂，则会在运行时抛出 `CrustDefinitionError`。
 
@@ -126,6 +129,6 @@ npm install crustjs @crustjs/effect effect@4
 每个 [Core 错误代码](/zh-Hans/docs/api/errors#codes)都有对应的 `Data.TaggedError` 类：`CrustDefinitionError`、`CrustValidationError`、`CrustParseError`、`CrustCommandNotFoundError`、`CrustEnvError` 和 `CrustOutputError`。每个类都带有 `message`、类型化的 `details` 以及 `cause` (即原始的 `CrustError`) 。`CrustTaggedError` 是这些类的联合类型。
 
 - `fromCrustError(error)` 会将捕获到的 `CrustError` 包装为其 `code` 对应的类。对于通过 `CrustErrorDetailsMap` 添加的自定义代码 (没有对应的带标签类) ，则原样重新抛出 `error`。
-- `tryCrust(thunk)` 将同步或异步 thunk 提升为 Effect：抛出的 `CrustError` 会以其对应的带标签类失败，`AbortError` 会中断 fiber，其他任何情况 (包括自定义代码没有对应带标签类的 `CrustError`) 都会成为缺陷 (defect) ，由 `handler()` 原样重新抛出。
+- `tryCrust(thunk)` 会将内置的 `CrustError` 代码映射为对应的带标签失败，`AbortError` 会中断 fiber。其他异常，包括交互式提示抛出的 `NonInteractiveError` 以及自定义代码的 `CrustError`，都会成为缺陷 (defect) ，由 `handler()` 原样重新抛出。
 
 如果这些名称与 Effect 自身的名称冲突，可以使用 `import * as CrustEffect from "@crustjs/effect"`，以免它们进入你的模块作用域。

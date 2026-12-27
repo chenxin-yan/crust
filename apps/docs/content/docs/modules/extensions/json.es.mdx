@@ -21,7 +21,7 @@ Deploying...                      # stderr
 
 ## Comportamiento [#behavior]
 
-Con `--json`, Crust nunca hace preguntas, ni siquiera en una terminal. Proporciona los valores obligatorios y confirma explícitamente las operaciones que requieren `--yes`. Esta restricción se aplica a `@crustjs/prompts` y a [`runTui()`](/es/docs/modules/tui) de `@crustjs/tui`, pero no a los procesos hijos ni a otras bibliotecas de prompts ajenas a Crust.
+Con `--json`, Crust nunca hace preguntas, ni siquiera en una terminal. Proporciona los valores obligatorios y confirma explícitamente las operaciones que requieren `--yes`. Esta restricción se aplica a `@crustjs/prompts` y a [`runTui()`](/es/docs/modules/tui) de `@crustjs/tui/opentui` o `@crustjs/tui/vercel`, pero no a los procesos hijos ni a otras bibliotecas de prompts ajenas a Crust.
 
 - **Antes de la acción:** `my-cli deploy --json` omite la pregunta declarativa. Si falta un argumento o flag obligatorio, la validación falla con el código de salida 2, un error JSON en stderr y stdout vacío.
 - **Dentro de la acción:** una llamada directa como `await input({ message: "Which service?" })` se rechaza con `NonInteractiveError` si no se proporcionó ninguna respuesta. Si no se captura, el proceso termina con código de salida 1 y el código `NON_INTERACTIVE`.
@@ -111,7 +111,7 @@ Pasa `{ flags: { json: true } }` a [`run()`](/es/docs/api/crust#runapp-path-inpu
 
 ## Limitaciones [#limitations]
 
-- `json()` establece el [renderer](/es/docs/guide/extensions#renderers) de la invocación. Una aplicación solo puede tener uno, así que `json()` no se puede combinar con otra extensión que establezca `.renderer()`.
+- `json()` establece el [renderizador](/es/docs/guide/extensions#renderers) de la invocación, por lo que queda restringida automáticamente a la raíz (`root-only-extension` si se usa por debajo de la raíz) y no se puede combinar con otra extensión que establezca `.renderer()`.
 - Los errores `PARSE` y `COMMAND_NOT_FOUND` anteriores al enlace siguen imprimiendo JSON en stderr cuando la línea de comandos incluye `--json` como flag, y no después de `--` ni como argumento de paso (incluidas las sugerencias de [`didYouMean()`](/es/docs/modules/extensions/did-you-mean), si está instalado).
 - Con `--json`, el error JSON se imprime en lugar del fallo que imprimiría el hook `onError` de otra extensión, sea cual sea el orden de `.extend()`: `--json --help --regoin` imprime el error JSON, no la ayuda.
 - Una invocación cancelada (código de salida 130, 143 tras `SIGTERM` o 141 tras cerrarse stdout) no se renderiza, por lo que su stream también termina sin línea final.

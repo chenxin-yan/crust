@@ -130,11 +130,11 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 ## 出力の抑制 [#quiet-output]
 
-エラーは常に出力されます。進行状況の行など、必須ではない出力をユーザーが抑制できるようにするには、[Context](/ja/docs/guide/contexts#flags-owned-by-a-context) に `--quiet` フラグを定義し、それを [`.use()`](/ja/docs/guide/contexts#use-from-a-reusable-command) するコマンド内でチェックします。
+エラーは常に出力されます。進行状況の行など、必須ではない出力をユーザーが抑制できるようにするには、[Context](/ja/docs/guide/contexts#flags-owned-by-a-context) に `--quiet` フラグを定義し、それを [`.use()`](/ja/docs/guide/contexts#declare-dependencies) するコマンド内でチェックします。
 
 <include lang="ts">../../../examples/guide/error-handling.ts#quiet</include>
 
-何をスキップするかは各コマンドが決めます。`--quiet` を受け付けるのは、`quiet` を提供するコマンド (およびそのインラインの子コマンド) か、`.use(quiet)` を宣言したコマンドだけです。また、拡張は独自の出力をそのまま維持します。
+何をスキップするかは各コマンドが決めます。`--quiet` を受け付けるのは、`.use(quiet)` を宣言したコマンドだけです。また、拡張は独自の出力をそのまま維持します。
 
 ## キャンセル [#cancellation]
 
@@ -170,15 +170,16 @@ Crust は自身の失敗を [`CrustError`](/ja/docs/api/errors) として報告�
 - `toJSON()` は `{ code, message, details }` を返します (`details` がない場合は `undefined` となり、`JSON.stringify()` では省略されます) 。
 - 自分のコードで起きた失敗に `CrustError` を スロー しないでください。このエラーコードは Crust 自身の失敗を表すためのものです。代わりに `Error` か[独自のクラス](#define-error-classes)を スロー しましょう。
 
-### エラーは値をそのまま出力しない [#errors-never-echo-values]
+### エラーにシークレットを含めない [#errors-never-echo-values]
 
-引数やフラグの値に関する Crust 自身のエラーは、メッセージ、`details`、`cause` のいずれにも値を出力しません。代わりに引数名やフラグ名を示し、値が環境変数から取得された場合はその環境変数名も示します。そのため、環境変数から読み込んだシークレットが CI のログやエージェントのトランスクリプトに残ることはありません：
+シークレットの受け渡しには、[環境変数](/ja/docs/guide/arguments-and-flags#environment-variables)、stdin、またはパスワードプロンプトを使うことをおすすめします。組み込みの変換エラーは、変数の値を出力せず、入力とその環境変数名を示します：
 
 ```sh
 $ PORT=abc serve
 Error: Expected a number for --port (from $PORT).
 ```
 
+- **構文のヒント:** `-x=value` の変換に失敗した場合、`-x value` という書き方を提案する際に `value` がそのまま表示されることがあります。
 - **一致しないトークン:** 不明なコマンドや余分な位置引数は、タイプミスに気づけるようそのまま表示されます。
 - **ユーザー自身のメッセージ:** カスタムの `parse` がスローするエラーや Standard Schema の issue メッセージは書かれたとおりに出力されるため、シークレットが含まれないようご自身で注意してください。
 

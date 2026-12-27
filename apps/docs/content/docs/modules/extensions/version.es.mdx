@@ -49,6 +49,6 @@ version("1.2.3", { short: "V" });
 
 ## Comportamiento [#behavior]
 
-- **Solo en la raíz:** tanto `my-cli deploy --version` como `my-cli --version deploy` fallan porque `deploy` no acepta `--version`.
+- **Solo en la raíz:** `version()` usa `{ scope: "root" }`; regístrala en la raíz de la aplicación, no en un subcomando (`root-only-extension`). Tanto `my-cli deploy --version` como `my-cli --version deploy` fallan porque `deploy` no acepta `--version`.
 - **Reutilización de `-v` en subcomandos:** un subcomando puede reutilizar `-v` para un flag que no recibe ningún valor, como `--verbose`. Configura `short: false` (o `short: "V"`) si el propio comando raíz necesita `-v`.
 - **Handler inmediato:** al igual que `--help`, `--version` es un handler inmediato y muestra la versión aunque otro flag tenga un valor no válido en argv o env. Si se usan `--help` y `--version` a la vez, prevalece el que aparezca primero.

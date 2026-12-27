@@ -2,32 +2,57 @@
 title: "TUI"
 ---
 
-Usa `runTui()` para montar una app de [OpenTUI](https://github.com/anomalyco/opentui) a pantalla completa y esperar a que se restaure la terminal.
-
-<Callout type="warn" title="Solo Bun">
-  Ejecuta la app en Bun 1.4 o posterior. `@crustjs/tui` no es compatible con Node.js.
-</Callout>
+Para plantear una sola cuestión, usa una [pregunta](/es/docs/modules/prompts). En una aplicación de terminal, `runTui()` espera a que se restaure la terminal. Elige [Vercel TUI](https://github.com/vercel-labs/tui) en Node.js 24+ u [OpenTUI](https://github.com/anomalyco/opentui) en Bun 1.4+.
 
 ## Instalación [#install]
 
-Instala el adaptador y el núcleo de OpenTUI:
+Instala la dependencia peer correspondiente al adaptador que importes. Los ejemplos de comandos también usan [`crustjs`](/es/docs/modules/core#install).
 
-```npm
+```npm title="Node.js — Vercel TUI"
+npm install @crustjs/tui tui
+```
+
+El paquete `tui` instala el compilador scriptc incluso cuando ejecutas en Node.js. Mantén `tui` incluido en un paquete para entorno de ejecución para que los usuarios de tu CLI no tengan que instalar esa cadena de herramientas.
+
+```npm title="Bun — OpenTUI"
 npm install @crustjs/tui @opentui/core
 ```
 
-Los ejemplos de comandos también usan [`crustjs`](/es/docs/modules/core#install). El primer ejemplo no necesita ningún renderizador de framework.
+Ambos adaptadores requieren que la entrada y la salida sean de una terminal, además de una invocación interactiva. Con streams redirigidos, [`--json`](/es/docs/modules/extensions/json) o `run()` tipado, se rechazan con `NonInteractiveError` antes del montaje. Comprueba `error.code === "NON_INTERACTIVE"` para gestionar tanto los fallos de la TUI como los de las [preguntas](/es/docs/modules/prompts#non-interactive-environments).
 
 ## Ejemplo rápido [#quick-example]
+
+### Vercel TUI en Node.js [#vercel-tui-on-nodejs]
+
+Ejecuta `node src/cli.ts` en una terminal. Pulsa **q** para salir normalmente o **Ctrl+C** para cancelar.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/tui.ts
+</include>
+
+Importa `runTui(mount, config?)` desde `@crustjs/tui/vercel`. El callback síncrono `mount` recibe `{ stop }` y devuelve la `view` de Vercel TUI y, opcionalmente, `keys`. Pasa las demás opciones de la terminal, como `mouse`, `input` y `output`, en `config` junto con la `signal` de la acción. El adaptador ejecuta aplicaciones de terminal, no el servidor `agent` de Vercel TUI. Con `TERM=dumb`, las aplicaciones a pantalla completa se rechazan con `NonInteractiveError` antes de montarse. Las aplicaciones en línea que especifican `rows` pueden dibujarse igualmente.
+
+- Llama a `stop()` en lugar de salir del proceso. Imprime los resultados cuando `runTui()` se resuelva.
+- Devuelve `false` para las teclas no gestionadas. Un Ctrl+C no gestionado provoca un rechazo con `AbortError` y establece `process.exitCode` en 130. Abortar la señal provoca un rechazo con su motivo.
+- Los errores síncronos de `view`, `keys` u `onFocusChange` provocan un rechazo después de la restauración. Captura los errores en los manejadores de eventos de componentes, como `onValueChange`, y en el trabajo asíncrono. Una excepción no capturada en esos puntos puede hacer que Vercel TUI restaure la terminal y salga con código 1, saltándose el cleanup de Crust.
+- Vercel TUI gestiona las señales del sistema operativo por separado. Ante SIGHUP, SIGINT, SIGQUIT o SIGTERM, restaura la terminal, espera hasta dos segundos a `config.onSignal` y luego sale del proceso. Coloca ahí el cleanup esencial de señales en lugar de depender del código posterior a `await runTui()`.
+
+<Callout type="warn" title="Trabajos suspendidos en Bash">
+  Con `tui` 0.5.3, terminar una aplicación suspendida con `kill %1` puede volver a abrir la pantalla
+  alternativa y dejar el trabajo detenido. En su lugar, después de Ctrl+Z, ejecuta `fg` y pulsa
+  Ctrl+C para salir.
+</Callout>
+
+### OpenTUI en Bun [#opentui-on-bun]
 
 Ejecuta `bun run src/cli.ts` en una terminal. La app muestra `Hello` hasta que pulses Ctrl+C.
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { TextRenderable } from "@opentui/core";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui(
     (r) => {
       r.root.add(new TextRenderable(r, { content: "Hello" }));
@@ -39,17 +64,15 @@ const app = new Crust("app").action(({ signal }) =>
 await execute(app);
 ```
 
-## `runTui(mount, config?)` [#runtuimount-config]
+## OpenTUI: `runTui(mount, config?)` [#runtuimount-config]
 
-`mount` recibe el renderizador de OpenTUI y puede ser asíncrono. `config` acepta el `CliRendererConfig` de OpenTUI más `signal`. Consulta la [declaración](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts).
-
-`runTui()` requiere que stdin y la salida estándar sean de una terminal, además de una invocación interactiva. Con streams redirigidos, [`--json`](/es/docs/modules/extensions/json) o `run()` tipado, lanza `NonInteractiveError` antes del montaje. Comprueba `error.code === "NON_INTERACTIVE"` para gestionar tanto los fallos de la TUI como los de las [preguntas](/es/docs/modules/prompts#non-interactive-environments).
+Importa `runTui` desde `@crustjs/tui/opentui`. `mount` recibe el renderizador de OpenTUI y puede ser asíncrono. `config` acepta el `CliRendererConfig` de OpenTUI más `signal`. Consulta la [declaración](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/opentui.ts).
 
 ### Core [#core]
 
 Los valores predeterminados son `screenMode: "alternate-screen"`, `consoleMode: "disabled"` y `exitOnCtrlC: true`. Pasa `config` para sobrescribirlos.
 
-- **Salir:** llama a `renderer.destroy()` (mediante `useRenderer()` en Solid o React). Cuando `runTui()` se resuelve, se restaura la terminal y el comando puede volver a escribir en la salida estándar.
+- **Salir:** llama a `renderer.destroy()` (mediante `useRenderer()` en Solid o React). Registra una selección solo cuando el usuario la acepte de forma explícita. Algunas señales también destruyen el renderizador, así que la resolución significa que la terminal se ha restaurado, no que el usuario haya confirmado.
 - **Ctrl+C:** de forma predeterminada, el renderizador se cierra y `runTui()` se rechaza con `AbortError` (código de salida `130` con `execute()`). Establece `exitOnCtrlC: false` para gestionarlo tú mismo.
 - **Cancelación:** pasa la `signal` de la acción como se muestra arriba. Una cancelación cierra el renderizador, restaura la terminal y rechaza la promesa con `signal.reason`.
 - **Error de montaje o de salida:** el renderizador se cierra y la promesa se rechaza.
@@ -67,11 +90,11 @@ preload = ["@opentui/solid/preload"]
 ```
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { render } from "@opentui/solid";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => render(() => <text>Hello</text>, r), { signal }),
 );
 
@@ -87,11 +110,11 @@ npm install @opentui/react react
 Establece `"jsx": "react-jsx"` y `"jsxImportSource": "@opentui/react"` en la sección `compilerOptions` de `tsconfig.json`.
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { createRoot } from "@opentui/react";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => createRoot(r).render(<text>Hello</text>), { signal }),
 );
 
@@ -100,10 +123,15 @@ await execute(app);
 
 ## Compilación [#compiling]
 
+**Vercel TUI:** usa un [paquete para entorno de ejecución de Node.js](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship). No hace falta ningún plugin de renderizador.
+
+**OpenTUI:** si usas un paquete para entorno de ejecución de Bun, establece `crust.external` en `["@opentui/core"]` para [mantener el renderizador nativo fuera del bundle de JavaScript](/es/docs/guide/build-and-distribution#keep-dependencies-external). Si generas un binario independiente de Bun, incluye el renderizador en el bundle:
+
 ```json title="package.json"
 {
   "bin": { "app": "src/cli.tsx" },
   "crust": {
+    "runtime": "bun",
     "artifact": "binary",
     "bunPlugins": ["@opentui/solid/bun-plugin"]
   }
@@ -112,4 +140,4 @@ await execute(app);
 
 La entrada de [`bin`](/es/docs/modules/crust#commands-and-entries-bin) anterior es para Solid. Su precarga no se aplica a la compilación, así que añade también `@opentui/solid/bun-plugin` a [`crust.bunPlugins`](/es/docs/guide/build-and-distribution#add-bun-bundler-plugins). Las apps de React y núcleo no necesitan ningún plugin del bundler.
 
-En Linux, para compilar se necesitan los paquetes nativos de OpenTUI tanto para glibc como para musl (`bun install --libc "*"`). Para la compilación cruzada, hay que tener instalado el paquete nativo de OpenTUI de cada plataforma (`bun install --os "*" --cpu "*" --libc "*"`).
+En Linux, para compilar un binario de OpenTUI se necesitan los paquetes nativos de OpenTUI tanto para glibc como para musl (`bun install --libc "*"`). Para la compilación cruzada, hay que tener instalado el paquete nativo de OpenTUI de cada plataforma (`bun install --os "*" --cpu "*" --libc "*"`).

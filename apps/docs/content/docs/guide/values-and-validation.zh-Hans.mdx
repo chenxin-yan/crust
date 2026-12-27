@@ -24,15 +24,7 @@ waiting 1500ms
 
 ## 内置类型 [#built-in-types]
 
-| `type`    | action 中的值                                              |
-| --------- | ---------------------------------------------------------- |
-| `string`  | `string`                                                   |
-| `number`  | `number`，有限小数 (可选用 `min`/`max` 约束传入的值)       |
-| `integer` | `number`，精确的安全整数 (可选用 `min`/`max` 约束传入的值) |
-| `boolean` | `boolean`                                                  |
-| `url`     | `URL`                                                      |
-| `path`    | `string`，绝对路径：展开 `~` 并相对于工作目录解析          |
-| `json`    | `unknown`，即解析后的标记                                  |
+如果 Crust 能完成转换，就选用[内置类型](/zh-Hans/docs/api/types#valuetype)。计数用 `integer`，小数用 `number`。文件系统操作数用 `path`，但如果 `-` 表示 stdin，请保留 `string`：把它当作路径解析就无法再区分二者。使用 `json` 之前要先校验；仅靠解析并不会检查其类型结构。
 
 使用内置类型时，Crust 还会处理值的有无：`required` 会拒绝缺失的值，`default` 会补上默认值，`multiple` 或 `variadic` 则会收集多个值。flag 另有专属的 [`count`](/zh-Hans/docs/guide/arguments-and-flags#numbers-and-counts) 和 [`exclusive`](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags) 类型。详见[参数和 flag](/zh-Hans/docs/guide/arguments-and-flags)。
 

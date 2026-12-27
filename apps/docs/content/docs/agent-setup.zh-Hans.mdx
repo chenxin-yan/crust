@@ -18,7 +18,7 @@ npx skills sync --dry-run
 npx skills sync
 ```
 
-同步会将已安装的直接依赖中自带的 skills 链接到项目中。仅安装软件包不会修改智能体目录。如果项目将 `@crustjs/prompts` 与其他框架搭配使用，无需安装 `crustjs` 即可使用 `crust-prompts`。仅对 `@crustjs/style` 存在传递依赖，并不会自动选中 `crust-style`。
+同步只会链接直接依赖中的 skills，不会链接传递依赖中的 skills。例如，安装 `@crustjs/prompts` 即可获得 `crust-prompts`，既无需安装 `crustjs`，也不会选中 `crust-style`。仅安装软件包不会创建任何链接。
 
 如果希望团队安装结果可复现，请提交 `skills-lock.json`。更改依赖后，请重新运行同步。在 CI 中，请先安装依赖，再运行 `npx skills sync --frozen-lockfile -y`，这样该命令就能直接恢复 skills，无需等待交互提示。
 
@@ -31,7 +31,7 @@ npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-这种方式读取的是仓库内容，可能与正式发布版本不同。每个 skill 只用一种方式安装：显式的仓库安装优先于同步。`crust skills install` 命令管理的是构建 CLI 自带的打包 skills，而不是你项目的依赖项。
+GitHub 上的内容可能比你已安装的版本更新。每个 skill 只选择一个来源：显式的仓库安装优先于同步。[`crust skills install`](/zh-Hans/docs/modules/skills) 仅用于让智能体学会如何操作构建 CLI。
 
 ## 可用的 skills [#available-skills]
 
@@ -40,6 +40,8 @@ npx skills add chenxin-yan/crust --skill crust-prompts
 | `crustjs`      | 编写和测试命令、Contexts 和 Extensions                  | `crustjs`                   |
 | `crust`        | 选择用于构建和发布的命令及 flag                         | `@crustjs/cli`              |
 | `crust-<name>` | 使用特定的库或集成，例如 `crust-prompts` 或 `crust-mcp` | 对应的 `@crustjs/<name>` 包 |
+
+`crust` skill 会在构建 `@crustjs/cli` 时生成。请从该包安装，不要从 GitHub skill 目录安装。
 
 ## 访问文档 [#access-documentation]
 

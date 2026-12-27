@@ -32,8 +32,8 @@ Signed in (env)
 Cómo encajan las piezas:
 
 - **Comprobaciones de origen:** declara los `apiOrigins` de confianza en el código. Si pasas `baseUrl`, `auth.token()` comprueba su origen antes de devolver un token guardado o `ACME_TOKEN`. Sin `baseUrl`, no se comprueba el origen.
-- **Flujo de inicio de sesión:** `--device` fuerza `"device"`, `--web` fuerza `"browser"` y `"auto"` elige el navegador en un equipo de escritorio y el código de dispositivo por SSH o en Linux sin interfaz gráfica, o bien falla con `AuthError` (`"login-requires-interaction"`) en CI o sin TTY. Consulta [Elegir un inicio de sesión](/es/docs/modules/auth#choosing-a-login).
-- **Almacenamiento:** los tokens se guardan en `credentials.json` (`0600` en Unix) dentro del directorio de estado de la app. Si hay un llavero del sistema operativo disponible, se cifran con una clave del llavero; si no, se guardan en texto sin cifrar (`onWarning` avisa al usuario; también puedes establecer `strict: true` para impedirlo). Consulta [Cifrado y el llavero del sistema operativo](/es/docs/modules/auth#encryption-and-the-os-keyring).
+- **Flujo de inicio de sesión:** usa la [selección automática](/es/docs/modules/auth#choosing-a-login), salvo que quien llama elija explícitamente `--device` o `--web`. En CI, usa la variable de entorno del token.
+- **Almacenamiento:** sin un llavero, las credenciales pueden guardarse en texto sin cifrar. Establece `strict: true` para impedirlo, o bien avisa al usuario con `onWarning`. Consulta [Configuración y recuperación del llavero](/es/docs/modules/auth#encryption-and-the-os-keyring).
 - **Cancelación y salida:** pasa la `signal` del comando para que, al pulsar Ctrl-C, se cancele cualquier inicio o cierre de sesión en curso. El cliente no muestra nada por sí solo; escribe los mensajes y avisos en stderr para que la salida de `--json` y las canalizaciones queden limpias.
 
 ## Uso del token [#using-the-token]

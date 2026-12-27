@@ -33,13 +33,11 @@ $ bun run src/cli.ts message.txt --json
 
 ## 功能 [#capabilities]
 
-- **类型化命令。** 定义嵌套的[命令](/zh-Hans/docs/guide/commands)、[参数和标志](/zh-Hans/docs/guide/arguments-and-flags)，支持类型推断和 [schema 校验](/zh-Hans/docs/guide/values-and-validation#schema-backed-definitions)。
-- **[扩展](/zh-Hans/docs/guide/extensions)。** 添加帮助、版本信息、[自动补全](/zh-Hans/docs/modules/completion)以及共享行为。
-- **[共享资源](/zh-Hans/docs/guide/contexts)。** 提供类型化依赖，支持延迟初始化和自动清理。
-- **文档生成与智能体接入。** 将命令定义转换为[手册页](/zh-Hans/docs/modules/man)和[智能体技能](/zh-Hans/docs/modules/skills)，或作为 [MCP 工具](/zh-Hans/docs/modules/mcp)对外提供。
-- **终端 UI。** 添加[样式](/zh-Hans/docs/modules/style)、[表格与文本排版](/zh-Hans/docs/modules/format)、[交互提示](/zh-Hans/docs/modules/prompts)、[进度指示器](/zh-Hans/docs/modules/progress)以及[全屏应用](/zh-Hans/docs/modules/tui) (仅限 Bun) 。
-- **[测试](/zh-Hans/docs/guide/testing)。** 捕获输出和退出码，或模拟交互式输入。
-- **[分发](/zh-Hans/docs/guide/build-and-distribution)。** 为 Bun 或 Node.js 构建运行时包或独立二进制文件。二进制文件可通过 npm、直接下载或你自己的安装程序分发；直接运行时无需预先安装 JavaScript 运行时。
+- 在 action 运行之前[声明输入](/zh-Hans/docs/guide/arguments-and-flags)并[校验取值](/zh-Hans/docs/guide/values-and-validation)。
+- 通过 [Context](/zh-Hans/docs/guide/contexts) 共享资源，或通过[扩展](/zh-Hans/docs/guide/extensions)为多个命令统一添加行为。
+- 选用[终端库](/zh-Hans/docs/modules#standalone-libraries)，实现文本布局、交互式提示、进度显示和全屏应用。
+- [测试](/zh-Hans/docs/guide/testing)类型化结果、shell 输出和交互式会话。
+- [发布](/zh-Hans/docs/guide/build-and-distribution)面向已安装运行时的软件包，或独立的二进制文件。
 
 ## 下一步 [#next-steps]
 

@@ -24,15 +24,7 @@ El tipo `number` convierte `1.5` antes de que se ejecute la Command Action, por 
 
 ## Tipos integrados [#built-in-types]
 
-| `type`    | Valor de la acción                                                                      |
-| --------- | --------------------------------------------------------------------------------------- |
-| `string`  | `string`                                                                                |
-| `number`  | `number`, decimal finito (`min`/`max` opcionales en los valores proporcionados)         |
-| `integer` | `number`, entero seguro exacto (`min`/`max` opcionales en los valores proporcionados)   |
-| `boolean` | `boolean`                                                                               |
-| `url`     | `URL`                                                                                   |
-| `path`    | `string`, ruta absoluta: `~` se expande y se resuelve respecto al directorio de trabajo |
-| `json`    | `unknown`, el token analizado                                                           |
+Elige un [tipo integrado](/es/docs/api/types#valuetype) cuando Crust pueda encargarse de la conversión. Usa `integer` para un recuento y `number` para valores fraccionarios. Usa `path` para un operando del sistema de archivos, pero mantén `string` si `-` significa stdin: al resolverlo como ruta se perdería esa distinción. Valida `json` antes de usarlo; el análisis sintáctico por sí solo no comprueba su estructura.
 
 Con un tipo integrado, Crust también gestiona la presencia: `required` rechaza un valor ausente, `default` lo completa y `multiple` o `variadic` recopilan varios. Los flags también disponen de los tipos [`count`](/es/docs/guide/arguments-and-flags#numbers-and-counts) y [`exclusive`](/es/docs/guide/arguments-and-flags#one-of-several-flags), propios de los flags. Consulta [Argumentos y flags](/es/docs/guide/arguments-and-flags).
 

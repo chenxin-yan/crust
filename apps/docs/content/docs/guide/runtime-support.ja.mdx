@@ -39,7 +39,7 @@ Node.js は型を除去することで、TypeScript ファイルを直接実行�
 
 - **`.env` ファイル:** Bun は `.env` ファイルを自動的に読み込みますが、Node.js は読み込みません。
 - **JSON のインポート:** [移植性のある JSON インポート](/ja/docs/guide/build-and-distribution#read-name-and-version-from-packagejson)を使用してください。
-- **ランタイム API:** [`@crustjs/tui`](/ja/docs/modules/tui) などの Bun 専用 API は使用しないでください。
+- **ランタイム API:** OpenTUI アダプターなどの Bun 専用 API は使用しないでください。Node.js でターミナルアプリを作る場合は、[`@crustjs/tui/vercel`](/ja/docs/modules/tui#vercel-tui-on-nodejs) を使用してください。
 
 ## プロジェクトのランタイムを選択する [#choose-a-runtime-for-your-project]
 

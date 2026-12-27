@@ -9,7 +9,7 @@ Context 通过 `ctx` 为你的命令提供依赖项，例如 API 客户端或数
 
 ## 定义与提供 [#define-and-provide]
 
-先用 `defineContext()` 开始定义，再以 `.setup()` 完成定义，然后向应用提供一个实例，并在 action 中 await 获取其值：
+先用 `defineContext()` 开始定义，再以 `.setup()` 完成定义，然后通过 `.provide()` 提供一个实例，用 `.use()` 声明命令会读取它，并在 action 中 await 获取其值：
 
 <include lang="ts" meta="title=&#x22;status.ts&#x22; twoslash">
   ../../../examples/guide/contexts-provide.ts
@@ -22,17 +22,17 @@ https://api.example.com/status
 
 - `api` 是 `.setup()` 返回的工厂。
 - `api()` 会创建一个供 `.provide()` 使用的实例，但此时还不会运行初始化。
+- `.provide(api())` 会将 `api` 提供给当前命令及其子命令，但不会在 `ctx` 上暴露它。
+- `.use(api)` 声明当前命令的 action 会读取 `ctx.api`。请将 `.use()` 放在 `.action()` 之前，以便 TypeScript 推断出 `ctx` 及其所拥有的 flag。
 - `await ctx.api` 会在首次访问时运行初始化并返回其值。即使初始化是同步的，Context 的值也始终要通过 Promise 访问。
 
 避免解构 `ctx` (例如 `const { db, api } = ctx`) ：读取属性会立即启动对应 Context 的初始化，即使你从未 `await` 它。
 
-请先提供 Context，再添加依赖它的命令；之后添加的子命令都会继承它。
-
 如果想接受工厂选项，同时保留类型推断，请为初始化的第二个参数添加类型注解；参见[可配置的 Context](/zh-Hans/docs/api/types#contextbuilder)。
 
-## 在可复用命令中使用 [#use-from-a-reusable-command]
+## 声明依赖 [#declare-dependencies]
 
-[可复用命令](/zh-Hans/docs/guide/commands)通过 `.use()` 声明自身的依赖。以使用上文定义的 `api` 为例：
+任何命令 (无论是根命令还是子命令) 都通过 `.use()` 声明它所读取的 Context。以使用上文定义的 `api` 为例：
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/guide/contexts-use.ts#use
@@ -43,23 +43,21 @@ $ app health
 https://api.example.com/health
 ```
 
-`.use(api)` 表示“我需要这个 Context”；`.provide(api())` 则负责提供它。请先提供命令的依赖，再添加该命令——顺序颠倒会导致类型错误。
+`.use(api)` 表示“我读取这个 Context”；`.provide(api())` 则负责将它提供给该命令及其后代命令。在同一个命令上，`.provide()` 既可以出现在 `.use()` 或 `.add()` 之前，也可以出现在其之后。未满足的需求会逐级向上传递，直到某个祖先命令提供它们为止；运行或检查缺少提供者的命令会导致类型错误 (在运行时则会产生 `DEFINITION` 错误) 。
 
-命令会读取它所指定的 Context，并且只要求这些 Context。如需读取 `api` 初始化过程中[用到](#contexts-that-use-other-contexts)的 Context，也要一并指定：`.use(api, config)`。
+命令只会读取它所指定的 Context，并且只要求这些 Context。如需读取 `api` 初始化过程中[用到](#contexts-that-use-other-contexts)的 Context，也要一并指定：`.use(api, config)`。
 
-只用于添加命令的命令组无需对子命令的 Context 调用 `.use()`。它的要求包含其子命令的要求，并在添加该命令组时进行检查：
+只用于组织子命令的父命令无需对子命令的 Context 调用 `.use()`。它的需求包含其子命令的需求，并在挂载或执行该命令组时进行检查：
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/guide/contexts-use.ts#group
 </include>
 
-命令组不会解析这些 Context 的标志：标志仍然保留在调用 `.use()` 的命令上。
-
 如需使用某个 [扩展](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command) 提供的 Context，可将该 扩展 传给 `.use()`，而不必逐个传入各个工厂。
 
 ## 初始化与清理 [#setup-and-cleanup]
 
-首次访问 `ctx.database` 时开始初始化。初始化成功后，其值会在本次调用的后续过程中共享。获取资源后，请立即使用 `defer()` 注册清理操作：
+首次访问 `ctx.database` 时开始初始化。所有读取共享同一个初始化 promise，失败结果也会共享。如果在标志校验之前过早读取，可以在校验完成后重试。获取资源后，请立即使用 `defer()` 注册清理操作：
 
 <include lang="ts" meta="title=&#x22;work.ts&#x22;">
   ../../../examples/guide/contexts-lifecycle.ts
@@ -125,19 +123,13 @@ $ app version --api-url https://staging.example.com
 Error: Unknown flag "--api-url"
 ```
 
-初始化会接收经过验证的值。只有当命令的 `ctx` 暴露了某个 Context 时，该 Context 的标志才会出现在这条命令上：
+初始化会接收经过验证的值。命令会解析其通过 `.use()` 使用的 Context 的标志，包括[传递性依赖](#contexts-that-use-other-contexts)。因此 `deploy` 和 `status` 接受 `--api-url`，而 `version` 不接受。仅调用 `.provide()` 不会注册任何标志。
 
-| 命令                                                                                                                                 | 是否解析该标志？                                                                         |
-| ------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| 调用 `.provide()` 的命令，以及在其之后添加的内联 [`.command()`](/zh-Hans/docs/api/crust#commandname-config-recipe) 子命令 (`deploy`) | 是，无需 `.use()`                                                                        |
-| 通过 `.use()` 声明该 Context 的可复用命令 (`status`)                                                                                 | 是，还会传递性地解析其初始化所[使用](#contexts-that-use-other-contexts)的 Context 的标志 |
-| 其他任何命令 (`version`)                                                                                                             | 否：会被当作未知标志拒绝，也不会出现在该命令的文档中                                     |
-
-关于由 Extension 提供的 Context，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。同名的替换提供者必须拥有相同的标志；请参阅 [`.use()`](/zh-Hans/docs/api/crust#usefactories) 和 [`.provide()`](/zh-Hans/docs/api/crust#provideinstances)。
+如果某个[扩展钩子](/zh-Hans/docs/guide/extensions#dependency-injection)使用了该 Context，**该子树中的每个命令**都会解析它的标志。[替换提供者](/zh-Hans/docs/api/crust#provideinstances)必须拥有相同的标志。
 
 ## Context 自带的文档 [#documentation-owned-by-a-context]
 
-如果某个 Context 需要额外说明 (例如它读取了哪些环境变量) ，请在 `.setup()` 之前调用 `.sections(...sections)` 为其编写文档。Sections 的结构与[命令自身的 `sections`](/zh-Hans/docs/api/types#commandsectioninput) 相同，均为 `{ title, body, only?, except? }`；多次调用时会依次追加。
+如果某个 Context 需要额外说明 (例如它读取了哪些环境变量) ，请在 `.setup()` 之前调用 `.sections(...sections)` 为其编写文档。章节的结构与[命令自身的 `sections`](/zh-Hans/docs/api/types#commandsectioninput) 相同，均为 `{ title, body, only?, except? }`；多次调用时会依次追加。
 
 <include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/guide/contexts-sections.ts
@@ -160,7 +152,7 @@ Environment:
   API_TOKEN  Token sent with every request
 ```
 
-这些章节**仅出现在提供该 Context 的命令的文档中** (若 Context 由 [Extension](/zh-Hans/docs/guide/extensions) 提供，则为根命令) ，并显示在该命令自身的章节之后。同一命令上的标题不得重复；关于冲突和替换规则，请参阅 [`.provide()`](/zh-Hans/docs/api/crust#provideinstances) 和 [`ContextBuilder`](/zh-Hans/docs/api/types#contextbuilder)。
+这些章节**仅出现在提供该 Context 的命令的文档中** (若 Context 由 [扩展](/zh-Hans/docs/guide/extensions) 提供，则为其挂载的命令) ，并显示在该命令自身的章节之后。同一命令上的标题不得重复；关于冲突和替换规则，请参阅 [`.provide()`](/zh-Hans/docs/api/crust#provideinstances) 和 [`ContextBuilder`](/zh-Hans/docs/api/types#contextbuilder)。
 
 ## 依赖其他 Context 的 Context [#contexts-that-use-other-contexts]
 

@@ -244,7 +244,7 @@ publishing to npm tags=latest,beta,next
 ```
 
 - 需要设置 `multiple: true` 且分隔符非空；空片段会被丢弃。
-- 通过 argv (`--tag ""`) 或结构化输入 (`[]`) 传入空列表时，其优先级高于 `env` 和 `default` (必填标志仍会报错) ；而环境变量若拆分后没有剩余片段，则视为未设置。详情请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
+- 通过 argv (`--tag ""`) 或结构化输入 (`[]`) 传入空列表时，其优先级高于 `env` 和 `default` (必填标志仍会报错) ；而环境变量若拆分后没有剩余片段，则视为未设置。
 
 ### 以 `-` 开头的值 [#values-that-start-with--]
 

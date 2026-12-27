@@ -18,7 +18,7 @@ npm install crustjs
 
 ### 使い方 [#usage]
 
-`completion()` は、ルートコマンド `completion <shell>` とビルドフックを追加します。生成されるスクリプトにはコマンド、フラグ、静的な選択肢が含まれているので、シェルは CLI を実行しなくてもそれらを補完できます。Tab キーで CLI が実行されるのは、[`complete` 関数](#live-values)を持つ引数やフラグ、または[スクリプトに埋め込めない選択肢](#value-candidates)を持つ引数やフラグの場合に限られます。
+`completion()` はルート専用 (`{ scope: "root" }`) なので、アプリケーションのルートに登録してください。ルートコマンド `completion <shell>` とビルドフックを追加します。生成されるスクリプトにはコマンド、フラグ、静的な選択肢が含まれているので、シェルは CLI を実行しなくてもそれらを補完できます。Tab キーで CLI が実行されるのは、[`complete` 関数](#live-values)を持つ引数やフラグ、または[スクリプトに埋め込めない選択肢](#value-candidates)を持つ引数やフラグの場合に限られます。
 
 ## シェルのかんたんセットアップ [#quick-shell-setup]
 
@@ -44,7 +44,9 @@ my-cli completion powershell | Out-String | Invoke-Expression
 
 ## 動的な値 [#live-values]
 
-<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+以下のアプリをエクスポートし、エントリーポイントで `await execute(app)` を使って実行してください。
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/modules/completion-complete.ts
 </include>
 

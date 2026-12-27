@@ -3,7 +3,7 @@ title: 拡張
 description: CLI に共通のフラグ、コマンド、フック、生成ファイルを追加します。
 ---
 
-拡張を使うと、CLI 全体に機能を追加できます。まずは、ヘルプ、バージョン表示、カラー制御、コマンド候補の提示を行う組み込みの拡張から使ってみましょう。
+拡張を使うと、コマンドとそのサブツリーに機能を追加できます。まずは、アプリケーションのルートで、ヘルプ、バージョン表示、カラー制御、コマンド候補の提示を行う組み込みの拡張から使ってみましょう。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-install.ts
@@ -21,11 +21,41 @@ Error: Unknown command "deply". Did you mean "deploy"?
 - `.extend()` の順序はフラグハンドラーの優先順位に影響しません。コマンドラインで先に指定されたフラグが優先されます (`--help --version` ではヘルプが、`--version --help` ではバージョンが表示されます) 。
 - `--no-color` はヘルプ出力にも適用されます。
 
-`.extend()` はルートビルダーで呼び出します。全一覧は[組み込みの拡張](/ja/docs/modules/extensions)を参照してください。
+再利用可能なコマンドに拡張機能を登録する前に、[組み込みの拡張機能のスコープ](/ja/docs/modules/extensions#exports)を確認してください。
+
+## スコープと配置場所 [#scope-and-placement]
+
+すべてのコマンドは `defineCommand()` を使用します。そのため、再利用可能なコマンドは独自のサブツリー拡張をアタッチしたまま単独で実行することも、`.add()` や `.as()` でホスト CLI の配下にアタッチすることもできます。
+
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-scoped.ts
+</include>
+
+```sh
+$ acme replica invoice 7 --approved
+policy scope: acme replica (invoice at acme replica invoice)
+invoice 7: paid
+$ acme replica invoice 7 --approved --json
+policy scope: acme replica (invoice at acme replica invoice)
+{"invoice":"7","status":"paid"}
+$ acme status --approved
+Error: Unknown flag "--approved"
+# exit 2
+$ acme billing invoice 7 --summary
+Error: Unknown flag "--summary"
+# exit 2
+$ acme billing invoice 7
+Error: Pass --approved under "acme billing"
+# exit 1
+```
+
+- **サブツリー(デフォルト):** `.flags()`、提供されるコマンド、セクション、ローカルのハンドラーは、アタッチ先コマンド(`billing` または `replica`)に属します。グローバルフラグ、プロバイダーのデフォルト値、フックは `invoice` などの子孫には適用されますが、`status` などの兄弟には適用されません。
+- **ルート専用:** CLI 全体のポリシーやルートのメタデータには `{ scope: "root" }` を使用してください。[レンダラー](#renderers)を持つ拡張機能は、自動的にルート専用になります。こうした拡張はホスト側にインストールし、コマンドを再利用可能な状態に保ってください。
+- **再利用:** 兄弟ブランチ間では同じ拡張機能 id を共有できますが、1 つの経路上に同じ id を 2 回含めることはできません。詳しくは[配置場所と衝突のチェック](/ja/docs/api/crust#extendextensions)を参照してください。
 
 ## コマンドから 拡張機能 の Context を使用する [#use-an-extensions-contexts-from-a-command]
 
-[再利用可能なコマンド](/ja/docs/guide/contexts#use-from-a-reusable-command)では、拡張機能 またはそのファクトリを `.use()` に渡すと、Context ファクトリをインポートしなくても、その 拡張機能 が提供するすべての Context を利用できます。
+任意のコマンド (ルートまたはサブコマンド) では、拡張機能 またはそのファクトリを [`.use()`](/ja/docs/guide/contexts#declare-dependencies) に渡すと、Context ファクトリをインポートしなくても、その 拡張機能 が提供するすべての Context を利用できます。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-use.ts#use
@@ -36,7 +66,7 @@ $ my-cli now
 12:00
 ```
 
-`.use(time)` と `.use(time())` のどちらを使っても `ctx.clock` が公開され、そのフラグが解析されます。TypeScript では、コマンドを追加する箇所でこれらの Context が必須になります。実行時には、拡張機能 をインストールしていないアプリは、初回使用時のコマンドの準備中、または `snapshot()` の実行中に `DEFINITION` エラー (`missing-extension`) をスローします。
+`.use(time)` と `.use(time())` のどちらを使っても `ctx.clock` が公開され、そのフラグが解析されます。拡張機能 は、そのコマンドまたはその祖先にインストールしてください。同じ名前の Context を提供しても、拡張機能 はインストールされません。既知の 拡張機能 の id が不足している場合、TypeScript はエントリポイントでエラーとして検出します。準備段階では動的な登録がチェックされ、`DEFINITION` (`missing-extension`) が報告されます。
 
 ## 独自の 拡張機能 を作成する [#write-your-own]
 
@@ -72,18 +102,18 @@ id を維持するには、渡された拡張にチェーンしたものを返�
 
 ### IDとビルダー [#ids-and-builders]
 
-`defineExtension(id)` には、空でなく前後の空白を除去したID (慣例として `acme:preview` のような `<scope>:<name>` 形式) を渡します。このIDは、エラー、`handled` の結果、スナップショット、[セクションコンシューマー](#section-consumers)で使われます。生の文字列ではなく、拡張機能 の変数そのもの (`only: [help]`、`outcome.by === help.id`) を渡せば、タイプミスがコンパイル時にエラーになります。
+`defineExtension()` には、`acme:preview` のような、空でなく前後の空白を除去したIDを渡します。IDを繰り返し書く代わりに 拡張機能 そのもの (`only: [help]`、`outcome.by === help.id`) を参照すれば、TypeScript がタイプミスを検出してくれます。
 
-- `.factory()` 以外のビルダーメソッドは、新しい凍結済みの 拡張機能 を返します (ビルドステップは不要です) 。フラグやコンテキストは、それらを読み取るフックより前に宣言してください。
-- 各IDの登録は、1つのアプリにつき1回だけです。ベース版と設定済み版の両方を渡さず、設定済みのハンドルだけを [`.extend()`](/ja/docs/api/crust#extendextensions) に渡してください。
+- `.factory()` 以外のビルダーメソッドは、新しい凍結済みの 拡張 を返します (ビルドステップは不要です) 。フラグやコンテキストは、それらを読み取るフックより前に宣言してください。
+- ベース版と設定済み版の両方を渡さず、設定済みのハンドルだけを [`.extend()`](/ja/docs/api/crust#extendextensions) に渡してください。
 
 詳しくは [`ExtensionBuilder`](/ja/docs/api/types#extensionbuilder) と [`Extension`](/ja/docs/api/types#extension) を参照してください。
 
 ## 所有するフラグとコマンド [#owned-flags-and-commands]
 
-`--version` のようにルートコマンドだけに属するフラグには `.flags()` を使います。上記の `--preview` のようにすべてのコマンドで使えるフラグには `.globalFlags()` を使います。どちらも、コマンドの `.flags()` と同じ定義を受け取ります。スコープはコマンドライン上のフラグの位置ではなく、選択されたコマンドによって決まります。
+アタッチ先のコマンド (ルートにアタッチした場合はルート、サブコマンドにアタッチした場合はそのサブコマンド) だけに属するフラグには `.flags()` を使います。ルートの `--version` などがこれにあたります。アタッチ先のコマンドと、そのサブツリー内のすべての子孫コマンドで機能するフラグには `.globalFlags()` を使います。上記の `--preview` がその例です。どちらも、コマンドの `.flags()` と同じ定義を受け取ります。スコープは、コマンドライン上でのフラグの位置ではなく、選択されたコマンドによって決まります。
 
-ルート専用のフラグがグローバルフラグに依存する場合は、同じ 拡張機能 内でグローバルフラグを先に宣言してください。
+ローカルな拡張機能フラグがグローバルフラグを必要とする場合は、同じ拡張機能内でグローバルフラグを先に宣言してください。
 
 ```ts
 const format = defineExtension("app:format")
@@ -91,13 +121,13 @@ const format = defineExtension("app:format")
   .flags({ jq: { type: "string", requires: ["json"] } });
 ```
 
-その逆は成り立ちません。グローバルフラグは、ルート専用のフラグが存在しないコマンドでも動作する必要があるためです。
+逆は成り立ちません。グローバルフラグは、ローカルフラグが存在しない子孫コマンドでも機能する必要があります。
 
-インラインの `.command()` より前に 拡張機能 を登録すると、その action からグローバルフラグを名前で読み取れるようになります。単独の `defineCommand()` は、どのアプリに組み込まれるかを知りません。その action で共有の入力が必要な場合は、代わりに [Context 依存関係](/ja/docs/guide/contexts#flags-owned-by-a-context)を宣言してください。
+アタッチ先のコマンドの action がフラグを名前で読み取る場合は、そのコマンドの `.action()` より前に拡張機能を登録してください。`defineCommand()` で定義した独立したサブコマンドは、どの親コマンドに組み込まれるかを知りません。その action で共有の入力が必要な場合は、代わりに `.use()` で [Context の依存関係](/ja/docs/guide/contexts#flags-owned-by-a-context)を宣言してください。
 
-拡張機能 のフラグはコマンドではなく呼び出しそのものを設定するものなので、[`--input`](/ja/docs/modules/extensions/json-input)、`schema`、[MCP](/ja/docs/modules/mcp#tools) には含まれません。エージェントに設定させたいフラグには、[提供された Context](#dependency-injection) を使ってください。
+拡張機能のフラグはコマンドではなく呼び出しを設定するものなので、[`--input`](/ja/docs/modules/extensions/json-input)、`schema`、[MCP](/ja/docs/modules/mcp#tools) には含まれません。エージェントに設定させたいフラグには、[提供された Context](#dependency-injection) を使用してください。
 
-拡張機能 のフックでは、`flags` は**名前ではなく宣言**に従います。ルート専用のフラグは、子コマンドが同じ名前と型のフラグを宣言していても、その子コマンドには存在しないままです。選択されたコマンドの値を取得したい場合は、代わりに `input.flags` を読み取ってください。
+拡張機能のフックでは、`flags` は**名前ではなく宣言**に従います。子孫コマンドが同じ名前と型のフラグを宣言していても、ローカルフラグは子孫では存在しないままです。選択されたコマンドの値が必要な場合は、代わりに `input.flags` を読み取ってください。
 
 <include lang="ts" meta="title=&#x22;ports.ts&#x22;">
   ../../../examples/guide/extensions-input.ts
@@ -110,9 +140,9 @@ $ tool serial --port 4
 serial: 4
 ```
 
-どちらのポートも数値ですが、サーバーを設定するのはルートの呼び出しだけです。どちらのコマンドに `--quiet` を付けても、診断メッセージを抑制できます。子コマンドでは `flags.port` が `undefined` になり、`input.flags.port` は `4` になります。それでも Command Action には、独自の型付き `flags.port` が渡されます。
+どちらのポートも数値ですが、サーバーを設定するのはアタッチ先のコマンドだけです。どちらのコマンドでも `--quiet` を付ければ、診断メッセージを抑制できます。子コマンドでは `flags.port` が `undefined`、`input.flags.port` が `4` になります。それでも Command Action には、独自の型付き `flags.port` が渡されます。
 
-拡張機能 はトップレベルのコマンドを追加することもできます。これらのコマンドは `.add()` で追加したコマンドと同じように動作します(型付きの `run()` パスも同様です)。
+拡張機能は、アタッチ先のコマンドにサブコマンドを追加することもできます (ルートにアタッチした場合はトップレベルのコマンドになります) 。これらのコマンドは `.add()` で追加したコマンドと同じように動作します (型付きの `run()` パスも同様です) 。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-diagnostics.ts
@@ -123,43 +153,15 @@ $ my-cli doctor
 checking my-cli
 ```
 
-プラグインが追加したコマンドは、`include` で名前を指定した場合にのみ [MCP ツール](/ja/docs/modules/mcp#tools)として公開されます。また、フラグ名やコマンド名の衝突は[定義チェック](/ja/docs/api/crust#definition-checks)で検出されます。[`@crustjs/mcp`](/ja/docs/modules/mcp) も、このパターンを使って `mcp` コマンドを組み込んでいます。
+プラグインが追加したコマンドは、`include` で名前が指定された場合にのみ [MCP ツール](/ja/docs/modules/mcp#tools)として公開されます。また、フラグ名やコマンド名の衝突は[定義チェック](/ja/docs/api/crust#definition-checks)で検出されます。[`@crustjs/mcp`](/ja/docs/modules/mcp) も、このパターンを使って `mcp` コマンドを追加しています。
 
 ## 定義キーを所有する [#own-a-definition-key]
 
 パッケージは、モジュール拡張 (`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras`) によって引数、フラグ、コマンドの定義に独自の省略可能なキーを追加し、`.owns()` でそのキーの所有を宣言できます。[`crustjs/completion`](/ja/docs/modules/completion#live-values) も、この方法で `complete` キーを所有しています。
 
-```ts title="acme-hints/index.ts"
-import { defineExtension } from "crustjs";
-
-declare module "crustjs" {
-  interface FlagExtras {
-    /** Printed when the flag is left out. */
-    hint?: string;
-  }
-}
-
-export const hints = defineExtension("acme:hints")
-  .owns({ flags: { hint: true } })
-  .preRun(({ command, input, stderr }) => {
-    for (const [name, flag] of Object.entries(command.flags)) {
-      if (flag.hint && input.sources.flags[name] === undefined) stderr(`--${name}: ${flag.hint}`);
-    }
-  })
-  .factory((extension) => extension);
-```
-
-```ts title="cli.ts"
-import { Crust, execute } from "crustjs";
-import { hints } from "acme-hints";
-
-const app = new Crust("deploy")
-  .extend(hints())
-  .flags({ region: { type: "string", hint: "Pick the region closest to your users" } })
-  .action(({ flags, stdout }) => stdout(`deploying to ${flags.region ?? "the default region"}`));
-
-await execute(app);
-```
+<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+  ../../../examples/guide/extensions-hints.ts
+</include>
 
 ```sh
 $ deploy
@@ -174,29 +176,28 @@ deploying to the default region
 
 ## フック [#hooks]
 
-ルーティングと解析が終わると、呼び出しごとに次のフックが実行されます。
-
-```text
-setup → renderer → handle → defaults → preRun → validation → action → onResult → presentation → postRun
-                      └─ no handler and no action → validation → noAction
-```
+必要な入力と、失敗時にも実行すべきかどうかを基準にフックを選びます。
 
 <include lang="ts" meta="title=&#x22;hooks.ts&#x22; twoslash">
   ../../../examples/guide/extensions-hooks.ts
 </include>
 
-| フック      | 実行タイミング                                                                                                                                      | 用途                                                                                       |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `setup`     | すべての呼び出しで `.extend()` の順に実行。クリーンアップは `ctx.defer()` で登録                                                                    | 色やログレベルなどのプロセス設定                                                           |
-| `.handle()` | 対応するフラグが渡されたときに実行。呼び出しは `handled` として終了                                                                                 | `--help` のように処理を引き継ぐフラグ                                                      |
-| `noAction`  | actionもハンドラーもない場合に実行(アプリごとに1つ)。検証の後に実行。引数なしのグループでは検証はスキップされますが、フック自体はスキップされません | コマンドグループのヘルプなどのフォールバック                                               |
-| `defaults`  | actionの前に `.extend()` の順で実行。`setup` の後、`preRun` の前                                                                                    | 設定ファイルや前回の実行から得た値。[保存された値を渡す](#supply-stored-values)を参照      |
-| `preRun`    | actionの前に `.extend()` の順で実行。返されたコールバックはすべての `preRun` フックの後、検証より前に実行                                           | ログインチェック、非推奨の警告。プロンプトは返されたコールバック内で表示                   |
-| `onResult`  | actionの結果が検証を通過した後、最初に決定が下されるまで実行                                                                                        | [デフォルトの終了コードやフォールバックの出力関数を共有する](#handle-command-results)      |
-| `postRun`   | フックに到達したすべての呼び出しの後に、逆順で実行                                                                                                  | 結果のレポートや監査                                                                       |
-| `onError`   | `execute()` の失敗時(ルーティングや argv の構文エラーを含む)に `.extend()` の順で実行。描画後のクリーンアップは `ctx.defer()` で登録                | 独自のエラー出力。[エラー処理](/ja/docs/guide/error-handling#customize-error-output)を参照 |
+| フック      | 実行タイミング                                                                                                                                                            | 用途                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `setup`     | このパス上のすべての呼び出しで、外側から内側の順に実行(スコープ内では `.extend()` の順)。クリーンアップは `ctx.defer()` で登録                                            | 色やログレベルなどのプロセスまたはサブツリーの設定                                         |
+| `.handle()` | 対応するフラグが(スコープ内で)渡されたときに実行。呼び出しは `handled` として終了                                                                                         | `--help` のように処理を引き継ぐフラグ                                                      |
+| `noAction`  | actionもハンドラーもない場合に実行(どのコマンドパス上でも最大1つ)。検証の後に実行。引数なしのグループでは検証はスキップされますが、フック自体はスキップされません         | コマンドグループのヘルプなどのフォールバック                                               |
+| `defaults`  | actionの前に内側から外側の順で実行。`setup` の後、`preRun` の前                                                                                                           | 設定ファイルや前回の実行から得た値。[保存された値を渡す](#supply-stored-values)を参照      |
+| `preRun`    | actionの前に外側から内側の順で実行。返されたコールバックはすべての `preRun` フックの後、検証より前に実行                                                                  | ログインチェック、非推奨の警告。プロンプトは返されたコールバック内で表示                   |
+| `onResult`  | actionの結果が検証を通過した後、最初に決定が下されるまで内側から外側の順で実行                                                                                            | [デフォルトの終了コードやフォールバックの出力関数を共有する](#handle-command-results)      |
+| `postRun`   | フックに到達したすべての呼び出しの後に、進入したスコープについて内側から外側の順(スコープ内では `.extend()` の逆順)で実行                                                 | 結果のレポートや監査                                                                       |
+| `onError`   | `execute()` の失敗時(ルーティングや argv の構文エラーを含む)に、進入またはマッチしたスコープについて外側から内側の順で実行。描画後のクリーンアップは `ctx.defer()` で登録 | 独自のエラー出力。[エラー処理](/ja/docs/guide/error-handling#customize-error-output)を参照 |
 
-`preRun` は 拡張機能 が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を 拡張機能 の `id` と照合します。
+フックが実行されるのは、ルーティングされたコマンドのパス上に接続された拡張機能だけです。兄弟サブツリー上の拡張機能が実行されることはありません。
+
+- **セットアップの失敗:** 外側の拡張機能の `setup` が例外をスローすると、子孫のスコープには進入しません。`onError` と `postRun` は失敗したセットアップと同じかそれより上のスコープでのみ実行され、`defer()` のクリーンアップは LIFO 順で巻き戻されます。
+- **ルーティングまたは argv の失敗:** マッチしたコマンドプレフィックス上の拡張機能について、`onError` が外側から内側の順で実行されます。`setup` の実行や Context の取得は行われません。
+- **拡張機能のコマンド:** `preRun` は 拡張機能 が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を 拡張機能 の `id` と照合します。
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -205,9 +206,10 @@ setup → renderer → handle → defaults → preRun → validation → action 
 [キャンセル](/ja/docs/api/errors#cancellation)時は `onError` とレンダラーの `error` がスキップされますが、`postRun` には失敗した結果が渡されます。
 
 <Callout type="warn">
-  フックで受け取るフラグは**検証前の値**であり、スキーマの出力ではありません。また、フラグを持つ
-  Context
-  は検証の後(`noAction`、`onResult`、`postRun`)にしか利用できません。値は使用前に必ずチェックしてください。
+  フックで受け取る入力は**検証前の値**であり、スキーマの出力ではありません。フラグを持つ Context
+  を検証前に読み取ると、エラーで拒否されます。引数なしのグループは、検証を経ずに `noAction`
+  に到達することがあります。`postRun` では、そうした Context を読み取る前に action
+  が完了したかどうかを確認してください。処理済みのフラグや早期の失敗によっても、検証がスキップされることがあります。
 </Callout>
 
 フックの正確な実行タイミング、エラー出力関数の優先順位、`postRun` の結果、`.extend()` の順序については、[`ExtensionHooks`](/ja/docs/api/types#extensionhooks) と[呼び出し順序](/ja/docs/api/crust#invocation-order)を参照してください。
@@ -232,7 +234,9 @@ $ check format --json
 # exit 1
 ```
 
-**具体的なハンドラーは汎用的なフォールバックより前に置きましょう。** どちらの拡張も `"changed"` を認識しますが、`changes` が先に実行されるため、`text` にその値が渡ることはありません。`"clean"` の場合は、`changes` が処理を見送り、`text` がその値を出力します。決定はマージされません。仮に `changes` が `{ exitCode: 1 }` だけを返したとしても、Crust は `text` をスキップします。
+**同じスコープ内では、具体的なハンドラーを汎用的なフォールバックより前に置きましょう。** どちらの拡張も `"changed"` を認識しますが、`changes` が先に実行されるため、`text` にその値が渡ることはありません。`"clean"` の場合は、`changes` が処理を見送り、`text` がその値を出力します。決定はマージされません。仮に `changes` が `{ exitCode: 1 }` だけを返したとしても、Crust は `text` をスキップします。
+
+同じ `check` をホストの下にマウントするには、`defineCommand("cli").extend(text, json()).add(check)` を使用します。ローカルの `changes` ハンドラーが先に実行されるため、`cli check format` はこの場合も終了コード 1 で終了します。ホストの `text` ハンドラーに届くのは、このハンドラーが処理を見送った結果だけです。
 
 人間向けの整形は `print` の中で行いましょう。出力ストリームを受け取れるのはこのコールバックだけです。コマンド独自の `.print()` や、[`json()`](/ja/docs/modules/extensions/json) のようなレンダラーが置き換えるのはフォールバックの出力関数であって、終了コードではありません。そのため、`json()` に対する `.extend()` の順序を変えても、出力は変わりません。
 
@@ -240,10 +244,13 @@ $ check format --json
 
 ### フックのコンテキスト [#hook-context]
 
-この拡張機能自身のフラグと、`.use()` している Context のフラグは `ctx.flags` で参照できます。ルーティングされたコマンドの情報は [`ctx.input`](/ja/docs/api/types#extensioninput) で確認できます。
+この拡張機能自身のスコープ内のフラグと、`.use()` している Context のフラグは `ctx.flags` で参照できます。ルーティングされたコマンドの情報は [`ctx.input`](/ja/docs/api/types#extensioninput) で確認できます。
 
 - `ctx.input.args` と `ctx.input.flags` には、選択されたコマンドにバインドされた値が、スキーマによる変換前の状態で格納されています。使用する前に型を絞り込んでください。
 - `ctx.input.sources` は、各値の取得元を示します ([`ValueSource`](/ja/docs/api/types#valuesource) を参照) 。ユーザーが `--port` を指定したかどうかを判定するには、キーの有無ではなく `ctx.input.sources.flags.port === "argv"` で確認してください。
+- [`ctx.scope`](/ja/docs/api/types#extensionscope) は、この拡張機能がアタッチされているコマンドの `{ path, command }` を返します。これはルーティングされたコマンド (`ctx.command` / `ctx.commandPath`) やアプリケーションのルート (`ctx.rootCommand`) とは無関係に決まります。`ctx.scope.path` と `ctx.commandPath` はどちらも、ルートコマンド名から始まる正規の絶対パスです。
+- `ctx.commandPathOf(definition)` は、**この拡張機能がアタッチされているサブツリー** (`ctx.scope.command`) 内を定義の同一性で検索し、アプリケーションのルートからの正規の**絶対**パスを返します (そのサブツリー内に見つからない場合は `undefined`) 。
+- `ctx.parseCommandArgv(path, argv)` は、ルートコマンド名から始まる正規の**絶対**パスを受け取り、フック、コンテキストのセットアップ、action を実行せずに、そのコマンドの `argv` を解析します。
 
 コマンドのスナップショット、入出力、ヘルパーについては [`ExtensionContext`](/ja/docs/api/types#extensioncontext) を参照してください。
 
@@ -276,7 +283,7 @@ const profile = defineExtension("acme:profile").defaults((ctx) => {
 });
 ```
 
-`defaults` は action の実行前に動作し、argv、`env`、型付きの `run()` 入力、`setup` のいずれでもまだ指定されていない宣言済みのキーだけを埋めます。同じキーについては、`.extend()` の順序で最初のフックが優先されます。`env: "ACME_TOKEN"` を持つ必須の `token` フラグの場合、フラグ不足のエラーには両方が一覧表示されます。
+`defaults` は action の実行前に動作し、argv、`env`、型付きの `run()` 入力、`setup` のいずれでもまだ指定されていない宣言済みのキーだけを埋めます。各キーには、最も近いスコープの値が優先して使われます。同じスコープ内では、`.extend()` の順序で最初のフックが優先されます。`env: "ACME_TOKEN"` を持つ必須の `token` フラグの場合、フラグ不足のエラーには両方が一覧表示されます。
 
 ```sh
 $ acme deploy
@@ -289,11 +296,13 @@ Error: Missing required flag "--token". You can also:
 
 ### レンダラー [#renderers]
 
-1つのアプリにつき1つの拡張機能だけが、`.renderer(select)` から [`Renderer`](/ja/docs/api/types#renderer) を返すことで、action と Context の出力のレンダリング方法を制御できます (Core のデフォルト値を維持する場合は `undefined` を返します) ：
+1つのアプリにつき1つのルートレベルの拡張機能だけが、`.renderer(select)` から [`Renderer`](/ja/docs/api/types#renderer) を返すことで、action と Context の出力のレンダリング方法を制御できます (Core のデフォルト値を維持する場合は `undefined` を返します) ：
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
+
+`.renderer()` を設定した拡張機能は、自動的にルート専用になります。`{ scope: "root" }` を指定していなくても、ルート以外のコマンドにアタッチすると `DEFINITION` (`root-only-extension`) で失敗します。アプリケーション内で `.renderer()` を設定できる拡張機能は1つまでです (`duplicate-renderer`)。
 
 [JSON](/ja/docs/modules/extensions/json) と同様に、レンダラーで `interactive: false` を返すと、その呼び出しでのプロンプトを無効にできます。質問は `setup` では決して行わず、遅延実行される `preRun` コールバックか action の中で行ってください。レンダラーが決まるまでの間、[`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) は `false` を返します。
 
@@ -301,7 +310,7 @@ Error: Missing required flag "--token". You can also:
 
 ## 依存性注入 [#dependency-injection]
 
-拡張機能は `.provide()` で [Contexts](/ja/docs/guide/contexts) をアプリケーション全体に提供し、`.use()` でフック内から Contexts を利用できます。
+拡張は `.provide()` で、アタッチ先コマンドとそのサブツリーにデフォルトの [Contexts](/ja/docs/guide/contexts) を提供し、`.use()` でフック内から Contexts を利用できます。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22; twoslash">
   ../../../examples/guide/extensions-providers.ts
@@ -313,10 +322,11 @@ ready
 outcome: completed
 ```
 
-- フックが読み取れるのは、`.use()` で宣言された Context だけです。Context を提供しつつ読み取りもする 拡張機能 では、`.provide()` と `.use()` の両方をチェーンします。アプリが提供する Context を代わりに利用する場合は、拡張機能 では `.provide()` を省略し、`.extend()` の前にアプリ側で `.provide()` を呼び出します。
-- 提供された Context の[ドキュメントセクション](/ja/docs/guide/contexts#documentation-owned-by-a-context)は、ルートに一度だけ表示されます。
+- フックが読み取れるのは、`.use()` で宣言された Context だけです。Context を提供しつつ読み取りもする 拡張機能 では、`.provide()` と `.use()` の両方をチェーンします。アタッチ先コマンドまたはその祖先が提供する Context を代わりに利用する場合は、拡張機能 では `.provide()` を省略し、そのコマンドで `.provide()` を呼び出します。
+- コマンドまたは祖先で明示的に呼び出した `.provide()` は、常に 拡張機能 のデフォルト値より優先されます。
+- 提供された Context の[ドキュメントセクション](/ja/docs/guide/contexts#documentation-owned-by-a-context)は、アタッチ先コマンドに一度だけ表示されます。
 
-提供された Context の[フラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を解析するのは、ルート、ルートのインライン `.command()` の子コマンド、そして Context または[その 拡張機能](#use-an-extensions-contexts-from-a-command) を `.use()` するコマンドです。
+拡張機能 が Context を提供するだけの場合、その[フラグ](/ja/docs/guide/contexts#flags-owned-by-a-context)を解析するのは、Context または[その 拡張機能](#use-an-extensions-contexts-from-a-command) を `.use()` するコマンドです。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#use-site
@@ -329,7 +339,7 @@ $ my-cli list --yes
 Error: Unknown flag "--yes"
 ```
 
-拡張機能 自身のフックが Context を `.use()` する場合、フックはすべてのコマンドで実行されるため、すべてのコマンドがその フラグ を解析します：
+拡張機能 自身のフックが Context を `.use()` する場合、フックはそのサブツリー内のすべてのコマンドで実行されるため、サブツリー内のすべてのコマンドがその フラグ を解析します：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-provider-flags.ts#hooks
@@ -337,17 +347,17 @@ Error: Unknown flag "--yes"
 
 ## 必須のルートメタデータ [#required-root-metadata]
 
-`version` を必要とする Extension は、`defineExtension<"version">(id)` で必須として指定できます。
+`version` を必須にするには、拡張機能 をルートで宣言します。id は定数に入れておき、`typeof id` を渡してください。こうすることで、TypeScript は引き続き 拡張 の重複や不足をチェックできます。
 
 <include lang="ts" meta="title=&#x22;metadata.ts&#x22; twoslash">
   ../../../examples/guide/extensions-metadata.ts
 </include>
 
-ルートで `version` が宣言されていない場合、TypeScript は `.extend(stamp)` をエラーにします (このチェックは実行時ではなく、`tsc` と [`crust build`](/ja/docs/guide/build-and-distribution#build) で行われます) 。メタデータを指定する際に id をリテラル型のまま保つ方法については、[`RootMetaKey`](/ja/docs/api/types#rootmetakey) を参照してください。
+ルートで `version` が宣言されていない場合、TypeScript は `.extend(stamp)` をエラーにします (このチェックは実行時ではなく、`tsc` と [`crust build`](/ja/docs/guide/build-and-distribution#build) で行われます) 。また、ルートより下の階層で `stamp` を追加すると、`root-only-extension` エラーになります。サブコマンド自身の `version` がホストアプリケーションのバージョンとして使われることはありません。メタデータを指定する際に id をリテラル型のまま保つ方法については、[`RootMetaKey`](/ja/docs/api/types#rootmetakey) を参照してください。
 
 ## コマンドセクション [#command-sections]
 
-`.sections()` を使ってドキュメントを追加できます。`command: []` はルートを、`command: ["deploy"]` は `deploy` サブコマンドを対象にします。
+`.sections()` を使ってドキュメントを追加できます。コールバックはアタッチ先コマンドの作成時のスナップショットを受け取ります。各コントリビューションの `command` パスは、そのアタッチ先コマンドからの相対パスで指定します (アタッチ先コマンド自体は `[]`、その子コマンド `deploy` は `["deploy"]`) 。
 
 <include lang="ts" meta="title=&#x22;sections.ts&#x22;">
   ../../../examples/guide/extensions-sections.ts
@@ -364,20 +374,24 @@ Environment:
 
 ## ビルドフック [#build-hooks]
 
-ビルドフックがファイルを返すと、Crust がそれを書き出します。次の例では、凍結された Command Snapshot を JSON として保存します。
+ビルドフックは `{ snapshot, scope }` を受け取ります。これは凍結済みのルート Command Snapshot 全体と、そのツリー内における拡張機能の [`scope`](/ja/docs/api/types#extensionscope) (`{ path, command }`) です。ビルドフックは、Crust に書き出させるファイルを返します。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts
 </include>
 
-`crust build` を実行すると、ファイルを書き出した拡張が一覧表示されます。
+`crust build` を実行すると、ファイルを書き出した拡張機能が一覧表示されます。
 
 ```text
 Generated · my-cli
 ─ acme:manifest  1 file
 ```
 
-ファイルは Extension 固有のディレクトリ (`acme-manifest/` など) に配置してください。トップレベルに直接置いたファイルは、ステージングされたパッケージにはコピーされません。フックは登録された順に、同じ初期スナップショットに対して実行されます。詳しくは [`ExtensionBuildContext`](/ja/docs/api/types#extensionbuildcontext) と [`BuildFile`](/ja/docs/api/types#buildfile) を参照してください。
+- ファイルは拡張機能固有のディレクトリ (`acme-manifest/` など) の下に配置してください。トップレベルに直接置いたファイルは、ステージされたパッケージにコピーされません。
+- すべてのビルドフックは、同じ初期ルートスナップショットを受け取ります。ビルドフックはコマンドツリー内の配置ごとに 1 回実行されます。コマンド定義が複数回アタッチされている場合 (たとえば `.as()` を使用した場合) も同様です。
+- 同じ拡張機能が複数の配置で実行され、パスもバイト列も完全に同一の成果物を返した場合、Crust はそれを重複排除し、ファイルを 1 回だけ書き込みます。1 つの配置内でのパスの重複、同じパスでの内容の相違、大文字・小文字を区別しない比較での衝突、ファイルとディレクトリの重複のいずれかがある場合は、書き込み前にビルドが失敗します。
+
+[`ExtensionBuildContext`](/ja/docs/api/types#extensionbuildcontext) と [`BuildFile`](/ja/docs/api/types#buildfile) を参照してください。
 
 ## セクションの利用側 [#section-consumers]
 

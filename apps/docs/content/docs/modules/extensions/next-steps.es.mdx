@@ -28,7 +28,7 @@ Next steps:
 - `.add(definition, input?, description?)`: sugiere un comando registrado en la app (incluidos los comandos anidados). `input` usa la forma de [`run()`](/es/docs/api/crust#runapp-path-input-options) (`{ args, flags }`), tipada a partir de la definición (`AnyCommandDefinition` no admite entrada). `description` se imprime encima de la línea de comandos.
 - `.add(text, description?)`: sugiere cualquier línea de comandos externa, como `cd my-app` o `pnpm install`, que se imprime tal cual, sin comillas ni comprobaciones.
 
-La app debe llamar a `.extend(nextSteps())` para cualquier comando que use el Context; de lo contrario, TypeScript rechaza `.add()` y, al preparar la app, se lanza un error `DEFINITION` (`missing-extension`).
+El comando o uno de sus ancestros debe llamar a `.extend(nextSteps())` para cualquier comando que use el Context; de lo contrario, TypeScript no permite ejecutar ni inspeccionar la app y, al preparar la app, se lanza un error `DEFINITION` (`missing-extension`).
 
 ## Opciones [#options]
 
@@ -57,10 +57,10 @@ Cada paso se representa como un argv entrecomillado para shell (primero los flag
 
 ### Pasos omitidos [#skipped-steps]
 
-Cada definición se busca en la aplicación por identidad: una copia creada con [`.as()`](/es/docs/api/crust#definecommandname-config-recipe) es una definición distinta, y si una misma definición se añade más de una vez, se muestra su ruta menos profunda. Cualquier comando no registrado, entrada no representable u `onError` que lance una excepción se omite y se deja una nota `nextSteps():` en stderr, sin que esto afecte al código de salida ni al resultado de la invocación.
+Cada definición se busca por identidad (`commandPathOf`) en el subárbol al que está asociado `nextSteps()` y se muestra como una línea de comandos absoluta: una copia creada con [`.as()`](/es/docs/api/crust#definecommandname-meta) es una definición distinta, y si una misma definición se añade más de una vez en ese subárbol, se muestra su ruta menos profunda. Cualquier definición fuera de ese subárbol, entrada no representable u `onError` que lance una excepción se omite y se deja una nota `nextSteps():` en stderr, sin que esto afecte al código de salida ni al resultado de la invocación.
 
 ## Limitaciones [#limitations]
 
 - Los pasos se imprimen tras los fallos en hooks, en la validación, en la configuración del Context o en la acción. Los fallos de enrutamiento (un comando desconocido), los errores de sintaxis de argv (falta el valor de un flag) y las entradas tipadas no válidas de `run()` fallan antes, así que en esos casos no se imprime ningún paso; [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) se encarga de los comandos desconocidos.
 - Un valor `false` en un flag booleano no negable no tiene forma de escribirse en la línea de comandos, así que se omite; si el flag tiene un enlace `env` o es `required`, lo que se omite es el paso. Define el flag con `negatable: true` para imprimir `--no-<name>`.
-- El comando raíz no tiene definición, así que no puede ser un paso.
+- Solo los subcomandos registrados con `.add()` pueden pasarse como pasos de definición; para sugerir el comando raíz, usa un paso de texto plano.

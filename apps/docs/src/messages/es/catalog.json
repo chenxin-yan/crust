@@ -15,7 +15,7 @@
     "log": "Diagnósticos estructurados de la CLI con salida en texto adaptable y JSON Lines",
     "prompts": "Preguntas interactivas en el terminal: entrada de texto, contraseña, confirmación, selección, selección múltiple, filtro, filtro múltiple y editor",
     "progress": "Indicadores de carga y de progreso determinado para tareas del terminal",
-    "tui": "Ejecutor del ciclo de vida de OpenTUI exclusivo para Bun, para aplicaciones de terminal a pantalla completa y Command Actions de Crust",
+    "tui": "Ejecuta OpenTUI en Bun o Vercel TUI en Node.js con restauración del terminal y cancelación",
     "auth": "Inicio de sesión OAuth para CLI: mediante navegador o código de dispositivo, junto con los componentes básicos de OAuth",
     "store": "Persistencia tipada en JSON para archivos de configuración, datos, estado y caché de la CLI",
     "create": "Motor de creación de estructuras de proyectos sin interfaz para desarrollar generadores de proyectos",

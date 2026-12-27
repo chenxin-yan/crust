@@ -38,7 +38,7 @@ npm install @crustjs/store
 - 若 JSON 格式错误或根节点不是对象，则以 `PARSE` 拒绝 (绝不回退到默认值) ；`write()` 会覆盖此类文件。
 - 存储文件必须是小于 16 MiB 的普通文件 (也可以是指向普通文件的符号链接，但使用[严格锁定](#strict-lock)时除外) 。读取非普通文件或大于 16 MiB 的文件会以 `PATH` 拒绝，且不会读取超出限制的部分。
 - 若变更操作序列化后的输出超过 16 MiB，则以 `VALIDATION` 拒绝 (附带一个 `path: ""` 的问题) ，且文件保持不变。
-- 写入会以原子方式替换文件。在 Unix 上，写入会保留现有的所有者和权限模式，除非 `access` 设置了模式位。
+- 写入会以原子方式替换文件。写入指向文件的符号链接时，替换的是链接本身，而不是其指向的文件。在 Unix 上，普通的文件替换会保留所有者和权限模式，除非 `access` 设置了模式位。
 - `store.filePath` 是该文件的绝对路径。
 
 ### 不抛出异常的读取 [#reading-without-throwing]
@@ -61,18 +61,13 @@ npm install @crustjs/store
 
 <include lang="ts">../../../examples/modules/store.ts#lock</include>
 
-| 锁             | 适用场景                                 |
-| -------------- | ---------------------------------------- |
-| `fileLock()`   | 多个进程共享的文件，例如配置文件。       |
-| `strictLock()` | 绝不能丢失任何更新的私有文件，例如凭据。 |
-
-`lock` 只接受来自同一 `@crustjs/store` 实例的 `fileLock()` 或 `strictLock()` (传入其他值均会抛出 `DEFINITION`) 。
+两种锁都会将更新串行执行。共享配置请使用 `fileLock()`；需要额外文件系统检查的私有文件请使用 [`strictLock()`](#strict-lock)。锁和 `createStore` 必须从同一个 `@crustjs/store` 实例导入，否则创建会失败并抛出 `DEFINITION`。
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="LockedStore" />
 
 - 若当前状态无效或缺少必填字段，`update()` 会直接拒绝，不会调用 `fn`；请使用 `write()` 进行初始化，或使用 `patch()` 进行修复。
-- 修改时会保留现有键的顺序 (JS 类整数键除外，它们会排在最前面) ；以 `pruneUnknown: true` 调用 `write()` 时会跳过读取文件，并按 `state` 中的键顺序写入。
-- `write()`、`update()`、`patch()` 和 `reset()` 均可接受一个可选的 `{ signal }` 作为最后一个参数。若在排队或等待锁期间中止，操作会以 `signal.reason` 拒绝，且不会执行写入；一旦持有锁，修改操作就会一直执行到完成。
+- 变更时会保留现有键的顺序 (JS 类整数键除外，它们会排在最前面) ；以 `pruneUnknown: true` 调用 `write()` 时会跳过读取文件，并按 `state` 中的键顺序写入。
+- `write()`、`update()`、`patch()` 和 `reset()` 均可接受一个可选的 `{ signal }` 作为最后一个参数。若在排队或等待锁期间中止，操作会以 `signal.reason` 拒绝，且不会执行写入；一旦持有锁，变更操作就会一直执行到完成。
 
 ### 并发 [#concurrency]
 
@@ -83,7 +78,7 @@ npm install @crustjs/store
 
 ### 严格锁定 [#strict-lock]
 
-`strictLock()` 适用于绝不能丢失任何更新的私有文件，例如凭据。它在共享锁定协议的基础上增加了符号链接、目录和文件检查，遇到不安全的目标时会以 `PATH` 错误拒绝 (原因见 `details.reason`) ：
+`strictLock()` 在共享锁定协议的基础上增加了符号链接、目录和文件检查，遇到不安全的目标时会以 `PATH` 错误拒绝 (原因见 `details.reason`) ：
 
 <include lang="ts">../../../examples/modules/store.ts#strict</include>
 

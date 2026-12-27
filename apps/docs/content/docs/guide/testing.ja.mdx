@@ -28,6 +28,8 @@ description: actionの結果の検証、ターミナル出力のキャプチャ�
 
 ## ターミナルの動作をキャプチャする [#capture-terminal-behavior]
 
+`crustjs/testing` から `captureExecute` をインポートします。上記と同じ `app` を使った例です：
+
 <include lang="ts">../../../examples/guide/testing.ts#capture-execute</include>
 
 [`captureExecute()`](/ja/docs/modules/testing#captureexecuteapp-argv) を使うと、呼び出し元が受け取るテキストと終了コードを確認できます。拡張によって表示されるエラーも含まれます。`stdout(text)` で出力した行は末尾が改行になる点に注意してください。
@@ -57,8 +59,4 @@ description: actionの結果の検証、ターミナル出力のキャプチャ�
 
 `process.env` と `cwd` はプロセス全体で共有されるため、これらを上書きするテストは順番に実行してください。同時に上書きするとエラーがスローされます。
 
-`captureExecute()` や `runInteractive()` で Context をテストダブルに差し替えるには、`provide: [myContext.of(fake)]` を渡します。詳しくは [`CaptureOptions`](/ja/docs/modules/testing#captureoptions) を参照してください。
-
-`captureExecute()` と `runInteractive()` は、`raw: true` を渡さない限り ANSI エスケープコードを除去します。一方、`run()` はスタイル付きテキストを出力されたままの形で返します。詳しくは[スタイル付き出力](/ja/docs/modules/testing#styled-output)を参照してください。
-
-詳細は [`crustjs/testing` リファレンス](/ja/docs/modules/testing)を参照してください。
+[Context のテストダブル](/ja/docs/modules/testing#captureoptions)と [ANSI エスケープコード](/ja/docs/modules/testing#styled-output)については、テストのリファレンスを参照してください。

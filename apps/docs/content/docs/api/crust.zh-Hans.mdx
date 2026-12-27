@@ -1,35 +1,45 @@
 ---
-title: "Crust"
-description: 不可变的命令构建器、可复用的定义与执行。
+title: "命令"
+description: 不可变的命令定义、链式调用、延迟执行体与执行。
 ---
 
-`Crust` 用于定义应用。每个构建器方法都会返回一个新的定义，原定义保持不变。从 `crustjs` 导入 `execute`、`run` 或 `snapshot`，即可在终端中运行应用、以编程方式调用命令，或检查命令树。
+`defineCommand()` 用于创建不可变的命令定义。每个构建器方法都会返回一个新的定义，原定义保持不变。将同一个定义传给 `execute()`、`run()`、`at()` 或 `snapshot()`，即可将其作为独立的 CLI 使用；也可以通过 `.add()` 将其挂载为子命令。
 
 确切的重载和泛型约束请参见 [`command/crust.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/command/crust.ts)。本页仅介绍行为；如需查看推断出的类型结构，请在编辑器中将鼠标悬停在类型上。
 
-## 可复用的命令定义 [#reusable-command-definitions]
+## `defineCommand(name, meta?)` [#definecommandname-meta]
 
-### `defineCommand(name, config?, recipe)` [#definecommandname-config-recipe]
-
-创建一个已冻结、可复用的 `CommandDefinition`，其中包含名称、静态配置和 recipe。通过 [`.add()`](#adddefinitions) 将其注册到应用程序中。
+创建一个不可变的命令定义，包含名称和可选的静态元数据。可以直接在其上链式调用 `.args()`、`.flags()`、`.use()`、`.provide()`、`.add()`、`.group()`、`.extend()`、`.result()`、`.action()` 和 `.print()`。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/api/crust.ts#define
 </include>
 
-- **构建器：** recipe 接收一个 `CommandDefinitionBuilder`，即 `Crust` 的仅配置形式。借助 `AnyCommandDefinition`，可以传递定义而无需依赖其具体类型。
-- **首次使用：** `defineCommand()` 和 `.add()` 都不会运行 recipe，而是由调用、快照或文档工具触发。帮助信息和拼写建议只读取配置。recipe 中不要包含副作用，因为失败的 recipe 可能会再次运行。
-- **Context：** `.use(logging)` 请求一个工厂；`.provide(logging())` 提供一个实例。命令只能看到自己请求或提供的 Context，看不到这些 Context 的依赖项。
-- **依赖要求：** 除非定义自身提供了其子命令所需的 Context，否则它也需要这些 Context。TypeScript 会在你添加定义的位置检查这些要求；Crust 则在构建命令时，根据可用的提供者进行检查。
-- **重命名：** `definition.as(name)` 会返回一个不含别名的副本，因此同一个定义可以注册两次。
+用 [`.add()`](#adddefinitions) 挂载命令，将其组合成命令树；用 `.provide()` 提供共享的 [Context](#provideinstances)；用 `.extend()` 注册[扩展](#extendextensions)：
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/api/crust.ts#root
+</include>
+
+- **单一定义类型：** 没有单独的根类。只要命令的依赖都已满足，就可以将其传给 [`execute()`](#executeapp-options)、[`run()`](#runapp-path-input-options)、[`at()`](#atapp-path) 或 [`snapshot()`](#snapshotapp)。若要通过 [`.add()`](#adddefinitions) 挂载它，请将仅用于入口的扩展保留在宿主上。
+- **重命名：** `definition.as(name)` 会返回一个副本，该副本具有新的身份和名称，且不带别名，因此你可以用不同名称多次注册同一个定义。
+- **元数据：** `description`、`usage`、`examples`、`sections`，以及各个包通过 [`CommandExtras`](/zh-Hans/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) 添加的键 (例如 [`mcp`](/zh-Hans/docs/modules/mcp#the-mcp-key)) 适用于任何命令。
+- **根元数据：** `version` 会在根快照中公开，[需要根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)的扩展会在编译时对其进行检查。子命令挂载后，其 `version` 绝不会成为宿主应用的版本。
+- **子命令元数据：** `aliases`、`hidden` 和 `deprecated` 仅在命令作为子命令挂载时生效，作为根命令运行时不生效。
+- **擦除类型：** 优先使用 `defineCommand()` 推断出的类型。如需保存或传递定义而不依赖其具体类型，请使用 `AnyCommandDefinition`；如需表示传给检查或动态 `run()` 调用的可执行根，请使用 `AnyCrust`。
 
 <auto-type-table path="../../../../../packages/crustjs/src/command/crust.ts" name="CommandConfig" />
 
-应用程序的 `version` 只能在根 `Crust` 构造函数中设置。
+适用于根命令的元数据键 (供 [`RootMetaKey`](/zh-Hans/docs/api/types#rootmetakey) 使用) ：
+
+<auto-type-table
+  path="../../../../../packages/crustjs/src/command/crust.ts"
+  name="RootCommandMeta"
+/>
 
 ### 命令名称 [#command-names]
 
-子命令名称 (来自 `defineCommand()`、`.command()` 或 `.as()`) 及其每个别名都会作为单个 argv 词元进行匹配。
+每个命令名称 (包括根命令) 和别名都必须是单个 argv 词元。
 
 | 规则                        | 名称违反时      | 别名违反时        |
 | --------------------------- | --------------- | ----------------- |
@@ -40,76 +50,54 @@ description: 不可变的命令构建器、可复用的定义与执行。
 
 后两列为 `DEFINITION` 错误的原因代码。
 
-- `defineCommand()`、`.command()` 和 `.as()` 在运行时会检查每个名称和别名。这些属于[定义检查](#definition-checks)：它们在从源码运行时以及执行 `crust build` 时进行，而不会在 TypeScript 中或构建后的 CLI 中进行。
-- 传给 `new Crust()` 的根名称永远不会作为 argv 词元，因此它只需遵守“不能为空”和“不能是 `__proto__`”这两条规则。
-
-## 构造函数 [#constructor]
-
-创建一个根 `Crust` 应用，需指定名称，并可选传入根元数据。
-
-```ts
-new Crust(name, meta?)
-```
-
-<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
-  ../../../examples/api/crust.ts#root
-</include>
-
-<auto-type-table
-  path="../../../../../packages/crustjs/src/command/crust.ts"
-  name="RootCommandMeta"
-/>
-
-- **可选元数据：** 元数据是可选的，除非已安装的扩展[要求提供](/zh-Hans/docs/guide/extensions#required-root-metadata)。`.extend()` 会在编译时检查这一要求。
-- **允许的键：** `version` 会暴露在根快照上。别名、`hidden` 和 `deprecated` 仅适用于子命令，不适用于根命令。
-- **扩展键：** TypeScript 会拒绝未知的根键，但包通过 [`CommandExtras`](/zh-Hans/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) 添加的键除外，例如 [`mcp`](/zh-Hans/docs/modules/mcp#the-mcp-key)。
+- `defineCommand()` 和 `.as()` 会以[定义检查](#definition-checks)的形式检查名称和别名：它们在从源码运行时以及执行 `crust build` 时进行，而不会在 TypeScript 中或构建后的 CLI 中进行。
 
 ## 链式调用语义 [#chaining-semantics]
 
-`.flags()` 接受一个以 flag 名称为键的记录；`.args()`、`.provide()`、`.add()` 和 `.extend()` 均为可变参数方法。这些方法都接受动态集合，并且多次调用的结果会累加。
+`.flags()` 接受一个以标志名称为键的记录；`.args()`、`.use()`、`.provide()`、`.add()` 和 `.extend()` 均为可变参数方法。这些方法都接受动态集合，并且多次调用的结果会累加。
 
 ### 定义检查 [#definition-checks]
 
 TypeScript 会检查它能推断出的内容，Core 则检查组装后的定义：
 
-- **TypeScript** 检查类型和结构：未知键、字面量 `default`/`choices`、参数顺序和 `variadic` 的位置、schema 输入类型、同步 `parse`、Context 依赖、必需的根元数据、`env` 绑定、`delimiter` 与 `multiple` 的搭配，以及章节的受众范围。[`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会先运行 `tsc --noEmit`；绕过 TypeScript 的未知键会在运行时被捕获，报告为 `unowned-key`。
-- **Core** 检查名称、书写形式、冲突 (标志、别名、同级/扩展命令、章节、重复的 `renderer`/`noAction`) 、同名 Context 标志不匹配、祖先命令与子命令之间标志值结构不匹配，以及无归属的定义键，并抛出 [`DEFINITION`](/zh-Hans/docs/api/errors) 错误。
-- 定义检查会在从源码运行时以及 [`crust build`](/zh-Hans/docs/modules/crust) 校验期间执行，`--no-validate` 可跳过这些检查。构建产物中不包含这些检查，因此请保持定义静态不变，运行时动态生成的名称或标志需自行校验。
+- **TypeScript** 检查类型和结构：未知键、字面量 `default`/`choices`、参数顺序和 `variadic` 的位置、schema 输入类型、同步 `parse`、Context 依赖、必需的根元数据、已知仅限根级的扩展的放置位置、`env` 绑定、`delimiter` 与 `multiple` 的搭配，以及章节的受众范围。[`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会先运行 `tsc --noEmit`；绕过 TypeScript 的未知键会在运行时被捕获，报告为 `unowned-key`。
+- **Core** 检查名称、书写形式、冲突 (flag、别名、同级/扩展命令、章节、重复的 `renderer`/`noAction`) 、挂载在根以下的仅限根级扩展 (`root-only-extension`) 、同名 Context flag 不匹配、祖先命令与子命令之间标志值结构不匹配，以及无归属的定义键，并抛出 [`DEFINITION`](/zh-Hans/docs/api/errors) 错误。
+- 定义检查会在从源码运行时以及 [`crust build`](/zh-Hans/docs/modules/crust) 校验期间执行，`--no-validate` 可跳过这些检查。构建产物中不包含这些检查，因此请保持定义静态不变，运行时动态生成的名称或 flag 需自行校验。
 
-| 检查                                                                                       | 时机                                         |
-| ------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| 直接传给构建器的输入、同级名称与别名、重复的扩展 id                                        | 调用构建器时                                 |
-| Recipe 校验、继承标志冲突、重复使用的标志书写形式、新增定义的 Context 需求、无归属的定义键 | 首次使用命令时                               |
-| 扩展的标志与命令冲突、扩展的 `.use()` 或 `.provide()` 缺少 Context                         | 应用准备时：首次运行、`snapshot()` 或 `at()` |
+| 检查                                                                                             | 时机                                         |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| 直接传给构建器的输入、同级名称与别名、重复的扩展 id                                              | 调用构建器时                                 |
+| 延迟声明体、标志冲突、重复使用的标志书写形式、延迟命令的 Context 需求、无归属的定义键            | 首次使用延迟命令时                           |
+| 扩展的标志与命令冲突、违反仅限根级的放置规则、命令或扩展的 `.use()` 或 `.provide()` 缺少 Context | 应用准备时：首次运行、`snapshot()` 或 `at()` |
 
-使用 `await snapshot(app)` 可在不运行 Command Action 的情况下校验整个命令树。
+使用 `await snapshot(app)` 可在不运行 Command Action 的情况下校验整个命令树 (包括所有 [`.defer()`](#defercallback) 分支) 。
 
-每次调用都会返回一个新类型的构建器，因此请在一次调用中注册动态列表，而不要在循环中反复给变量重新赋值：
+每次调用都会返回一个新类型的定义，因此请在一次调用中注册动态列表，而不要在循环中反复给变量重新赋值：
 
 ```ts
 const names = ["build", "deploy"];
-const app = new Crust("cli").add(...names.map((name) => defineCommand(name, (command) => command)));
+const app = defineCommand("cli").add(...names.map((name) => defineCommand(name)));
 ```
 
-请让 `.flags()`、`.args()`、`.add()`、`.command()`、[`run()`](#runapp-path-input-options) 和 [`at()`](#atapp-path) 根据构建器推断类型。显式传入类型参数会导致编译错误。如需表示某个命令的结果类型，请参见[类型化调用](/zh-Hans/docs/api/types#typed-invocation)。
+请让 `.flags()`、`.args()`、`.add()`、[`run()`](#runapp-path-input-options) 和 [`at()`](#atapp-path) 根据定义推断类型。显式传入类型参数会导致编译错误。如需表示某个命令的结果类型，请参见[类型化调用](/zh-Hans/docs/api/types#typed-invocation)。
 
 ### 条件链 [#conditional-chains]
 
-每次调用都会返回一个构建器，其类型会记录到目前为止添加的所有内容。因此，条件语句可能会产生由多个构建器类型组成的联合类型，导致下一次调用无法据此推断类型。遇到这类调用时，Crust 会直接报错拒绝，而不是悄无声息地丢失类型：
+每次调用都会返回一个定义，其类型会记录到目前为止添加的所有内容。因此，条件语句可能会产生由多个构建器类型组成的联合类型，导致下一次调用无法据此推断类型。遇到这类调用时，Crust 会直接报错拒绝，而不是悄无声息地丢失类型：
 
 ```ts
 // Compile error: inputs cannot be inferred from this builder union.
 (prod ? c.provide(db()) : c).provide(cache());
 ```
 
-保持命令结构固定不变，把条件放到 Context 值中：
+保持命令类型结构固定不变，把条件放到 Context 值中：
 
 ```ts
 const db = defineContext("db").setup(() => (prod ? connect() : null));
 c.provide(db(), cache()); // db resolves to Connection | null
 ```
 
-如果结构确实不同，请在每个分支中分别写出完整的调用链：
+如果类型结构确实不同，请在每个分支中分别写出完整的调用链：
 
 ```ts
 prod ? c.provide(db(), cache()) : c.provide(cache());
@@ -120,7 +108,7 @@ prod ? c.provide(db(), cache()) : c.provide(cache());
 按调用顺序定义位置参数。参数定义可以通过 `defineArg(name, def)` 创建，也可以直接写成内联的 [`ArgDef`](/zh-Hans/docs/api/types#argdef) 字面量。
 
 ```ts
-const copy = new Crust("copy").args(
+const copy = defineCommand("copy").args(
   { name: "source", type: "path", required: true },
   { name: "destinations", type: "path", variadic: true },
 );
@@ -131,10 +119,10 @@ const copy = new Crust("copy").args(
 
 ## `.flags(flags)` [#flagsflags]
 
-通过一个以标志名称 (不含 `--`) 为键的记录，定义仅作用于当前命令的标志。每个值可以是内联的 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)，也可以是 [`defineFlag(def)`](/zh-Hans/docs/api/types#defineflag-and-definearg) 的返回值。
+通过一个以标志名称 (不含 `--`) 为键的记录，定义仅作用于当前命令的 flag。每个值可以是内联的 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)，也可以是 [`defineFlag(def)`](/zh-Hans/docs/api/types#defineflag-and-definearg) 的返回值。
 
 ```ts
-const serve = new Crust("serve").flags({
+const serve = defineCommand("serve").flags({
   verbose: { type: "boolean", short: "v" },
   port: { type: "number", default: 3000 },
   include: { type: "string", multiple: true },
@@ -142,42 +130,42 @@ const serve = new Crust("serve").flags({
 });
 ```
 
-`.flags()` 每次调用接收一个记录；如需添加更多标志，再次调用即可。非标识符名称需要加引号，读取时也用同样的写法：`flags["dry-run"]`。
+`.flags()` 每次调用接收一个记录；如需添加更多 flag，再次调用即可。非标识符名称需要加引号，读取时也用同样的写法：`flags["dry-run"]`。
 
-- **有效键：** 只有自有的可枚举字符串键才会成为标志。TypeScript 会拒绝 symbol 键和未加引号的数字键 (应写 `"1.5"`，而不是 `1.5`) 。类整数名称 (`"0"`，或不以零开头的数字，如 `"2"`) 无论长度都会被拒绝，因为 JavaScript 会优先列出数组索引键，从而打乱帮助信息的顺序。
+- **有效键：** 只有自有的可枚举字符串键才会成为 flag。TypeScript 会拒绝 symbol 键和未加引号的数字键 (应写 `"1.5"`，而不是 `1.5`) 。类整数名称 (`"0"`，或不以零开头的数字，如 `"2"`) 无论长度都会被拒绝，因为 JavaScript 会优先列出数组索引键，从而打乱帮助信息的顺序。
 - **记录原型：** 如果记录的原型既不是 `Object.prototype` 也不是 `null` (例如使用字面量 `__proto__` 键编写的记录) ，会抛出 `DEFINITION` 错误。
 - **共享集合：** 写在对象展开 (`{ ...shared, out }`) 之后的键会静默覆盖展开对象中的同名标志。请在单独的 `.flags()` 调用中附加共享的标志集合，以便进行冲突检查。
 - **冲突：** 长名称、别名和 `short` 书写形式不得与该命令上可见的任何其他标志冲突，包括[互斥组](/zh-Hans/docs/guide/arguments-and-flags#one-of-several-flags)的键及其成员的书写形式。
 - **书写规则：** 名称、别名和 `short` 均不带短横线。每一项都必须非空、不含空白字符，且不能以 `-` 开头；名称和别名还不能包含 `=`，因为它用于拆分 `--name=value`。违反规则会抛出 `DEFINITION` (`empty-spelling` 或 `invalid-spelling`) 。
 - **单字符书写形式：** 单字符名称和别名可带一个或两个短横线：`aliases: ["P"]` 同时接受 `-P` 和 `--P`。生成的文档会列出这两种形式。
 - **取反：** 以 `no-` 开头的名称和别名为保留名称。有关取反、schema 输入和 JSON 值，请参阅 [`FlagDef`](/zh-Hans/docs/api/types#flagdef)。
-- **作用范围：** 本地标志不会传递到子命令。如需与后代命令共享标志，请将其附加到 [Context](/zh-Hans/docs/guide/contexts) 并调用 `.provide()`。
+- **作用范围：** 本地 flag 永远不会传递到子命令。如需与主动启用的命令共享 flag，请将其附加到 [Context](/zh-Hans/docs/guide/contexts) 并声明 `.use()`。如需为某个子树中的每个命令添加标志 (附加到根节点时则为整个 CLI) ，请使用扩展的 [`.globalFlags()`](/zh-Hans/docs/guide/extensions#owned-flags-and-commands)。
 
-## `.use(...factories)` [#usefactories]
+## `.use(...sources)` [#usesources]
 
-仅限 recipe 使用。声明可复用定义所依赖的 Context 工厂 (或扩展) ，但不提供实例。
+声明此命令所依赖的 Context 工厂 (或扩展) 。适用于任何命令，包括根命令。
 
 ```ts
-const deploy = defineCommand("deploy", (command) =>
-  command.use(logging, auth).action(async ({ ctx }) => {
+const deploy = defineCommand("deploy")
+  .use(logging, auth)
+  .action(async ({ ctx }) => {
     (await ctx.logging).debug((await ctx.auth).user);
-  }),
-);
+  });
 ```
 
-- **累积：** 至少需要一个工厂；多次调用会累积生效。
+- **与 `.action()` 的顺序：** 请在读取这些 Context 或其所拥有 flag 的 `.action()` 之前调用 `.use()`，以便 TypeScript 推断出 `ctx` 和 `flags`。`.provide()` 可以出现在同一命令的 `.use()` 之前或之后，也可以出现在祖先命令上。
+- **累积：** 至少需要一个来源；多次调用会累积生效。
 - **可见的 Context：** `ctx` 只包含显式指定的 Context。如果要读取它们在初始化时用到的 Context，也需要在 `.use()` 中一并声明。
-- **延迟检查：** 需求及其传递依赖会在定义实例化时检查，而不是在调用 `.add()` 时检查。
-- **解析的标志：** 在 `.use()` 之后添加的命令以及内联的 `.command()` 子命令，会解析这些 Context 及其初始化传递依赖所拥有的标志。构建器的标志类型也包含这些标志。
-- **同名提供者：** 如果该 Context 由另一个同名工厂提供，那么该工厂必须拥有完全相同的标志名称和等同的定义 (使用相同的 `parse` 函数或 schema 对象) 。其初始化过程用到的 Context 只能拥有该命令会解析的标志。
-- **不匹配的标志：** 如果同名提供者不匹配，准备阶段会抛出 `DEFINITION` (`context-flags-not-parsed`) 。请更改所声明的 Context，或改用相同的工厂来提供。
-- **替身与本地提供者：** `.of()` 替身解析的标志与其工厂相同。命令也可以对其使用的 Context 调用 `.provide()`，并共享其标志。请参阅 [Context 拥有的标志](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
-- **`.use()` 中的扩展：** 传入扩展或扩展工厂 (例如 `.use(time)`) 会声明它提供的所有 Context，并执行同样的编译时检查和标志解析。应用必须按 id 扩展该扩展，否则准备阶段会抛出 `DEFINITION` (`missing-extension`) 。
-- **扩展值与工厂：** 实例化时，扩展值所提供的 Context 还会被检查是否已提供 (`.of()` 不要求任何依赖) ；而工厂的 Context 要到每次调用时才能确定，因此只检查其 id。请参阅[在命令中使用扩展的 Context](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command)。
+- **解析的 flag：** 命令的 `.use()` 会将 Context 的 flag 及其传递依赖添加到该命令带类型的 `flags` 中。[扩展钩子](/zh-Hans/docs/guide/extensions#dependency-injection)也可以在整个子树中注册 Context 的 flag。仅调用 `.provide()` 不会注册任何 flag。
+- **同名提供者：** 如果该 Context 由另一个同名工厂提供，那么该工厂必须拥有完全相同的标志名称和等同的定义 (使用相同的 `parse` 函数或 schema 对象) 。其初始化过程用到的 Context 只能拥有该命令会解析的 flag。
+- **不匹配的 flag：** 如果同名提供者不匹配，准备阶段会抛出 `DEFINITION` (`context-flags-not-parsed`) 。请更改所声明的 Context，或改用相同的工厂来提供。
+- **替身与本地提供者：** `.of()` 替身解析的 flag 与其工厂相同。命令可以对同一个 Context 同时调用 `.provide()` 和 `.use()`。请参阅 [Context 拥有的 flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+- **`.use()` 中的扩展：** 传入扩展或扩展工厂 (例如 `.use(time)`) 会声明它提供的所有 Context，并执行同样的编译时检查和标志解析。该命令或其祖先命令必须按 id 扩展该扩展。对于已知缺失的 id，TypeScript 会在入口处直接报错，即使已提供了同名的 Context 也是如此。准备阶段会检查动态注册，如果缺少该扩展，则抛出 `DEFINITION` (`missing-extension`) 。
+- **扩展值与工厂：** 校验时，扩展值所提供的 Context 还会被检查是否已提供 (`.of()` 不要求任何依赖) ；而工厂的 Context 要到每次调用时才能确定，因此只检查其 id。请参阅[在命令中使用扩展的 Context](/zh-Hans/docs/guide/extensions#use-an-extensions-contexts-from-a-command)。
 
 ## `.provide(...instances)` [#provideinstances]
 
-将通过 `defineContext()` 工厂函数创建的 Context 实例挂载到当前命令以及在此调用**之后**添加的子命令上。每个 Context 都会在首次读取其 `ctx` 属性时才延迟构造。
+为当前命令及其所有子命令提供由 `defineContext()` 工厂创建的 Context 实例。每个 Context 均采用延迟构造，仅在首次读取其 `ctx` 属性时才会创建。
 
 ```ts
 const database = defineContext("database").setup((_input, options: { url: string }) => ({
@@ -185,16 +173,19 @@ const database = defineContext("database").setup((_input, options: { url: string
   async [Symbol.asyncDispose]() {},
 }));
 
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .provide(database({ url: "postgres://localhost/app" }))
+  .use(database)
   .action(async ({ ctx }) => (await ctx.database).url);
 ```
 
-- **Context 拥有的标志：** 构建器的标志类型包含 [Context 提供的标志](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。之后添加的内联子命令会继承这些标志；可复用命令则需通过 [`.use()`](#usefactories) 显式启用。
-- **Context 拥有的章节：** Context 的 `.sections()` 只会为提供它的命令生成文档，并排在该命令自身的章节之后。标题重复时会在准备阶段 (而非调用 `.provide()` 时) 抛出 `DEFINITION` (`duplicate-section`) 。参见 [Context 拥有的文档](/zh-Hans/docs/guide/contexts#documentation-owned-by-a-context)。
-- **依赖顺序：** 在同一次调用中，依赖项的顺序不限。跨多次调用时，提供者必须排在其使用方之前。
-- **校验与失败：** 名称和依赖项由 TypeScript 检查；Context 所拥有标志的冲突则由[定义检查](#definition-checks)捕获。运行时组合发现缺少已声明的提供者时，会以 `DEFINITION` 拒绝，且不会运行初始化；拉取 Context 时也会检查是否存在缺失的提供者、依赖循环以及生命周期误用。
-- **遮蔽：** 命令可以遮蔽继承来的 Context。在 `.action()` 之后，本地替换必须满足该 action 所接收的值类型。
+- **仅提供：** `.provide()` 只提供 Context，而不使用它们。它不会将这些 Context 添加到本命令的 `ctx` 中，也不会让本命令或其子命令解析它们的标志。如果某个命令的 action 需要读取该 Context，请在该命令上调用 [`.use()`](#usesources)。
+- **声明顺序：** 在同一个命令作用域内，`.provide()` 既可以出现在 `.use()` 或 `.add()` 之前，也可以出现在其之后。同一次 `.provide()` 调用中的依赖顺序同样无关紧要。
+- **优先级：** 调用时覆盖配置 (`options.provide`) &gt; 本地 `.provide()` &gt; 最近祖先的 `.provide()` &gt; 最近扩展的 `.provide()` 默认值。
+- **重复：** 每个名称在每个作用域和层级中只能提供一次。无论是在 `.provide()` 中、在同一命令的扩展默认值中，还是在 `options.provide` 中重复某个名称，都会以 `duplicate-owner` 失败。
+- **自有章节：** Context 的 `.sections()` 只为提供它的命令生成文档，并排在该命令自身章节之后。重复的标题会在准备阶段 (而非调用 `.provide()` 时) 抛出 `DEFINITION` (`duplicate-section`) 。参见 [Context 自有文档](/zh-Hans/docs/guide/contexts#documentation-owned-by-a-context)。
+- **校验与失败：** TypeScript 会在执行边界检查名称、值的兼容性以及未满足的需求；[定义检查](#definition-checks)会捕获自有标志的冲突。运行时组合发现已声明的提供者缺失时，会以 `DEFINITION` 拒绝，且不会执行初始化；拉取 Context 时也会检查提供者缺失、循环依赖以及生命周期误用。
+- **遮蔽：** 后代命令可以用自己的 `.provide()` 遮蔽祖先的 Context。替换值必须满足其作用域内每个使用方所期望的值类型。这不仅包括命令自身的 `.use()`，还包括在该处运行的继承而来的 Context 设置和扩展钩子。
 
 ### Context 生命周期 [#context-lifecycle]
 
@@ -209,29 +200,30 @@ const app = new Crust("my-cli")
 
 ## `.extend(...extensions)` [#extendextensions]
 
-仅限根命令使用。按注册顺序注册通过 `defineExtension()` 创建的全局[扩展](/zh-Hans/docs/guide/extensions)。
+在此命令及其子树上，按注册顺序注册一个或多个通过 `defineExtension()` 创建的[扩展](/zh-Hans/docs/guide/extensions)。
 
 ```ts
+import { defineCommand } from "crustjs";
 import { help, version } from "crustjs/extensions";
 
-const app = new Crust("my-cli", { version: "1.2.3" }).extend(version(), help());
+const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- **唯一 id：** 每个扩展 id 在每个应用中只能注册一次，无论是在一次调用中还是跨多次调用。TypeScript 会拒绝已知的重复字面量 id (并会追踪在条件元组展开的每个后续分支中都出现的 id) 。
-- **重复检查：** 作为[定义检查](#definition-checks)的一部分，`.extend()` 遇到重复 id 时会抛出 `DEFINITION` (`duplicate-id`) ，即使在动态列表中也是如此。
-- **调用顺序：** 请在 `.action()` 之前注册扩展，以便 action 能获取其标志类型。扩展贡献的内容会在准备阶段生效，标志冲突、命令冲突以及缺失的 Context 都会在此阶段暴露出来。
-- **作用范围：** 扩展会作用于所有命令，无论命令是在 `.extend()` 之前还是之后添加的。扩展命令会在首次使用时构建，与添加的定义一样。
-- **动态命令名称：** 对于扩展添加的、名称无法被 TypeScript 识别的命令，其在类型化 `run()` 调用中的结果为 `unknown`，且不会改变先前注册命令的结果类型。
-- **Context 优先级：** 扩展提供的 Context 会作用于所有命令。若根级 `.provide()` 与扩展的 Context 同名，则以后调用者为准，与推断出的类型保持一致；命令自身的 `.provide()` 始终优先。
-- **Context 标志：** Crust 会先解析这些标志，再解析命令自身的 flag。哪些命令接受这些标志，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
-- **扩展标志：** `.flags()` 仅在根命令上注册 flag。`.globalFlags()` 会在包括根命令在内的所有命令上注册 flag；命令无法覆盖全局 flag。
+- **子树与仅限根：** 扩展默认为 `{ scope: "subtree" }`，并附加到此命令及其后代，绝不会附加到同级或祖先命令。使用 `{ scope: "root" }` 创建或定义了 `.renderer()` 的扩展只能注册在根上。TypeScript 会在 [`.add()`](#adddefinitions) 处拒绝已知的违规情况。对于动态情况，准备阶段会通过 `DEFINITION` (`root-only-extension`) 捕获。
+- **路径上的 id 唯一：** 每个扩展 id 在同一命令上或任意祖先到后代的路径上最多只能注册一次 (`duplicate-id`) 。互不相交的同级子树可以复用相同的 id。TypeScript 会拒绝同一命令上已知的重复字面量 id (并会跟踪条件元组展开中所有后续分支共有的 id) 。
+- **调用顺序与作用范围：** 请在 `.action()` 之前注册扩展，以便 action 能获取它们的标志类型。无论在 `.extend()` 之前还是之后添加，贡献内容都会在准备阶段应用于此命令及其所有后代。扩展命令会在首次使用时实例化，与延迟命令一样。
+- **动态命令名称：** 对于扩展添加的、TypeScript 无法得知名称的命令，其在类型化 `run()` 调用中的结果为 `unknown`，且不会改变先前已注册命令的结果类型。
+- **Context 优先级：** 扩展提供的 Context 作为子树的默认值。在此命令或祖先命令上显式调用的 `.provide()` 优先于扩展提供的同名 Context。
+- **Context 标志：** Crust 会在命令自身的标志之后注册这些标志。哪些命令接受它们，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
+- **扩展的标志与命令：** `.flags()` 和 `.add()` 仅作用于附加命令。`.globalFlags()` 作用于附加命令及其子树中的所有后代；后代无法覆盖全局标志。
+- **单例：** 一个应用中最多只能有一个扩展定义 `.renderer()` (`duplicate-renderer`) ，任意命令路径上最多只能有一个扩展定义 `.noAction()` (`duplicate-no-action`) 。
 
 ## `.result(schema)` [#resultschema]
 
 使用 [Standard Schema](https://standardschema.dev) 声明命令的结果类型及其校验。此方法不会输出结果；如需格式化输出，请使用 [`.print()`](#printprinter)。
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), name: z.string() }))
   .action(() => ({ id: 1, name: "ada" }));
 ```
@@ -253,7 +245,7 @@ interface Report {
   total: number;
 }
 
-const report = new Crust("report")
+const report = defineCommand("report")
   .result(declareResult<Report>({ type: "object", properties: { total: { type: "number" } } }))
   .action(() => ({ total: 3 }));
 ```
@@ -263,7 +255,7 @@ const report = new Crust("report")
 定义 Command Action。它会在校验完成后运行，除非某个扩展的标志处理器接管了执行 (参见[调用顺序](#invocation-order)) 。
 
 ```ts
-const greet = new Crust("greet")
+const greet = defineCommand("greet")
   .args({ name: "name", type: "string", required: true })
   .action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
 ```
@@ -280,7 +272,7 @@ const greet = new Crust("greet")
 在没有渲染器接管时，将命令返回的结果格式化为便于人阅读的输出。如需直接写入输出，请改为在 `.action()` 中使用 `stdout()`。
 
 ```ts
-const whoami = new Crust("whoami")
+const whoami = defineCommand("whoami")
   .result(z.object({ id: z.number(), role: z.string().default("member") }))
   .action(() => ({ id: 1 }))
   .print(({ id, role }) => `${id}: ${role}`);
@@ -294,52 +286,52 @@ const whoami = new Crust("whoami")
 
 ## `.add(...definitions)` [#adddefinitions]
 
-将一个或多个可复用的 `CommandDefinition` 值以其定义的名称注册为独立的子命令。参见[根示例](#constructor)，其中通过 `.as()` 两次添加了 `deploy`。
+将一个或多个命令定义分别注册为独立的子命令，名称沿用各自定义时的名称。请参阅[组合示例](#definecommandname-meta)，其中通过 `.as()` 将 `deploy` 添加了两次。
 
-- **名称冲突：**&#x540C;级命令的名称和别名不得冲突。`.add()` 会立即检查冲突，无需运行 recipe。
-- **延迟检查：**&#x43;rust 会在首次使用时检查 recipe、继承的标志以及所需的 Context。
-- **嵌套定义：**&#x5B9A;义可以添加子定义。嵌套的子定义需通过 `.use()` 声明继承的 Context 才能访问它们。没有 action 的分组无需对它们调用 `.use()`：它会将这些需求转交给自身被添加的位置，且不解析这些 Context 的标志。
-- **标志可见性：**&#x88AB;添加的命令接受其通过 `.use()` 声明的 Context 的标志，但既不接受父路径上其他 Context 所拥有的标志，也不接受父命令的本地标志。
+- **放置位置：** 如果已知某个子命令会安装仅限根级的扩展，即使经过 `.as()` 或 `.defer()` 处理，TypeScript 也会拒绝它。请将可复用的定义单独保留：使用 `host.add(ops)` 和 `execute(ops.extend(help()))`。Crust 会在准备命令时检查动态注册。
+- **名称冲突：** 同级命令的名称和别名不得冲突。`.add()` 会立即检查冲突，但不会展开 [`.defer()`](#defercallback) 的主体。
+- **Context 需求：** 所添加定义及其后代的需求会逐级向上传播，直到被某个父级的 `.provide()` 或某个扩展满足为止。仅用于添加子命令的父级分组无需 `.use()` 子命令的 Context，也不会解析子命令的 flag。
+- **标志可见性：** 被添加的命令只解析自身的本地 flag、祖先中已启用扩展的全局 flag，以及它通过 `.use()` 声明的 Context 的 flag。它绝不会继承父级的本地 flag，也不会继承父级提供但未通过 `.use()` 声明的 Context。
+- **延迟检查：** 对于以 [`.defer()`](#defercallback) 结尾的命令，Crust 会在其首次使用时或执行 `snapshot()` 期间，检查其延迟主体、flag 和 Context 需求。
 
-<Callout type="info">
-  之后再调用 `.provide()` 不会影响已添加的定义。请在 `.add()` 之前注册定义的提供者。 由扩展提供的
-  Context 除外。
-</Callout>
+## `.defer(callback)` [#defercallback]
 
-## `.command(name, config?, recipe)` [#commandname-config-recipe]
-
-以内联方式定义一个子命令。recipe 会继承父级在此处已可用的 Contexts 及其所拥有的 flag。
+将命令主体的构造推迟到该命令首次被使用时。仅当声明工作确实开销很大时 (例如构建一个庞大的自动生成子树) 才使用 `.defer()`，这样父级帮助信息和同级命令就无需为此付出代价。对于普通命令，直接在 `defineCommand()` 上链式调用 `.flags()`、`.args()`、`.add()` 和 `.action()` 即可。
 
 ```ts
-const app = new Crust("my-cli").provide(logging()).command("up", (command) =>
-  command.flags({ detach: { type: "boolean" } }).action(async ({ flags, ctx, stdout }) => {
-    (await ctx.logging).debug(`detach: ${String(flags.detach)}`);
-    stdout("up");
-  }),
+const admin = defineCommand("admin", { description: "Administration tools" }).defer((command) =>
+  command.add(
+    defineCommand("audit").action(({ stdout }) => stdout("ok")),
+    defineCommand("prune").action(({ stdout }) => stdout("pruned")),
+  ),
 );
 ```
 
-- **配置与嵌套：** `config` 接受与 `defineCommand()` 相同的 [`CommandConfig`](#definecommandname-config-recipe) (描述、别名、`hidden`、`deprecated`、用法、示例和章节) 。`.command()` 既可以用在根命令上，也可以用在其他命令的 recipe 中，因此子命令可以内联嵌套。
-- **继承：** 父级在此之前调用的 `.use()` 和 `.provide()` 决定了子命令中 `ctx` 和 `flags` 的类型。之后添加的提供者对子命令不起作用。
-- **移到单独的文件：** 可复用的 `defineCommand("up", …)` 不会通过 `.add()` 继承 `logging`。请在其 recipe 开头调用 [`command.use(logging)`](#usefactories)，以保留 `ctx.logging` 和 `up --verbose`。
+- **终止命令体编写：** `.defer()` 会结束该命令的命令体编写；此后不能再链式调用其他命令体方法 (`.flags()`、`.args()`、`.action()`、`.add()` 等) 。返回的定义仍可通过 `.add()` 挂载、通过 `.as(name)` 重命名，并在依赖满足后传给 `execute()`、`run()`、`at()` 或 `snapshot()`。
+- **同步且同源：** `callback` 必须是同步的 (绝不能返回 Promise) ，返回的构建器必须派生自它所接收的构建器 (否则会抛出 `DEFINITION` `foreign-command-builder`) ，并且不能递归展开自身。
+- **静态元数据：** 传给 `defineCommand(name, meta?)` 的名称、别名和元数据在 `.defer()` 之前保持静态。父级帮助和拼写建议会直接读取这些信息，无需调用 `callback`。
+- **缓存与重试：** 展开会在以下时机执行：路由进入该命令时、快照读取 `meta` 以外的字段或读取 `meta.sections` 时、执行 `snapshot(app)` 期间，以及执行带验证的 `crust build` 期间。展开成功后结果会被缓存；展开失败则可以再次执行。请确保 `callback` 不产生副作用。
 
 ## `.group(title, block)` [#grouptitle-block]
 
-在生成的文档中，将 `block` 内注册的命令或标志归入 `title` 分组。
+在生成的文档中，将 `block` 内注册的命令或 flag 归入 `title` 分组。
 
 ```ts
-const app = new Crust("my-cli")
+const app = defineCommand("my-cli")
   .group("Core commands", (g) =>
-    g.add(deploy).command("logs", (command) => command.action(() => {})),
+    g.add(
+      deploy,
+      defineCommand("logs").action(() => {}),
+    ),
   )
   .group("Resources", (g) => g.flags({ memory: { type: "string", valueName: "bytes" } }));
 ```
 
-- **代码块 handle：** 代码块会接收一个提供 `add()`、`command()` 和 `flags()` 方法的 handle，与构建器方法一一对应。第一次调用决定该分组的类型 (命令或标志) ；混用类型会导致编译错误。请返回最后一次调用得到的 handle。
-- **分组的显示位置：** 帮助信息和 man 手册页会同时列出命令分组和标志分组。`--llms` 只列出标志分组，skills 则两者都不列出。参见[在帮助中对命令和标志分组](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help)。
+- **代码块 handle：** 代码块会接收一个提供 `add()` 和 `flags()` 方法的 handle，与构建器方法一一对应。第一次调用决定该分组的类型 (命令或 flag) ；混用类型会导致编译错误。请返回最后一次调用得到的 handle。
+- **分组的显示位置：** 帮助信息和 man 手册页会同时列出命令分组和标志分组。`--llms` 只列出标志分组，skills 则两者都不列出。参见[在帮助中对命令和 flag 分组](/zh-Hans/docs/guide/commands#group-commands-and-flags-in-help)。
 - **仅用于文档：** 分组不会改变路由、解析或类型。快照会将分组记录在 [`CommandSnapshot.groups`](/zh-Hans/docs/api/types#commandsnapshot) 中。
 - **嵌套与重复：** 代码块不能嵌套。标题相同的两个分组会合并，并显示在第一个分组所在的位置。
-- **作用范围：** 只有命令自身的标志可以分组。Context 和全局扩展的标志显示在“全局选项”下，仅限根命令的扩展标志 (`--version`) 则显示在根命令的“选项”下。
+- **作用范围：** 只有命令自身的 flag 可以分组。Context 和全局扩展的 flag 显示在“全局选项”下，局部扩展的 flag (例如根命令上的 `--version`) 则显示在其所挂载命令的“选项”下。
 
 ## `snapshot(app)` [#snapshotapp]
 
@@ -351,7 +343,7 @@ import { snapshot } from "crustjs";
 const root = await snapshot(app);
 ```
 
-- **完整校验：** 实例化所有待处理的命令 recipe 和扩展贡献的内容，并校验整棵命令树 (包括继承的 flag、Context 需求和文档章节) 。校验失败时会被拒绝 (reject) 。
+- **完整校验：** 展开所有待处理的 [`.defer()`](#defercallback) 命令和扩展贡献的内容，并校验整棵命令树 (包括 flag、Context 需求和文档章节) 。校验失败时会被拒绝 (reject) 。
 - **构建钩子：** 在 `crust build` 期间，每个构建钩子收到的都是第一个钩子运行前生成的快照。
 
 ## `run(app, path, input?, options?)` [#runapp-path-input-options]
@@ -371,7 +363,8 @@ const root = await snapshot(app);
 - **位置参数：** 传入的位置参数必须构成一个前缀，但 `"afterDoubleDash"` 参数可以单独传入。`undefined` 表示省略。
 - **空列表：** 为可变参数或 `multiple` 标志传入 `[]`，视为传入了一个空列表：默认值和环境变量不会生效；若该参数或标志为必需，则会以 `Missing required argument` 或 `Missing required flag` 失败 (与在 argv 中使用 `--tags ""` 相同) 。
 - **标志回退与 `env`：** 省略的标志会先回退到 `process.env` 中对应的 `env` 变量，再回退到其默认值；显式传入的值始终优先。无效的环境变量值会像在 argv 中一样导致失败，报错会指出变量名，但不会显示其值。
-- **带 `env` 的必需标志：** TypeScript 允许省略绑定了 `env` 的 `required` 标志。请用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 包裹测试，以免结果受调用方 shell 环境的影响。
+- **带 `env` 的必需 flag：** TypeScript 允许省略绑定了 `env` 的 `required` 标志。请用 [`withEnv()`](/zh-Hans/docs/modules/testing#withenvenv-fn) 包裹测试，以免结果受调用方 shell 环境的影响。
+- **条件 flag：** 如果在标志记录中使用 `...(enabled ? { region } : null)`，带类型的 `run()` 既不接受也不要求传入 `region`。请只传入确定存在的 flag。运行时校验仍会检查实际选用的定义。
 - **未知键：** TypeScript 会拒绝未知的参数键、标志键和顶层键 (包括跨联合分支的情况) ；设为 `undefined` 的键视为省略。在运行时，未知的参数键或标志键会在 action 运行前返回 `failed` 结果。
 - **动态输入：** 如果路径和输入只有在运行时才能确定，请使用 `AnyCrust`。此时结果类型为 `RunOutcome<unknown, readonly unknown[] | undefined>`，因为任何命令都可能流式输出事件。
 
@@ -401,9 +394,9 @@ const root = await snapshot(app);
   ../../../examples/api/crust.ts#at
 </include>
 
-- **立即校验：** `at()` 会立即校验路径，校验失败时抛出 `COMMAND_NOT_FOUND`，其详细信息与 `run()` 失败时相同。实例化待定命令时也可能抛出延迟的定义错误。
+- **立即校验：** `at()` 会立即校验路径，校验失败时抛出 `COMMAND_NOT_FOUND`，其详细信息与 `run()` 失败时相同。展开 [`.defer()`](#defercallback) 命令时也可能抛出延迟的定义错误。
 - **别名与根命令：** 支持使用别名，且 `handle.path` 会保留调用方的写法。`at(app, [])` 绑定的是根命令。
-- **构建器归属：** handle 归属于获取它的构建器，因此请从最终构建完成的应用中获取。
+- **定义归属：** handle 归属于获取它的定义，因此请从最终构建完成的应用中获取。
 
 ## `execute(app, options?)` [#executeapp-options]
 
@@ -429,28 +422,28 @@ const root = await snapshot(app);
 
 `execute(app)` 和 `run()` 遵循相同的执行顺序。路由或解析失败时会跳过第 4 到第 12 步；在 `execute()` 下，Core 仍会在 `onError` 钩子之后为此类失败选择渲染器 (参见 [`execute()` 中的渲染](/zh-Hans/docs/api/errors#rendering-in-execute)) 。
 
-1. 准备应用：应用扩展、flag 和章节，并将待定命令推迟到需要时再处理。
-2. 路由命令路径，并按需实例化待定命令。
+1. 准备应用：应用扩展、flag 和章节，仅在需要时展开 [`.defer()`](#defercallback) 命令。
+2. 路由命令路径，并按需展开延迟命令。
 3. 解析 argv (`execute()`) 或绑定结构化输入 (`run()`) 。
-4. 按注册顺序运行扩展的 `setup` 钩子，然后为 action 和 Context 输出选择[渲染器](/zh-Hans/docs/guide/extensions#renderers)。
-5. 如果某个标志处理器胜出，则运行它并以 `handled` 结束。否则，对于没有 action 的命令：
-   - 若有 `noAction` 钩子，先校验输入 (第 7 和第 8 步) ，再运行该钩子并以 `handled` 结束。`execute()` 下的空命令组会跳过校验。
+4. 沿路由路径由外到内 (每个作用域内按注册顺序) 运行扩展的 `setup` 钩子，然后为 action 和 Context 输出选择[渲染器](/zh-Hans/docs/guide/extensions#renderers)。如果某个 `setup` 抛出异常，则不会进入更深层的作用域。
+5. 如果某个作用域内的标志处理器胜出，则运行它并以 `handled` 结束。否则，对于没有 action 的命令：
+   - 若路由路径上有 `noAction` 钩子，先校验输入 (第 7 和第 8 步) ，再运行该钩子并以 `handled` 结束。`execute()` 下的空命令组会跳过校验。
    - 没有该钩子的命令组在完成相同的输入检查后，会以 `Missing command. Available: …` (`VALIDATION`) 失败。
    - 没有该钩子的叶子命令会跳过第 6 步，运行第 7 和第 8 步；若存在 [`.result()`](#resultschema)，则用它校验 `undefined`，最后返回该结果。
-6. 按注册顺序运行扩展的 `defaults` 钩子，并绑定它们提供的、本次运行未传入的值；接着按注册顺序运行 `preRun` 钩子，再运行 `preRun` 钩子返回的函数。这些步骤仅在 Command Action 之前执行。
+6. 由内到外运行扩展的 `defaults` 钩子，并绑定它们提供的、本次运行未传入的值；接着由外到内运行 `preRun` 钩子，再运行 `preRun` 钩子返回的函数。这些步骤仅在 Command Action 之前执行。
 7. 检查必需值和位置参数结构。
 8. 应用 Standard Schema 并汇总其报告的问题。
 9. 在首次获取 Context 时构造它们。
 10. 运行 Command Action 并处理其结果：
     - **流式 (`async function*`) ：** Core 在第一个事件之前调用渲染器的 `stream`，在恢复执行前将每个 yield 出的事件依次交给渲染器的 `event` 和 `options.onEvent`，并等待生成器的 `return`。
-    - **结果校验：** 如果 [`.result()`](#resultschema) schema 具有 `validate` 方法，则用它校验返回值，然后按注册顺序将其交给 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)，直到某个钩子返回决策。
+    - **结果校验：** 如果 [`.result()`](#resultschema) schema 具有 `validate` 方法，则用它校验返回值，然后由内到外将其交给 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)，直到某个钩子返回决策。
     - **展示：** 优先使用渲染器的 `result` 渲染结果；其次使用命令的[输出器](#printprinter)；最后使用决策的 `print` (如有) 。
-11. 按注册顺序的逆序运行扩展的 `postRun` 钩子，并传入执行结果。
+11. 针对已进入的作用域，由内到外 (每个作用域内按注册顺序的逆序) 运行扩展的 `postRun` 钩子，并传入执行结果。
 12. 运行延迟的清理 (包括扩展初始化时延迟的清理) ，并按注册顺序的逆序释放 Context。
 
-即使第 4 到第 10 步失败，仍会执行第 11 和第 12 步。`.extend()` 的顺序不会影响运行哪个处理器；参见[钩子](/zh-Hans/docs/guide/extensions#hooks)。
+即使第 4 到第 10 步失败，仍会对已进入的作用域执行第 11 和第 12 步 (初始化失败不会回退未进入的后代作用域) 。兄弟子树上的扩展永远不会运行。`.extend()` 的顺序不会影响运行哪个处理器；参见[钩子](/zh-Hans/docs/guide/extensions#hooks)。
 
-准备阶段 (第 1 步) 按构建器缓存，之后在该构建器上调用的 `run()`、`execute()` 和 `snapshot()` 都会共享它。待定命令会按需实例化；`snapshot()` 会遍历整棵命令树。
+准备阶段 (第 1 步) 按根定义缓存，之后在该根定义上调用的 `run()`、`execute()` 和 `snapshot()` 都会共享它。延迟命令会按需展开；`snapshot()` 会遍历整棵命令树。
 
 <Callout type="warn">
   `.action()` 定义行为。`run()` 是编程式入口，`execute(app)` 是 终端入口。命令定义不暴露这两者。

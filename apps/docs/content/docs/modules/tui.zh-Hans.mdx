@@ -2,32 +2,56 @@
 title: "TUI"
 ---
 
-使用 `runTui()` 挂载全屏 [OpenTUI](https://github.com/anomalyco/opentui) 应用，并等待终端恢复。
-
-<Callout type="warn" title="仅支持 Bun">
-  请在 Bun 1.4 或更高版本上运行该应用。`@crustjs/tui` 不支持 Node.js。
-</Callout>
+如果只需提一个问题，请使用[交互式提示](/zh-Hans/docs/modules/prompts)。如果是终端应用，`runTui()` 会等待终端恢复。在 Node.js 24+ 上可选用 [Vercel TUI](https://github.com/vercel-labs/tui)，在 Bun 1.4+ 上可选用 [OpenTUI](https://github.com/anomalyco/opentui)。
 
 ## 安装 [#install]
 
-请安装适配器和 OpenTUI core：
+请为你导入的适配器安装对应的 peer 依赖。命令示例还用到了 [`crustjs`](/zh-Hans/docs/modules/core#install)。
 
-```npm
+```npm title="Node.js — Vercel TUI"
+npm install @crustjs/tui tui
+```
+
+即使在 Node.js 上运行，`tui` 包也会安装 scriptc 编译器。因此在运行时包中，请将 `tui` 一并打包进去，这样你的 CLI 用户就无需安装这套工具链。
+
+```npm title="Bun — OpenTUI"
 npm install @crustjs/tui @opentui/core
 ```
 
-命令示例还用到了 [`crustjs`](/zh-Hans/docs/modules/core#install)。第一个示例无需任何框架渲染器。
+两个适配器都要求输入和输出均为终端，且须以交互方式调用。如果流被重定向、使用了 [`--json`](/zh-Hans/docs/modules/extensions/json)，或通过类型化的 `run()` 调用，它们会在挂载前以 `NonInteractiveError` 拒绝 (reject) 。只需检查 `error.code === "NON_INTERACTIVE"`，即可同时处理 TUI 和[交互式提示](/zh-Hans/docs/modules/prompts#non-interactive-environments)的失败情况。
 
 ## 快速示例 [#quick-example]
+
+### 在 Node.js 上运行 Vercel TUI [#vercel-tui-on-nodejs]
+
+在终端中运行 `node src/cli.ts`。按 **q** 正常退出，或按 **Ctrl+C** 取消。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/modules/tui.ts
+</include>
+
+从 `@crustjs/tui/vercel` 导入 `runTui(mount, config?)`。同步的 `mount` 回调接收 `{ stop }`，并返回 Vercel TUI 的 `view` 以及可选的 `keys`。其他终端选项 (如 `mouse`、`input` 和 `output`) 与 action 的 `signal` 一起通过 `config` 传入。该适配器运行的是终端应用，而非 Vercel TUI 的 `agent` 服务器。当 `TERM=dumb` 时，全屏应用会在挂载前以 `NonInteractiveError` 拒绝。指定了 `rows` 的内联应用仍可正常绘制。
+
+- 调用 `stop()`，不要直接退出进程。等 `runTui()` resolve 之后再打印结果。
+- 未处理的按键应返回 `false`。未处理的 Ctrl+C 会以 `AbortError` 拒绝，并将 `process.exitCode` 设为 130。中止 signal 时会以其 reason 拒绝。
+- `view`、`keys` 或 `onFocusChange` 抛出的同步错误会在终端恢复后拒绝。请在组件事件处理器 (如 `onValueChange`) 和异步任务中捕获错误。这些地方若出现未捕获的异常，Vercel TUI 可能会恢复终端并以代码 1 退出，从而绕过 Crust 的清理。
+- Vercel TUI 会单独处理操作系统信号。收到 SIGHUP、SIGINT、SIGQUIT 或 SIGTERM 时，它会恢复终端，最多等待两秒让 `config.onSignal` 执行完毕，然后退出进程。因此，请把必要的信号清理逻辑放在这里，不要依赖 `await runTui()` 之后的代码。
+
+<Callout type="warn" title="Bash 中被挂起的作业">
+  在 `tui` 0.5.3 中，使用 `kill %1` 终止被挂起的应用可能会重新打开备用屏幕，
+  并使作业保持停止状态。按下 Ctrl+Z 后，请改为运行 `fg`，再按 Ctrl+C 退出。
+</Callout>
+
+### 在 Bun 上运行 OpenTUI [#opentui-on-bun]
 
 在终端中运行 `bun run src/cli.ts`，应用会一直显示 `Hello`，直到你按下 Ctrl+C。
 
 ```ts title="src/cli.ts"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { TextRenderable } from "@opentui/core";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui(
     (r) => {
       r.root.add(new TextRenderable(r, { content: "Hello" }));
@@ -39,20 +63,18 @@ const app = new Crust("app").action(({ signal }) =>
 await execute(app);
 ```
 
-## `runTui(mount, config?)` [#runtuimount-config]
+## OpenTUI：`runTui(mount, config?)` [#runtuimount-config]
 
-`mount` 接收 OpenTUI 渲染器，可以是异步函数。`config` 接受 OpenTUI 的 `CliRendererConfig`，外加 `signal`。详见[声明](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/index.ts)。
-
-`runTui()` 要求 stdin 和 stdout 均为终端，且须以交互方式调用。如果流被重定向、使用了 [`--json`](/zh-Hans/docs/modules/extensions/json)，或通过类型化的 `run()` 调用，它会在挂载前抛出 `NonInteractiveError`。只需检查 `error.code === "NON_INTERACTIVE"`，即可同时处理 TUI 和[交互式提示](/zh-Hans/docs/modules/prompts#non-interactive-environments)的失败情况。
+从 `@crustjs/tui/opentui` 导入 `runTui`。`mount` 接收 OpenTUI 渲染器，可以是异步函数。`config` 接受 OpenTUI 的 `CliRendererConfig`，外加 `signal`。详见[声明](https://github.com/chenxin-yan/crust/blob/main/packages/tui/src/opentui.ts)。
 
 ### Core [#core]
 
 默认值为 `screenMode: "alternate-screen"`、`consoleMode: "disabled"` 和 `exitOnCtrlC: true`。传入 `config` 即可覆盖这些默认值。
 
-- **退出：** 调用 `renderer.destroy()` (在 Solid 或 React 中可通过 `useRenderer()` 获取) 。`runTui()` resolve 后，终端即恢复原状，命令可以再次写入 stdout。
-- **Ctrl+C：** 默认情况下，渲染器会关闭，`runTui()` 以 `AbortError` reject (在 `execute()` 下退出码为 `130`) 。如需自行处理，请设置 `exitOnCtrlC: false`。
-- **取消：** 按上文所述传入 action 的 `signal`。中止时会关闭渲染器、恢复终端，并以 `signal.reason` reject。
-- **挂载或输出失败：** 渲染器会关闭，promise 随之 reject。
+- **退出：** 调用 `renderer.destroy()` (在 Solid 或 React 中可通过 `useRenderer()` 获取) 。仅在用户明确接受时才记录所选项。某些信号也会销毁渲染器，因此 resolve 只表示终端已恢复原状，并不代表用户已确认。
+- **Ctrl+C：** 默认情况下，渲染器会关闭，`runTui()` 以 `AbortError` 拒绝 (在 `execute()` 下退出码为 `130`) 。如需自行处理，请设置 `exitOnCtrlC: false`。
+- **取消：** 按上文所述传入 action 的 `signal`。中止时会关闭渲染器、恢复终端，并以 `signal.reason` 拒绝。
+- **挂载或输出失败：** 渲染器会关闭，promise 随之拒绝。
 
 ### Solid [#solid]
 
@@ -67,11 +89,11 @@ preload = ["@opentui/solid/preload"]
 ```
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { render } from "@opentui/solid";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => render(() => <text>Hello</text>, r), { signal }),
 );
 
@@ -87,11 +109,11 @@ npm install @opentui/react react
 在 `tsconfig.json` 的 `compilerOptions` 中设置 `"jsx": "react-jsx"` 和 `"jsxImportSource": "@opentui/react"`。
 
 ```tsx title="src/cli.tsx"
-import { Crust, execute } from "crustjs";
-import { runTui } from "@crustjs/tui";
+import { defineCommand, execute } from "crustjs";
+import { runTui } from "@crustjs/tui/opentui";
 import { createRoot } from "@opentui/react";
 
-const app = new Crust("app").action(({ signal }) =>
+const app = defineCommand("app").action(({ signal }) =>
   runTui((r) => createRoot(r).render(<text>Hello</text>), { signal }),
 );
 
@@ -100,10 +122,15 @@ await execute(app);
 
 ## 编译 [#compiling]
 
+**Vercel TUI：** 使用 [Node.js 运行时包](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)，无需任何渲染器插件。
+
+**OpenTUI：** 如果使用 Bun 运行时包，请将 `crust.external` 设置为 `["@opentui/core"]`，以[将原生渲染器排除在 JavaScript 打包产物之外](/zh-Hans/docs/guide/build-and-distribution#keep-dependencies-external)。如果要构建独立的 Bun 二进制文件，则应将渲染器一并打包：
+
 ```json title="package.json"
 {
   "bin": { "app": "src/cli.tsx" },
   "crust": {
+    "runtime": "bun",
     "artifact": "binary",
     "bunPlugins": ["@opentui/solid/bun-plugin"]
   }
@@ -112,4 +139,4 @@ await execute(app);
 
 上面的 [`bin`](/zh-Hans/docs/modules/crust#commands-and-entries-bin) 入口适用于 Solid。其预加载对编译无效，因此还需在 [`crust.bunPlugins`](/zh-Hans/docs/guide/build-and-distribution#add-bun-bundler-plugins) 中添加 `@opentui/solid/bun-plugin`。React 和 core 应用无需任何打包器插件。
 
-在 Linux 上编译时，需要同时安装 glibc 和 musl 版本的 OpenTUI 原生包 (`bun install --libc "*"`) 。交叉编译则需要安装所有平台的 OpenTUI 原生包 (`bun install --os "*" --cpu "*" --libc "*"`) 。
+在 Linux 上编译 OpenTUI 二进制文件时，需要同时安装 glibc 和 musl 版本的 OpenTUI 原生包 (`bun install --libc "*"`) 。交叉编译则需要安装所有平台的 OpenTUI 原生包 (`bun install --os "*" --cpu "*" --libc "*"`) 。

@@ -14,7 +14,7 @@ description: 配置、构建、测试并发布你的 CLI。
 
 ## 配置 `package.json` [#set-up-packagejson]
 
-通过脚手架创建的项目已预先配置好。如果是现有项目，请先安装该工具：
+通过脚手架创建的项目已准备就绪。如果是现有项目，请先[设置 `crustjs`、TypeScript 和根目录下的 `tsconfig.json`](/zh-Hans/docs/quick-start#manual-setup)，然后安装构建 CLI：
 
 ```npm
 npm install -D @crustjs/cli
@@ -43,7 +43,7 @@ npm install -D @crustjs/cli
 }
 ```
 
-- **`bin`：** 键名必须与根命令 `new Crust("my-cli")` 一致。
+- **`bin`：** 键名必须与根命令 `defineCommand("my-cli")` 一致。
 - **`private`：** 防止源项目被发布。Crust 会在 `.crust/` 中生成独立的可发布包。
 - **`crust.runtime`：** `bun` 或 `node` ([省略时](/zh-Hans/docs/modules/crust#packagejson-configuration)会自动推断) 。
 - **`crust.artifact`：** 必填 (`"package"` 或 `"binary"`) ，与运行时无关。`--artifact` 可在单次构建中覆盖该设置。
@@ -171,7 +171,7 @@ Node.js 运行时包在运行两次后即可复用 [V8 代码缓存](https://nod
 
 Crust 借助 [tsdown 的可执行文件支持](https://tsdown.dev/options/exe) (Node.js 单一可执行应用) 构建 Node.js 二进制文件，所用的是项目自身 devDependencies 中的 `tsdown` 和 `@tsdown/exe`，其版本须与 `crust build` 要求的版本完全一致 (对于 Node.js 二进制项目，`create-crust` 会同时添加这两个依赖) 。
 
-- **构建机器：** 使用 Node.js 26+ 搭配 tsdown 0.23，与 `engines.node` 保持一致。每个版本和目标平台 (包括主机平台) 首次构建时，都会下载并缓存官方 Node.js 压缩包。你需要能够访问网络，并安装 `tar` (使用 GNU tar 构建 Linux 目标平台时还需要 `xz`) ；在非 Windows 主机上构建 Windows 目标平台时则需要 `unzip`。详见[安装要求](/zh-Hans/docs/modules/crust#install)。
+- **构建机器：** 使用 Node.js 26+，与 `engines.node` 保持一致。每个版本和目标平台 (包括主机平台) 首次构建时，都会下载并缓存官方 Node.js 压缩包。你需要能够访问网络，并安装 `tar` (使用 GNU tar 构建 Linux 目标平台时还需要 `xz`) ；在非 Windows 主机上构建 Windows 目标平台时则需要 `unzip`。详见[安装要求](/zh-Hans/docs/modules/crust#install)。
 - **你的用户：** 运行可执行文件无需安装 Node.js。所有非内置依赖都必须可以打包：不支持原生插件、计算式导入、`crust.bunPlugins` 和 `crust.external`。
 - **macOS 签名：** 只有在 macOS 上构建的 macOS 可执行文件才会自动进行代码签名；交叉构建的可执行文件需要你自行签名，才能在 Apple 芯片上运行。
 - **启动缓存：** 针对主机目标平台构建时，如果使用的是 nodejs.org 官方二进制文件且未设置 `NODE_OPTIONS`，会自动嵌入 [V8 代码缓存](https://nodejs.org/api/single-executable-applications.html#v8-code-cache-support)。
@@ -194,7 +194,7 @@ Crust 借助 [tsdown 的可执行文件支持](https://tsdown.dev/options/exe) (
 
 在每个运行器上检出相同的修订版本，并使用相同版本的编译器。在一个作业中运行 `npx crust build --target linux-x64`，在另一个作业中运行 `npx crust build --target linux-arm64`。一个作业可以构建多个目标平台，但在所有输入中，每个目标平台都必须且只能出现一次。
 
-确保各运行器生成的文件完全一致。例如，如果你使用了 `man()`，请在每次构建前设置相同的 [`SOURCE_DATE_EPOCH`](/zh-Hans/docs/modules/man)，这样手册页就会使用发布提交的日期，而不是各运行器的本地日期：
+如果各运行器上的共享文件不一致，`crust combine` 会拒绝合并。例如，如果你使用了 `man()`，请在每次构建前设置相同的 [`SOURCE_DATE_EPOCH`](/zh-Hans/docs/modules/man)，这样手册页就会使用发布提交的日期，而不是各运行器的本地日期：
 
 ```sh
 export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
@@ -208,7 +208,7 @@ npx crust publish --dry-run
 npx crust publish
 ```
 
-[combine 命令](/zh-Hans/docs/modules/crust#crust-combine-stages)会为完整的目标平台列表重新生成启动器和 npm 元数据，无需重新编译。请仅对可信的构建产物使用该命令。它只检查一致性，不会校验可执行文件的来源或内容。不要使用会在发布前重新构建的发布脚本，否则合并后的阶段会被覆盖。
+[combine 命令](/zh-Hans/docs/modules/crust#crust-combine-stages)会为完整的目标平台列表重新生成启动器和 npm 元数据，无需重新编译。请仅对可信的构建产物使用该命令。它只检查一致性，不会校验可执行文件的来源或内容。不要使用会在发布前重新构建的发布脚本，否则合并后的暂存内容会被覆盖。
 
 ### 适用于 GitHub Actions 的 Bun AOT 示例 [#bun-aot-example-for-github-actions]
 

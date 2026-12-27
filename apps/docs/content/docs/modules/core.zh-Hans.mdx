@@ -25,15 +25,15 @@ $ node src/cli.ts wave
 o/
 ```
 
-如需复用子命令，请使用 [`defineCommand()`](/zh-Hans/docs/api/crust#definecommandname-config-recipe)。
+使用 [`defineCommand()`](/zh-Hans/docs/api/crust#definecommandname-meta) 定义任意命令或子命令，再通过 `.add()` 挂载子命令。
 
-## Context 拥有的 flag [#context-owned-flags]
+## Context 拥有的标志 [#context-owned-flags]
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/modules/core.ts#context
 </include>
 
-该 Context 拥有 `--region`。负责解析它的有：调用 `.provide()` 的命令、之后通过 `.command()` 内联添加的子命令，以及通过 `.use()` 声明该 Context 的可复用命令。详见 [Context 拥有的 flag](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
+此处 `--region` 由该 Context 的使用方决定，而不是由 `.provide()` 的挂载位置决定。详见 [Context 标志的作用范围](/zh-Hans/docs/guide/contexts#flags-owned-by-a-context)。
 
 ## 运行时导出 [#runtime-exports]
 

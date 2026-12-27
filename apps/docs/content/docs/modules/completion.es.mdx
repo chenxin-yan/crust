@@ -18,7 +18,7 @@ npm install crustjs
 
 ### Uso [#usage]
 
-`completion()` añade un comando raíz `completion <shell>` y un hook de compilación. Los scripts generados incluyen comandos, flags y opciones estáticas, así que la shell puede completarlos sin ejecutar la CLI. Solo los argumentos o flags con una [función `complete`](#live-values), o con [opciones que los scripts no pueden incluir](#value-candidates), ejecutan la CLI al pulsar Tab.
+`completion()` solo se puede usar en la raíz (`{ scope: "root" }`): regístralo en la raíz de la aplicación. Añade un comando raíz `completion <shell>` y un hook de compilación. Los scripts generados incluyen comandos, flags y opciones estáticas, así que la shell puede completarlos sin ejecutar la CLI. Solo los argumentos o flags con una [función `complete`](#live-values), o con [opciones que los scripts no pueden incluir](#value-candidates), ejecutan la CLI al pulsar Tab.
 
 ## Configuración rápida del shell [#quick-shell-setup]
 
@@ -44,7 +44,9 @@ my-cli completion powershell | Out-String | Invoke-Expression
 
 ## Valores dinámicos [#live-values]
 
-<include lang="ts" meta="title=&#x22;cli.ts&#x22;">
+Exporta la app de abajo y ejecútala con `await execute(app)` en tu punto de entrada.
+
+<include lang="ts" meta="title=&#x22;app.ts&#x22;">
   ../../../examples/modules/completion-complete.ts
 </include>
 

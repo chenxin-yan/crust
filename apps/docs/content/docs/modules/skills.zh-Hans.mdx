@@ -12,6 +12,8 @@ npm install crustjs
 
 ## 快速示例 [#quick-example]
 
+为根命令提供一段描述，告诉智能体何时使用该 CLI；或者将 `description` 传给 `skills()`。缺少非空描述时，生成会失败。
+
 <include lang="ts" meta="title=&#x22;src/app.ts&#x22;">
   ../../../examples/modules/skills.ts#extension
 </include>
@@ -26,7 +28,7 @@ npm install crustjs
 
 ## 启用发现与安装 [#enable-discovery-and-installation]
 
-`skills()` 会添加三个子命令。单独运行 `my-cli skills` 不会做任何更改。如果安装了 [`help()`](/zh-Hans/docs/modules/extensions/help)，它会显示帮助信息；否则会报错 `Missing command. Available: install, uninstall, repair` 并以退出码 `2` 退出。
+`skills()` 仅限根级使用 (`{ scope: "root" }`) ，会添加三个子命令。单独运行 `my-cli skills` 不会做任何更改。如果安装了 [`help()`](/zh-Hans/docs/modules/extensions/help)，它会显示帮助信息；否则会报错 `Missing command. Available: install, uninstall, repair` 并以退出码 `2` 退出。
 
 ```sh
 my-cli skills install
@@ -45,7 +47,7 @@ my-cli skills repair
 - `--agent <id>` (可重复，仅限 install) 用于选择[智能体](#supported-agents)。会读取共享文件夹的智能体无需单独链接。
 - `--scope` 用于选择安装作用域。
 
-使用 `--all` 或 `--agent` 时，存在冲突的目录会被跳过并给出警告。指定未知名称，或将 `--all` 与 `--agent` 或 `--skill` 同时使用，均属于用法错误。
+使用 `--all` 或 `--agent` 时，请留意 stderr 输出：Crust 会给出警告并跳过存在冲突的目录，而不会将其覆盖。指定未知名称，或将 `--all` 与 `--agent` 或 `--skill` 同时使用，均属于用法错误。
 
 ### 安装、卸载和修复 [#install-uninstall-and-repair]
 
@@ -67,7 +69,7 @@ Crust 会在写入链接前确认是否覆盖。若取消，所有所选 skills 
 
 <include lang="ts">../../../examples/modules/skills.ts#files</include>
 
-`skillFiles()` 打包的文件与 `skills()` 相同，但不会添加命令、修复链接，也不会添加帮助章节。如果链接由包管理器 (例如搭配 Home Manager 的 Nix) 管理，请使用它。
+`skillFiles()` 只能在根级别使用 (`{ scope: "root" }`)，它打包的文件与 `skills()` 相同，但不会添加命令、修复链接，也不会添加帮助章节。如果链接由包管理器 (例如搭配 Home Manager 的 Nix) 管理，请使用它。
 
 它接受相同的 `extras`、`name`、`description` 和 `generated` 选项。`skills()` 和 `skillFiles()` 只能注册其中一个：两者共用同一个扩展 id，同时注册会触发[重复 id 错误](/zh-Hans/docs/api/crust#extendextensions)。两者选择的[命令章节](#command-sections)也相同。
 
@@ -106,12 +108,12 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 ## 支持的智能体 [#supported-agents]
 
-| 智能体                     | 链接行为                           |
-| -------------------------- | ---------------------------------- |
-| 通用 (codex、pi、zencoder) | 在两种作用域下都读取共享文件夹     |
-| 附加 (claude-code)         | 在一种或两种作用域下需要单独的链接 |
-| cursor、goose              | 仅在项目作用域下使用共享文件夹     |
-| 仅限项目 (eve)             | 在全局作用域下使用会报错           |
+| 示例                  | 链接行为                           |
+| --------------------- | ---------------------------------- |
+| `codex`, `pi`         | 在两种作用域下都读取共享目录       |
+| `claude-code`         | 需要单独的链接                     |
+| `cursor`, `goose`     | 仅在项目作用域下使用共享目录       |
+| `eve`, `promptscript` | 仅限项目；在全局作用域下使用会报错 |
 
 如果你在 Goose 改用共享文件夹之前安装过 Goose 项目 skill，`skills uninstall` 可能会遗留一个旧链接。请在项目根目录下运行 `readlink .goose/skills/my-cli` 进行检查。如果它指向 `../../.agents/skills/my-cli`，只需用 `unlink .goose/skills/my-cli` 删除这个旧链接即可。请将 `my-cli` 替换为你的 skill 名称。其他目标和真实目录请勿改动。
 
@@ -165,7 +167,7 @@ await uninstallSkill({ name: "my-cli" });
 
 <include lang="ts">../../../examples/modules/skills.ts#write</include>
 
-`writeSkills()` 会生成一个 `SKILL.md`，以及 `commands/` 下每个命令各一个文件，然后复制自行编写的 `extras`。当多个可运行命令都继承同一个标志时，各命令都会链接到 `SKILL.md` 中“Global Flags”下的共享定义。
+`writeSkills()` 会生成一个 `SKILL.md` 索引，以及 `commands/` 下每个命令各一个文件，然后复制自行编写的 `extras`。索引会区分可运行命令和命令组，让智能体只加载所需的说明。所有可运行命令都继承的 flag 若由多个命令共享，只会在“Global Flags”下列出一次。
 
 - `outDir` 必须命名为 `skills`。返回的路径均相对于该目录。如果路径与 `extras` 重叠，或会删除工作目录 (包括经由符号链接的情况) ，Crust 会拒绝该路径。
 - 相对路径形式的 `outDir` 和 `extras` 会基于工作目录进行解析。
