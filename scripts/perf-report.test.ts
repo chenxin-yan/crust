@@ -65,6 +65,14 @@ describe("render", () => {
 		expect(markdown).toContain("| unchanged | 19.53 KB | 19.53 KB | ±0 |");
 	});
 
+	it("compares peak RSS in MiB without flagging even a large difference", () => {
+		const markdown = render([
+			area("Peak RSS", { name: "Bun", unit: "rss", base: 16_777_216, pr: 25_165_824 }),
+		]);
+		expect(markdown).toMatch(/^No notable changes · 1 compared\n/);
+		expect(markdown).toContain("| Bun | 16.00 MiB | 24.00 MiB | +8.00 MiB (+50.0%) |");
+	});
+
 	it("reports wall time without a floor prefix and only highlights steady changes", () => {
 		const markdown = render([
 			area(

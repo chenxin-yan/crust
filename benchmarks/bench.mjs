@@ -665,11 +665,15 @@ function startup(checks = modes) {
 					indices.forEach((index, i) => samples[index].push(results[i]));
 				}
 			}
-			const rows = all.map((target, index) => ({
-				...target,
-				...summarize(samples[index].map((batch) => batch.times)),
-				peak: Math.max(...samples[index].flatMap((batch) => batch.rss)),
-			}));
+			const rows = all.map((target, index) => {
+				const rss = samples[index].flatMap((batch) => batch.rss);
+				return {
+					...target,
+					...summarize(samples[index].map((batch) => batch.times)),
+					peak: Math.max(...rss),
+					medianPeakRss: median(rss),
+				};
+			});
 			if (!mode.binaryTargets) {
 				for (const row of rows) row.overFloor = row.median - rows[0].median;
 			}
@@ -984,23 +988,21 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 	});
 	const builds = { plain: "plain bundle", node: "`crust build`", bun: "`crust build`" };
 	builds["bun-bytecode"] = "`crust build --bytecode`";
-	const timed = startupTables.flatMap(({ mode, scenario, rows }) =>
-		Object.keys(builds).flatMap((kind) => {
+	const timed = [];
+	const memory = [];
+	for (const { mode, scenario, rows } of startupTables) {
+		for (const kind of Object.keys(builds)) {
 			const [before, after] = pair(rows, (entry) => entry.kind === kind);
-			if (after === undefined) {
-				return [];
+			if (after === undefined) continue;
+			const name = `${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload?.name ?? builds[kind]}`;
+			timed.push(
+				row(name, "ms", before?.overFloor, after.overFloor, { timing: timing(before, after) }),
+			);
+			if (kind === "bun" && direct.scenarios.includes(scenario)) {
+				memory.push(row(name, "rss", before?.medianPeakRss, after.medianPeakRss));
 			}
-			return [
-				row(
-					`${mode.short} · \`${scenario.label ?? scenario.args[0]}\` · ${mode.workload?.name ?? builds[kind]}`,
-					"ms",
-					before?.overFloor,
-					after.overFloor,
-					{ timing: timing(before, after) },
-				),
-			];
-		}),
-	);
+		}
+	}
 	const binary = startupTables.find(({ mode }) => mode.binaryTargets);
 	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
@@ -1019,20 +1021,29 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			}),
 		);
 	});
+	const recipeNotes = recipeBase
+		? [
+				"Base uses lazy recipes for both 100-command variants. The direct row measures migration to direct declarations.",
+			]
+		: [];
 	return [
 		{
 			title: "Startup time",
 			notes: [
 				`Median overhead vs. an empty script · ${rounds * runsPerRound} runs per command.`,
-				...(recipeBase
-					? [
-							"Base uses lazy recipes for both 100-command variants. The direct row measures migration to direct declarations.",
-						]
-					: []),
+				...recipeNotes,
 				...(baseFailure === undefined ? [] : [`Base build or startup failed: ${baseFailure}`]),
 				...workloads.flatMap((mode) => (mode.failure ? [mode.failure] : [])),
 			],
 			rows: timed,
+		},
+		{
+			title: "Peak RSS",
+			notes: [
+				`Median of the per-process peaks from ${rounds * runsPerRound} timed launches per command, including the runtime. Informational only; see the perf-samples artifact for the spread.`,
+				...recipeNotes,
+			],
+			rows: memory,
 		},
 		{
 			title: `${binary.mode.title} startup`,

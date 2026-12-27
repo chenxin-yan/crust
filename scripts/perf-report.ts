@@ -4,7 +4,7 @@
 // Usage: bun scripts/perf-report.ts [--failed <area title>]... <areas.json>...
 import { readFileSync } from "node:fs";
 
-type Unit = "bytes" | "count" | "ms" | "duration" | "ratio";
+type Unit = "bytes" | "rss" | "count" | "ms" | "duration" | "ratio";
 
 export interface Measurement {
 	name: string;
@@ -29,6 +29,7 @@ export interface ReportArea {
 
 const number = new Intl.NumberFormat("en-US");
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(2)} KB`;
+const mib = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(2)} MiB`;
 
 const time = {
 	words: ["slower", "faster"],
@@ -47,7 +48,8 @@ const units: Record<
 		words: readonly [string, string];
 		show: (value: number) => string;
 		difference: (size: number) => string;
-		least: (base: number) => number;
+		/** No threshold for informational measurements. */
+		least: ((base: number) => number) | null;
 	}
 > = {
 	bytes: {
@@ -56,6 +58,12 @@ const units: Record<
 		// Below 0.01 KB in bytes, not a misleading "0.00 KB".
 		difference: (size) => (size < 5.12 ? `${size} B` : kb(size)),
 		least: (base) => Math.max(100, base * 0.01),
+	},
+	rss: {
+		words: ["higher", "lower"],
+		show: mib,
+		difference: mib,
+		least: null,
 	},
 	count: {
 		words: ["more", "fewer"],
@@ -109,6 +117,7 @@ function row({ name, group, unit, base, pr, timing }: Measurement): Row {
 			: `${by > 0 ? "+" : "−"}${difference(size)}${base === 0 ? "" : ` (${by > 0 ? "+" : "−"}${(share * 100).toFixed(1)}%)`}`;
 	const changed =
 		by !== 0 &&
+		least !== null &&
 		size >= least(Math.abs(base)) &&
 		((unit !== "ms" && unit !== "duration") ||
 			(timing !== undefined && timing.agreed === timing.rounds)) &&
