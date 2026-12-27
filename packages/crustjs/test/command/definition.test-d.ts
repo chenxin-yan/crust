@@ -1,11 +1,12 @@
 import { defineContext } from "../../src/api/context.ts";
 import { defineExtension } from "../../src/api/extension.ts";
 import { defineCommand } from "../../src/command/crust.ts";
-import type { AnyCommandDefinition } from "../../src/command/crust.ts";
+import type { AnyCommandDefinition, CommandDefinition } from "../../src/command/crust.ts";
 import { execute } from "../../src/command/execute-invocation.ts";
 import { snapshot } from "../../src/command/invocation.ts";
 import type { CommandNode } from "../../src/command/node.ts";
 import { run } from "../../src/command/run-invocation.ts";
+import type { CommandShape } from "../../src/command/typed-run.ts";
 import { help, json, version as showVersion } from "../../src/extensions/index.ts";
 import type { Equal, Expect } from "../support/helpers.ts";
 
@@ -218,6 +219,72 @@ function _typecheckGroupForwardsChildDemands() {
 	void run(defineCommand("app").add(defineCommand("release").add(version)), []);
 	// @ts-expect-error -- the forwarded demand keeps its value type (FIX_DEPENDENCY_TYPE)
 	defineCommand("app").provide(other()).add(version);
+}
+
+function _typecheckBatchDemands(
+	choose: boolean,
+	erased: ReadonlyArray<AnyCommandDefinition>,
+	optional: CommandDefinition<"optional", [], CommandShape<[], {}>, { db?: string }>,
+) {
+	const db = defineContext("db").setup(() => "db");
+	const count = defineContext("db").setup(() => 1);
+	const log = defineContext("log").setup(() => true);
+	const read = defineCommand("read").use(db);
+	const plain = defineCommand("plain");
+	const write = defineCommand("write").use(log);
+	const root = defineCommand("app").provide(log());
+	const maybe = choose ? plain : read;
+	const batch = root.add(write, maybe);
+	// @ts-expect-error -- log covers write, but the read branch still needs db
+	void run(batch, []);
+	void run(batch.provide(db()), []);
+	void run(root.provide(db()).add(write, maybe), []);
+	// @ts-expect-error -- the empty branch must not hide an incompatible value
+	root.provide(count()).add(write, maybe);
+	// @ts-expect-error -- a known suffix after an erased spread still needs db
+	void run(root.add(...erased, read), []);
+	const providers = [count()];
+	// @ts-expect-error -- the open provider map cannot satisfy even an optional string field
+	root.provide(...providers).add(plain, optional);
+
+	const stringify = defineContext("toString").setup(() => (): string => "text");
+	const numeric = defineContext("toString").setup(() => 1);
+	const print = defineCommand("print").use(stringify);
+	// @ts-expect-error -- log's inherited toString cannot stand in for the numeric Context
+	defineCommand("app").provide(log(), numeric()).add(plain, print);
+	void run(defineCommand("app").provide(log(), stringify()).add(plain, print), []);
+
+	const loose = defineContext("db").setup((): any => 1);
+	const group = root.use(loose).add(read, defineCommand("count").use(count));
+	// @ts-expect-error -- the earlier untyped read must not hide the batch's incompatible db types
+	group.provide(db());
+
+	const flag = defineContext("db").setup(() => true);
+	const fail = defineContext("db").setup((): never => {
+		throw new Error();
+	});
+	// @ts-expect-error -- never fits each read, but the combined requirements reduce to never
+	void run(root.provide(fail()).add(read, defineCommand("check").use(flag)), []);
+}
+
+function _typecheckBatchAfterUntypedRead() {
+	const loose = defineContext("db").setup((): { value: any } => ({ value: 1 }));
+	const text = defineContext("db").setup(() => ({ value: "" }));
+	const numeric = defineContext("db").setup(() => ({ value: 1 }));
+	const app = defineCommand("app")
+		.use(loose)
+		.add(defineCommand("read").use(text), defineCommand("plain"));
+	// @ts-expect-error -- the batch still requires a string even though the earlier read accepts either
+	app.provide(numeric());
+
+	const callback = defineContext("db").setup((): (() => any) => () => 1);
+	const getText = defineContext("db").setup(() => () => "");
+	const getNumber = defineContext("db").setup(() => () => 1);
+	const group = defineCommand("group")
+		.use(callback)
+		.add(defineCommand("text").use(getText), defineCommand("number").use(getNumber));
+	// @ts-expect-error -- the two return types are both required, not just the first one
+	group.provide(getText());
 }
 
 // Runtime lookalikes and spreads cannot forge a deferred declaration.

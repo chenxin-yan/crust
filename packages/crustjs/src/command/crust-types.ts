@@ -937,7 +937,11 @@ export type AddedRequirements<
 > =
 	AddedDepsSatisfied<Ds, State["facts"]["providers"]> extends true
 		? NoKeys
-		: AddedDepsSatisfied<Ds, State["facts"]["required"]> extends true
+		: // A prior read is not a provider. With a nested `any` it can match
+			// each command yet lose a batch's stricter demands on a later provider.
+			(
+					Ds["length"] extends 1 ? AddedDepsSatisfied<Ds, State["facts"]["required"]> : false
+			  ) extends true
 			? NoKeys
 			: { readonly required: Uncovered<AddedDemands<Ds>, State["facts"]["providers"]> };
 
@@ -1147,16 +1151,39 @@ type AddedDepsSatisfied<
 			: false
 	: IsAny<Ds[number]> extends true
 		? false
-		: [AddedDepsKeys<Ds[number]>] extends [never]
-			? true
-			: false;
+		: BatchDepsSatisfied<Ds[number], Ctx>;
 
-// A batch with no demands needs no tuple either, unless an `any` masked another slot.
+// Check the intersection as well as each command: even when a provider fits
+// both reads separately, their combined requirements can reduce to `never`.
+// For Object keys use the full per-key check: a provider intersection can
+// match an inherited method on one member instead of the other member's value.
+type BatchDepsSatisfied<D, Ctx, Keys = AddedDepsKeys<D>> = [Keys] extends [never]
+	? true
+	: [Keys, Keys & keyof typeof Object.prototype] extends [keyof Ctx, never]
+		? CoveredBatchDeps<D, Ctx> extends (deps: infer Deps) => void
+			? [Ctx] extends [Required<Deps>]
+				? true
+				: false
+			: false
+		: false;
+
 type AddedDepsKeys<D> = D extends {
 	readonly [commandDefinitionInternal]: { readonly _deps?: infer Deps };
 }
 	? KeysOfAnyBranch<Exclude<Deps, undefined>>
 	: never;
+
+// Distribute over commands so an empty branch cannot hide a demand. An open
+// provider map can match an optional field without checking its value.
+type CoveredBatchDeps<D, Ctx> = D extends {
+	readonly [commandDefinitionInternal]: { readonly _deps?: infer Deps extends ContextMap };
+}
+	? IsUnion<Deps> extends true
+		? false
+		: [Ctx] extends [Required<Deps>]
+			? (deps: Deps) => void
+			: false
+	: false;
 
 // A generic method that names any class parameter is instantiated through a composite
 // class+method mapper, which re-instantiates every object-valued argument on each call
