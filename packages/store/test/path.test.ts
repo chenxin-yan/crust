@@ -176,7 +176,7 @@ describe("isFullyQualified", () => {
 });
 
 describe("resolveStorePath", () => {
-	describe("dirPath validation", () => {
+	describe("dirPath validation", { tags: ["windows"] }, () => {
 		it("should reject relative dirPath", () => {
 			expect(() => resolveStorePath("relative/path", "config")).toThrow(
 				expect.objectContaining(pathError("absolute")),

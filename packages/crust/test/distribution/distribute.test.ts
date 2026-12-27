@@ -790,6 +790,7 @@ describe("runDistributeBuild", () => {
 
 	it.skipIf(!caseInsensitive(tmpdir()))(
 		"rejects a crust.include symlink to another spelling of .crust/",
+		{ tags: ["macos"] },
 		async () => {
 			mkdirSync(join(tmpDir, ".crust", "root"), { recursive: true });
 			mkdirSync(join(tmpDir, "assets"));
