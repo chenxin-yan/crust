@@ -55,7 +55,8 @@
 		justify-content: space-between;
 		gap: 16px;
 	}
-	.landing-frame {
+	.landing-frame,
+	.beacon-copy {
 		width: var(--width);
 		margin-inline: auto;
 	}
@@ -78,8 +79,6 @@
 		background-image: linear-gradient(165deg, #a2d6ff, #d9ebff 47%, #ffe3be);
 	}
 	.beacon-copy {
-		width: min(87.5%, 1360px);
-		margin-inline: auto;
 		position: relative;
 		z-index: 1;
 		margin-top: clamp(42px, 7svh, 88px);
@@ -99,7 +98,7 @@
 	h1 {
 		width: 10.8em;
 		max-width: 59%;
-		font-size: min(4.6vw, 7.3svh, 72px);
+		font-size: clamp(36px, min(5.4vw, 8.5svh), 78px);
 		letter-spacing: -0.047em;
 		text-wrap: balance;
 	}
@@ -305,7 +304,7 @@
 	.workshop {
 		--available-height: calc(100svh - var(--nav-height));
 		--bench-gap: clamp(12px, 1.8svh, 22px);
-		--bench-title: clamp(34px, 5svh, 52px);
+		--bench-title: clamp(34px, min(4.5vw, 5svh), 52px);
 		--bench-padding: clamp(16px, 2.6svh, 36px);
 		display: grid;
 		height: clamp(620px, var(--available-height), 1040px);
@@ -1005,7 +1004,7 @@
 			font-size: 13px;
 		}
 		h1 {
-			font-size: min(8.6vw, 46px);
+			font-size: clamp(30px, 9vw, 50px);
 			max-width: 100%;
 			margin: auto;
 		}
