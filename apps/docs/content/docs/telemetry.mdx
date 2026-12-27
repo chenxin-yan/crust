@@ -5,8 +5,10 @@ description: Control Crust CLI telemetry and see what the documentation site rep
 
 ## Turn off CLI telemetry
 
+From a project with `@crustjs/cli` installed, run:
+
 ```sh
-crust telemetry disable
+npx crust telemetry disable
 ```
 
 This saves a preference for your user across projects. Run `crust telemetry` to check the setting and its source, or `crust telemetry enable` to turn it back on. These commands never report themselves.
@@ -40,7 +42,7 @@ Cloudflare Web Analytics measures traffic and page performance. Separately, the 
 
 - Install command copies (package manager), Quick start clicks and clicks to GitHub, Discord or npm
 - Code block copies and yes/no feedback on a page
-- Search results when closing search (none, one or many) and whether a result was selected
+- Matching page counts when closing search (none, one or many) and whether a result was selected
 
 These events include the site language and, where applicable, the published page path. Searches run locally. The site does not send search terms, copied content, URL parameters or fragments in these events. To skip these interaction events, enable Global Privacy Control or Do Not Track in your browser. The CLI settings do not control the website.
 

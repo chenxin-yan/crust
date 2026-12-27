@@ -26,7 +26,7 @@ async function sawNotice() {
 	}
 	process.stderr.write(
 		"Crust will report command name, CLI version, outcome and duration range on future interactive runs.\n" +
-			"Disable with `crust telemetry disable` or CRUST_TELEMETRY=0. Details: https://crustjs.com/docs/telemetry\n",
+			"Disable with `crust telemetry disable` (prefix with npx for local installs) or CRUST_TELEMETRY=0. Details: https://crustjs.com/docs/telemetry\n",
 	);
 	await notice.write({ shown: true });
 	return false;

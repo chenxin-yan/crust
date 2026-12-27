@@ -9,12 +9,16 @@ const destinations = new Map<string, "github" | "discord" | "npm">([
 	["www.npmjs.com", "npm"],
 ]);
 
+export function canTrack() {
+	return (
+		location.origin === "https://crustjs.com" &&
+		navigator.doNotTrack !== "1" &&
+		!("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
+	);
+}
+
 export function track(action: DocsEvent) {
-	if (
-		location.origin !== "https://crustjs.com" ||
-		navigator.doNotTrack === "1" ||
-		("globalPrivacyControl" in navigator && navigator.globalPrivacyControl === true)
-	) {
+	if (!canTrack()) {
 		return;
 	}
 	void fetch("/api/telemetry", {
@@ -41,6 +45,7 @@ export function usePageAnalytics(page: string) {
 				return;
 			}
 			if (
+				page !== "/docs/quick-start" &&
 				link.origin === location.origin &&
 				localizedPath(link.pathname, "en") === "/docs/quick-start"
 			) {

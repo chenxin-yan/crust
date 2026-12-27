@@ -15,13 +15,14 @@ const command = {
 	outcome: "completed",
 };
 
+const waitUntil = vi.fn();
+
 function receive(data: unknown, token = "test", success = true) {
-	const body = JSON.stringify(data);
+	const body = typeof data === "string" ? data : JSON.stringify(data);
 	const request = new Request(origin + "/api/telemetry", {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
-
 			"cf-connecting-ip": "192.0.2.1",
 			cookie: "user=secret",
 		},
@@ -33,7 +34,7 @@ function receive(data: unknown, token = "test", success = true) {
 			POSTHOG_PROJECT_TOKEN: token,
 			TELEMETRY_LIMIT: { limit: async () => ({ success }) },
 		},
-		vi.fn(),
+		waitUntil,
 		pages,
 	);
 }
@@ -45,8 +46,10 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	vi.stubGlobal("fetch", send);
 	await receive(feedback);
 	await receive(command);
+	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
 	const events = send.mock.calls.map(([url, init]) => {
 		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
+		expect(init?.redirect).toBe("manual");
 		expect(init?.headers).toEqual({ "content-type": "application/json" });
 		return z.looseObject({ distinct_id: z.uuid() }).parse(JSON.parse(z.string().parse(init?.body)));
 	});
@@ -83,7 +86,7 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ ...command, command: "telemetry" },
 		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
 		{ ...feedback, action: { event: "search_completed", results: "many", query: "secret" } },
-		{ ...feedback, locale: "en".repeat(300) },
+		JSON.stringify(feedback) + " ".repeat(512),
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}

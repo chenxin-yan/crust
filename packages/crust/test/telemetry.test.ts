@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { isTerminal } from "@crustjs/utils/terminal";
 import { defineCommand } from "crustjs";
+import { help } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
@@ -12,11 +13,14 @@ import { usageTelemetry } from "../src/telemetry.ts";
 vi.mock("@crustjs/utils/terminal", { spy: true });
 
 const app = defineCommand("crust")
-	.extend(usageTelemetry("0.15.1"))
+	.extend(usageTelemetry("0.15.1"), help())
 	.add(
 		defineCommand("build")
 			.args({ name: "project", type: "string" })
 			.action(() => "ok"),
+		defineCommand("publish").action(() => {
+			throw new Error("private error");
+		}),
 	);
 const build = () => captureExecute(app, ["build", "private-project"]);
 const send = vi.fn<typeof fetch>();
@@ -63,6 +67,8 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 			redirect: "error",
 		}),
 	);
+	await captureExecute(app, ["build", "--help"]);
+	expect(send).toHaveBeenCalledTimes(1);
 	await captureExecute(app, ["telemetry", "disable"]);
 	await build();
 	await captureExecute(app, ["telemetry", "enable"]);
@@ -72,6 +78,19 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	vi.stubEnv("DO_NOT_TRACK", "1");
 	await build();
 	expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("does not disclose on help or include exception text in failure events", async () => {
+	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+	await captureExecute(app, ["build", "--help"]);
+	expect(output).not.toHaveBeenCalled();
+	await build();
+	expect(send).not.toHaveBeenCalled();
+	expect((await captureExecute(app, ["publish"])).exitCode).not.toBe(0);
+	expect(send).toHaveBeenCalledTimes(1);
+	const body = send.mock.calls[0]?.[1]?.body;
+	expect(body).toContain('"outcome":"failed"');
+	expect(body).not.toContain("private error");
 });
 
 it("does not use automated runs as notice, and debug prints without sending", async () => {

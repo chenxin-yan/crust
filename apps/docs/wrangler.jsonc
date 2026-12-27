@@ -10,6 +10,8 @@
   "dependencies_instrumentation": {
     "enabled": false,
   },
+  // Invocation logs can include visitor IPs. Keep Workers Logs off.
+  "observability": { "enabled": false },
   "ratelimits": [
     {
       "name": "TELEMETRY_LIMIT",

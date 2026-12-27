@@ -104,7 +104,8 @@ export async function collect(
 	waitUntil(
 		fetch("https://us.i.posthog.com/i/v0/e/", {
 			method: "POST",
-			redirect: "error",
+			// The Worker's compatibility date supports manual, not error.
+			redirect: "manual",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({
 				api_key: token,
