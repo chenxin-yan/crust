@@ -25,9 +25,10 @@ export default function DocsSearchDialog(props: SharedProps) {
 	const active = useRef(false);
 	const { data, error, isLoading } = search;
 	useEffect(() => {
-		if (!props.open && active.current) {
+		// Closing does not cancel a pending search. Wait for its results or error.
+		if (!props.open && active.current && !isLoading) {
 			active.current = false;
-			if (data && !error && !isLoading) {
+			if (data && !error) {
 				const count = data.items.filter((item) => item.type === "page").length;
 				track({
 					event: "search_completed",
