@@ -1,4 +1,5 @@
 import { useStaticSearch } from "fumadocs-core/search/client";
+import type { SearchResult } from "fumadocs-core/search/client";
 import {
 	SearchDialog,
 	SearchDialogClose,
@@ -16,6 +17,14 @@ import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
 import { searchIndexPath } from "@/lib/locales";
 
+function reportResults({ items }: SearchResult) {
+	const count = items.filter((item) => item.type === "page").length;
+	track({
+		event: "search_completed",
+		results: count === 0 ? "none" : count === 1 ? "one" : "many",
+	});
+}
+
 export default function DocsSearchDialog(props: SharedProps) {
 	const locale = useLocale();
 	const search = useStaticSearch({ from: searchIndexPath(locale), locale });
@@ -29,11 +38,7 @@ export default function DocsSearchDialog(props: SharedProps) {
 		if (!props.open && active.current && !isLoading) {
 			active.current = false;
 			if (data && !error) {
-				const count = data.items.filter((item) => item.type === "page").length;
-				track({
-					event: "search_completed",
-					results: count === 0 ? "none" : count === 1 ? "one" : "many",
-				});
+				reportResults(data);
 			}
 		}
 	}, [props.open, data, error, isLoading]);
@@ -47,7 +52,11 @@ export default function DocsSearchDialog(props: SharedProps) {
 				search.onSearchChange(query);
 			}}
 			onSelect={() => {
-				active.current = true;
+				// The visible list may still belong to the previous query.
+				active.current = false;
+				if (data) {
+					reportResults(data);
+				}
 				track({ event: "search_result_selected" });
 			}}
 		>
