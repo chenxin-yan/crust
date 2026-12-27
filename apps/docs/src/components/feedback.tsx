@@ -21,7 +21,7 @@ export function Feedback({ page }: { page: string }) {
 	const button =
 		"rounded-lg border bg-fd-card px-3 py-2 hover:bg-fd-accent hover:text-fd-accent-foreground";
 	return (
-		<div aria-live="polite" className="flex flex-wrap items-center gap-2 border-t pt-5 text-sm">
+		<div aria-live="polite">
 			{voted ? (
 				<span tabIndex={-1} ref={focusThanks}>
 					<T>Thanks for your feedback!</T>

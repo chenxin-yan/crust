@@ -14,6 +14,7 @@ import {
 	redirectToPreferredLocale,
 	roadmapUrl,
 	useLocale,
+	WebsitePrivacyLink,
 } from "@/lib/layout.shared";
 import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
@@ -207,6 +208,7 @@ function Home() {
 							<a href={roadmapUrl}>{uiMessages[locale].roadmap}</a>
 							<a href={siteConfig.discordUrl}>Discord</a>
 							<a href={siteConfig.githubUrl}>GitHub</a>
+							<WebsitePrivacyLink />
 						</nav>
 					</div>
 				</footer>

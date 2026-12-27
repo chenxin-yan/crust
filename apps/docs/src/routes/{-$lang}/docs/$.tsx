@@ -25,7 +25,12 @@ import { RecipeBook, Toast } from "@/components/toast";
 import { usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
-import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
+import {
+	baseOptions,
+	redirectToPreferredLocale,
+	useLocale,
+	WebsitePrivacyLink,
+} from "@/lib/layout.shared";
 import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
@@ -170,7 +175,12 @@ function Content({
 					}}
 				/>
 			</DocsBody>
-			<Feedback key={url} page={canonicalPage} />
+			<footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-5 text-sm">
+				<Feedback key={url} page={canonicalPage} />
+				<span className="text-fd-muted-foreground underline underline-offset-4 hover:text-fd-foreground">
+					<WebsitePrivacyLink />
+				</span>
+			</footer>
 		</DocsPage>
 	);
 }
