@@ -1,27 +1,24 @@
 ---
 title: Website privacy
-description: What crustjs.com measures and how to turn off interaction events.
+description: What crustjs.com measures and how to opt out of interaction tracking.
 ---
 
-[Cloudflare Web Analytics](https://developers.cloudflare.com/web-analytics/) measures visits, page views and page performance.
+We measure visits, page views, referral sources and page performance. We also count the following interactions to improve the docs.
 
-## Interaction events
+## What we collect
 
-To skip the events below, enable **Global Privacy Control** or **Do Not Track** in your browser. These controls apply to Crust's interaction events, not Cloudflare Web Analytics. The [CLI telemetry setting](/docs/telemetry) does not control the website.
+Each interaction includes the page language and the details below.
 
-We count the following actions to improve the documentation. Each event includes the page language.
+| Interaction                           | Details                                                                        |
+| ------------------------------------- | ------------------------------------------------------------------------------ |
+| Copy an install command               | Package manager                                                                |
+| Open Quick start or copy a code block | Source page                                                                    |
+| Follow a GitHub, Discord or npm link  | Source page and destination service                                            |
+| Search                                | Number of matching pages (none, one or many) and whether a result was selected |
+| Rate a page                           | Page and yes/no vote                                                           |
 
-| Action                                                  | Additional fields                             |
-| ------------------------------------------------------- | --------------------------------------------- |
-| Copy a landing page install command                     | Package manager                               |
-| Open Quick start from another page or copy a code block | Published source page                         |
-| Follow a GitHub, Discord or npm link                    | Published source page and destination service |
-| Close a search                                          | Number of matching pages (none, one or many)  |
-| Select a search result                                  | None                                          |
-| Rate a page                                             | Published page and yes/no vote                |
+We use IP addresses to limit request volume but don’t store them with interaction events. We keep these events for one year without persistent user IDs. They exclude search terms, copied content, URL parameters and fragments. We don’t record sessions.
 
-Search runs in your browser. We don't include search terms, copied content, query strings or URL fragments in these events.
+## How to opt out
 
-## Where events go
-
-The site sends events to `crustjs.com/api/telemetry`. Cloudflare processes the connection and uses the IP address to rate-limit requests. The Worker forwards only approved event fields to PostHog Cloud US, with a fresh random ID for each event. We use event counts, not visitor profiles. We don't record sessions or set tracking cookies for these events. The PostHog free plan retains events for one year.
+Enable **Global Privacy Control** or **Do Not Track** in your browser to skip interaction tracking. This does not disable basic traffic or performance measurements.
