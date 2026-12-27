@@ -1,8 +1,6 @@
 import { defineContext } from "../../src/api/context.ts";
 import { defineExtension } from "../../src/api/extension.ts";
 import { defineCommand } from "../../src/command/crust.ts";
-// Also compiled with `strictFunctionTypes` off (`tsconfig.no-strict-function-types.json`):
-// these rules must hold for a consumer who turns it off.
 import { run, at } from "../../src/command/run-invocation.ts";
 
 function feature<Name extends string>(name: Name) {

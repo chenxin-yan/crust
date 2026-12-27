@@ -181,7 +181,7 @@ function _typecheckClient() {
 		.use(region)
 		.flags({ profile: { type: "string", description: "Account to use" } })
 		.setup(({ flags }) => flags.profile);
-	// The billing and acme specs are registered in define-api.test-d.ts.
+	// The billing and acme specs are registered in define-api.variance.test-d.ts.
 	const client = apiClient({
 		id: "billing",
 		spec,
