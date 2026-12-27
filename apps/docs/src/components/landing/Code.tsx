@@ -1,13 +1,18 @@
 import { Popup, PopupContent, PopupTrigger } from "fumadocs-twoslash/ui";
-import type { Root } from "hast";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";
-import type { JSX } from "react";
 import { Fragment, jsx, jsxs } from "react/jsx-runtime";
+import example from "virtual:landing-twoslash";
 
-// Twoslash emits <Popup>/<PopupContent>/<PopupTrigger> elements; map them to the real components.
-const POPUP_COMPONENTS = { Popup, PopupContent, PopupTrigger };
+const components = { Popup, PopupContent, PopupTrigger };
 
-/** Renders Shiki hast from `virtual:landing-twoslash`, popups included. */
-export function Code({ code }: { code: Root }): JSX.Element {
-	return <>{toJsxRuntime(code, { Fragment, jsx, jsxs, components: POPUP_COMPONENTS })}</>;
+export function Code({ mask }: { mask: number }) {
+	const lines = example.variants[mask].map((index) => example.lines[index]);
+	const children = lines.flatMap((node, i) =>
+		i === 0 ? [node] : [{ type: "text" as const, value: "\n" }, node],
+	);
+	return (
+		<pre className="shiki twoslash">
+			<code>{toJsxRuntime({ type: "root", children }, { Fragment, jsx, jsxs, components })}</code>
+		</pre>
+	);
 }

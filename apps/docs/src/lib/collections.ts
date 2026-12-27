@@ -5,7 +5,7 @@ import { catalogs, pageLocale } from "./locales";
 
 const MODULE_PAGE = /\/modules\/([^/.]+)(?:\/index)?(?:\.[^./]+)?\.mdx$/;
 
-/** Module pages share their description with the overview and landing page. */
+/** Module pages share their description with the modules overview. */
 export function packagePageSchema({ path }: { path: string }) {
 	const slug = MODULE_PAGE.exec(path)?.[1];
 	const locale = pageLocale(path);

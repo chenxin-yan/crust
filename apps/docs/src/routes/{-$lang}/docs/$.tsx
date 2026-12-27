@@ -20,10 +20,11 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
 
 import { CommunityLinks } from "@/components/community-links";
+import { RecipeBook, Toast } from "@/components/toast";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
 import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
-import { i18n } from "@/lib/locales";
+import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
 
@@ -81,6 +82,42 @@ const serverLoader = createServerFn({
 		};
 	});
 
+function PageArt({ url }: { url: string }) {
+	let scene;
+	switch (localizedPath(url, "en")) {
+		case "/docs":
+			scene = (
+				<svg width="196" viewBox="0 0 196 60">
+					<use href="/docs-art.svg#coast" />
+				</svg>
+			);
+			break;
+		case "/docs/quick-start":
+			scene = (
+				<div className="docs-baker">
+					<Toast level="golden" butter>
+						<RecipeBook />
+					</Toast>
+				</div>
+			);
+			break;
+		case "/docs/guide/build-and-distribution":
+			scene = (
+				<svg width="142" viewBox="0 0 142 55">
+					<use href="/docs-art.svg#vessel" />
+				</svg>
+			);
+			break;
+		default:
+			return null;
+	}
+	return (
+		<div className="docs-art" aria-hidden="true">
+			{scene}
+		</div>
+	);
+}
+
 function Content({
 	url,
 	path,
@@ -115,6 +152,7 @@ function Content({
 					pageUrl={typeof window === "undefined" ? url : new URL(url, window.location.origin).href}
 					githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
 				/>
+				<PageArt url={url} />
 			</div>
 			<DocsBody>
 				<MDX

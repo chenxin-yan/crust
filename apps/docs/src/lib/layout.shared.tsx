@@ -9,7 +9,7 @@ import { i18n, localizedPath } from "./locales";
 import type { Locale } from "./locales";
 import { siteConfig } from "./seo";
 
-/** GitHub Project tracking what ships next; linked from the nav and the landing hero badge. */
+/** GitHub Project tracking what ships next; linked from the nav and the landing footer. */
 export const roadmapUrl = "https://github.com/users/chenxin-yan/projects/10";
 
 export function DiscordIcon() {
@@ -53,42 +53,24 @@ export function redirectToPreferredLocale({
 	}
 }
 
+export function Brand() {
+	return (
+		<span className="crust-brand">
+			<img src="/crust.svg" alt="" width={22} height={22} />
+			<svg aria-hidden="true" width="66" height="16" viewBox="0 0 66 16">
+				<use href="/crust-wordmark.svg#letters" />
+			</svg>
+			<span className="sr-only">Crust</span>
+		</span>
+	);
+}
+
 export function baseOptions(locale: Locale): BaseLayoutProps {
 	const messages = uiMessages[locale];
 	return {
 		nav: {
 			url: localizedPath("/", locale),
-			title: (
-				<span
-					style={{
-						display: "inline-flex",
-						alignItems: "center",
-						gap: 8,
-						paddingLeft: 4,
-					}}
-				>
-					<img
-						src="/favicon-96x96.png"
-						alt=""
-						style={{
-							width: 24,
-							height: 24,
-							flexShrink: 0,
-						}}
-					/>
-					<span
-						style={{
-							fontFamily: "'Saira Condensed', sans-serif",
-							fontWeight: 700,
-							fontSize: 16,
-							letterSpacing: 4,
-							textTransform: "uppercase" as const,
-						}}
-					>
-						Crust
-					</span>
-				</span>
-			),
+			title: <Brand />,
 		},
 		links: [
 			{

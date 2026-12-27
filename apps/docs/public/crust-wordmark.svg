@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="66" height="16" viewBox="0 0 66 16" role="img" aria-label="Crust">
+  <g id="letters" fill="currentColor" shape-rendering="crispEdges">
+    <path d="M4 0h8v2h2v3h-4V3H5v2H4v6h1v2h5v-2h4v3h-2v2H4v-1H2v-2H0V3h2V1h2Z"/>
+    <path d="M16 4h4v2h2V4h5v4h-5v1h-2v7h-4Z"/>
+    <path d="M29 4h4v9h4V4h4v12h-4v-1h-2v1h-4v-2h-2Z"/>
+    <path d="M45 4h9v3h-7v2h6v1h2v4h-2v2H43v-3h8v-2h-6v-1h-2V6h2Z"/>
+    <path d="M59 1h4v3h3v3h-3v6h3v3h-5v-2h-2V7h-2V4h2Z"/>
+  </g>
+</svg>

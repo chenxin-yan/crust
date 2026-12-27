@@ -14,10 +14,40 @@ Use Bun 1.4+ or Node.js 24+ to run your CLI. Already have a project? Skip to [Ma
 <Step>
 ### Create a project
 
-```npm
-npx create-crust@latest my-cli
+<Tabs items={["npm", "pnpm", "yarn", "bun"]} groupId="package-manager" persist>
+<Tab value="npm">
+
+```sh
+npm create crust@latest my-cli
 cd my-cli
 ```
+
+</Tab>
+<Tab value="pnpm">
+
+```sh
+pnpm create crust@latest my-cli
+cd my-cli
+```
+
+</Tab>
+<Tab value="yarn">
+
+```sh
+yarn create crust my-cli
+cd my-cli
+```
+
+</Tab>
+<Tab value="bun">
+
+```sh
+bun create crust@latest my-cli
+cd my-cli
+```
+
+</Tab>
+</Tabs>
 
 Choose the runtime you have installed, select a build output, and accept dependency installation. For Bun binaries, use the default **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Outside an existing repository, you can also initialize Git. See the [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip prompts.
 

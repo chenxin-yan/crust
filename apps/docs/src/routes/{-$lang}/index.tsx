@@ -2,14 +2,19 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
-import { Fragment, useCallback, useState } from "react";
-import HIGHLIGHTED from "virtual:landing-twoslash";
+import { useEffect, useRef } from "react";
 
-import { Code } from "@/components/landing/Code";
-import Showcase from "@/components/landing/Showcase";
-import { homeMessages } from "@/lib/i18n";
-import { baseOptions, redirectToPreferredLocale, roadmapUrl, useLocale } from "@/lib/layout.shared";
-import { catalogs, i18n, localizedPath } from "@/lib/locales";
+import { Sky, Terraces } from "@/components/landing/Horizon";
+import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
+import { homeMessages, uiMessages } from "@/lib/i18n";
+import {
+	baseOptions,
+	Brand,
+	redirectToPreferredLocale,
+	roadmapUrl,
+	useLocale,
+} from "@/lib/layout.shared";
+import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -18,16 +23,16 @@ import homeCss from "@/components/landing/home.css?url";
 // Docs `npm` fences share this group id (source.config.ts), so one selection follows the reader everywhere.
 const PACKAGE_MANAGER_GROUP_ID = "package-manager";
 
-// Must match what remarkNpm expands the Quick start scaffold fence to; site.test.ts checks it.
+// Keep the scaffold commands in sync with Quick start (checked by site.test.ts).
 export const SCAFFOLD_COMMANDS = {
-	npm: "npx create-crust@latest my-cli",
-	pnpm: "pnpm dlx create-crust@latest my-cli",
-	yarn: "yarn dlx create-crust@latest my-cli",
-	bun: "bun x create-crust@latest my-cli",
+	npm: "npm create crust@latest my-cli",
+	pnpm: "pnpm create crust@latest my-cli",
+	yarn: "yarn create crust my-cli",
+	bun: "bun create crust@latest my-cli",
 };
 
 export const Route = createFileRoute("/{-$lang}/")({
-	component: FurnaceHome,
+	component: Home,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
 	loader: ({ params: { lang } }) => {
 		if (lang === undefined) {
@@ -49,203 +54,159 @@ export const Route = createFileRoute("/{-$lang}/")({
 	},
 });
 
-const core = CRUST_MODULES.find(({ slug }) => slug === "core");
-
-export const MODULES = CRUST_MODULES.map(
-	({ slug, name: pkg, description: desc, version, heading }) => ({
-		slug,
-		heading,
-		pkg,
-		desc,
-		version,
-		doc: `modules/${slug}`,
-	}),
-);
-
-function FurnaceHome() {
-	const t = useGT();
+function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 	const locale = useLocale();
-	const messages = homeMessages[locale];
-	const catalog = locale === "en" ? undefined : catalogs[locale];
-	const [copied, setCopied] = useState<string | null>(null);
-
-	const handleCopy = useCallback((command: string) => {
-		void navigator.clipboard.writeText(command);
-		setCopied(command);
-		setTimeout(() => setCopied(null), 2000);
-	}, []);
-
+	const t = useGT();
+	const hero = useRef<HTMLElement>(null);
+	const canvas = useRef<HTMLCanvasElement>(null);
+	const light = useRef<HTMLCanvasElement>(null);
+	const toast = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		let dispose: (() => void) | undefined;
+		let cancelled = false;
+		async function mount() {
+			const { mountBeacon } = await import("@/components/landing/lighthouse-scene.js");
+			if (!cancelled) {
+				dispose = mountBeacon(
+					hero.current,
+					canvas.current,
+					light.current,
+					toast.current,
+					guide.current,
+				);
+			}
+		}
+		void mount();
+		return () => {
+			cancelled = true;
+			dispose?.();
+		};
+	}, [guide]);
 	return (
-		<HomeLayout {...baseOptions(locale)}>
-			<div className="furnace-home">
-				<section className="fn-hero-section">
-					<a
-						href={roadmapUrl}
-						target="_blank"
-						rel="noopener noreferrer"
-						className="fn-mono fn-dev-badge"
-					>
-						<span className="fn-dev-badge-status">
-							{core?.name} v{core?.version}
-						</span>
-						<span className="fn-dev-badge-sep" />
-						<span className="fn-dev-badge-cta">
-							{messages.roadmap}
-							<span className="fn-dev-badge-arrow" aria-hidden="true">
-								→
-							</span>
-						</span>
-					</a>
+		<section className="beacon" ref={hero}>
+			<div className="beacon-copy">
+				<h1>
+					<T>Build CLIs agents can use.</T>
+				</h1>
+				<p>{homeMessages[locale].description}</p>
+				<CopyButton text="npm create crust@latest" />
+			</div>
+			<div className="beacon-scene">
+				<Sky />
+				<canvas ref={canvas} aria-hidden="true" />
+				<canvas ref={light} hidden aria-hidden="true" />
+				<button type="button" ref={toast} aria-label={t`Make the toast jump`} />
+			</div>
+		</section>
+	);
+}
 
-					<div className="fn-hero-grid">
+function Home() {
+	const guide = useRef<HTMLDivElement>(null);
+	const locale = useLocale();
+	const options = baseOptions(locale);
+	const t = useGT();
+	const docs = (path: string) => localizedPath("/docs/" + path, locale);
+	return (
+		<HomeLayout
+			className="crust-home"
+			{...options}
+			links={options.links?.map((link) => ({ ...link, on: "all" }))}
+		>
+			<Hero guide={guide} />
+			<div className="landing-content">
+				<Terraces />
+				<Workbench guide={guide} />
+				<section className="landing-section" id="distribution">
+					<div className="landing-frame landing-row">
+						<h2>
+							<T>Distribution</T>
+						</h2>
+						<a href={docs("guide/build-and-distribution")}>
+							<T>Build guide</T> →
+						</a>
+					</div>
+					<div className="harbor" aria-hidden="true" />
+					<div className="landing-frame formats">
+						<article>
+							<Pixel name="package" />
+							<div>
+								<h3>
+									<T>JavaScript package</T>
+								</h3>
+								<p>
+									<T>Publish to npm for users who have Node.js or Bun.</T>
+								</p>
+							</div>
+						</article>
+						<article>
+							<Pixel name="binary" />
+							<div>
+								<h3>
+									<T>Bundled executable</T>
+								</h3>
+								<p>
+									<T>Ship one executable per platform with Node.js or Bun built in.</T>
+								</p>
+							</div>
+						</article>
+						<article>
+							<Pixel name="native" />
+							<div>
+								<h3>
+									<T>Native executable</T>{" "}
+									<small>
+										<T>Coming soon</T>
+									</small>
+								</h3>
+								<p>
+									<T>Compile TypeScript to machine code with scriptc.</T>
+								</p>
+							</div>
+						</article>
+					</div>
+				</section>
+				<section id="create" className="landing-section landing-alt">
+					<div className="get-started landing-frame">
 						<div>
-							<h1 className="fn-condensed fn-hero-title">
-								<T>Build CLIs agents can use.</T>
-							</h1>
-
-							<p
-								style={{
-									fontSize: 16,
-									lineHeight: 1.7,
-									color: "var(--fn-dim)",
-									maxWidth: 460,
-									marginTop: 20,
-									fontWeight: 400,
-								}}
-							>
-								{messages.description}
-							</p>
-
-							<Tabs
-								className="fn-install"
-								groupId={PACKAGE_MANAGER_GROUP_ID}
-								persist
-								defaultValue="npm"
-							>
-								<TabsList className="fn-mono fn-install-tabs" aria-label={t`Package manager`}>
-									{Object.keys(SCAFFOLD_COMMANDS).map((manager) => (
-										<TabsTrigger key={manager} value={manager} className="fn-install-tab">
-											{manager}
-										</TabsTrigger>
-									))}
-								</TabsList>
-								{Object.entries(SCAFFOLD_COMMANDS).map(([manager, command]) => (
-									<TabsContent key={manager} value={manager} className="fn-install-panel">
-										<button
-											type="button"
-											className="fn-mono fn-install-cmd"
-											onClick={() => handleCopy(command)}
-										>
-											<span style={{ color: "var(--fn-molten)" }}>{">"}</span>
-											<span>{command}</span>
-											<span
-												className="fn-mono"
-												style={{
-													fontSize: 10,
-													color: copied === command ? "var(--fn-molten)" : "var(--fn-dim)",
-													marginLeft: 8,
-													transition: "color 0.2s",
-													letterSpacing: 1,
-												}}
-											>
-												{copied === command ? t`COPIED!` : t`COPY`}
-											</span>
-										</button>
-									</TabsContent>
-								))}
-							</Tabs>
-
-							<div
-								style={{
-									marginTop: 20,
-									display: "flex",
-									gap: 8,
-									flexWrap: "wrap",
-								}}
-							>
-								<a href={localizedPath("/docs/quick-start", locale)} className="fn-btn-primary">
-									<T>Quick start</T>
-								</a>
-								<a
-									href={siteConfig.discordUrl}
-									target="_blank"
-									rel="noopener noreferrer"
-									className="fn-btn-ghost"
-								>
-									<T>Join Discord</T>
-								</a>
-							</div>
-						</div>
-
-						<div className="fn-code">
-							<div className="fn-code-header">
-								<span>src/cli.ts</span>
-								<span>TypeScript</span>
-							</div>
-							<div className="fn-code-body fn-shiki-container">
-								<Code code={HIGHLIGHTED.greet} />
-							</div>
-						</div>
-					</div>
-				</section>
-
-				<Showcase messages={messages.showcase} />
-
-				<section className="fn-content-section">
-					<h2 className="fn-eyebrow">{messages.modules}</h2>
-
-					{MODULES.map((m) => (
-						<Fragment key={m.pkg}>
-							{m.heading && (
-								<h3 className="fn-module-heading">{catalog?.headings[m.heading] ?? m.heading}</h3>
-							)}
-							<a href={localizedPath(`/docs/${m.doc}`, locale)} className="fn-module-row">
-								<div className="fn-module-info">
-									<code
-										className="fn-mono fn-module-name"
-										style={{
-											fontSize: 14,
-											color: "var(--fn-molten)",
-											transition: "color 0.2s",
-										}}
-									>
-										{m.pkg}
-									</code>
-									<span className="fn-badge-version fn-mono">v{m.version}</span>
-									<span style={{ fontSize: 13, color: "var(--fn-dim)" }}>
-										{catalog?.descriptions[m.slug] ?? m.desc}
-									</span>
-								</div>
-								<span className="fn-module-arrow">→</span>
+							<h2>
+								<T>Create a project</T>
+							</h2>
+							<a href={docs("quick-start")}>
+								<T>Getting started</T> →
 							</a>
-						</Fragment>
-					))}
-				</section>
-
-				<footer className="fn-footer">
-					<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-						<span className="fn-dot" />
-						<span
-							className="fn-condensed"
-							style={{
-								fontSize: 12,
-								fontWeight: 700,
-								letterSpacing: 3,
-								textTransform: "uppercase",
-							}}
+						</div>
+						<Tabs
+							className="install-tabs"
+							groupId={PACKAGE_MANAGER_GROUP_ID}
+							persist
+							defaultValue="npm"
 						>
-							Crust
-						</span>
+							<TabsList aria-label={t`Package manager`}>
+								{Object.keys(SCAFFOLD_COMMANDS).map((manager) => (
+									<TabsTrigger key={manager} value={manager}>
+										{manager}
+									</TabsTrigger>
+								))}
+							</TabsList>
+							{Object.entries(SCAFFOLD_COMMANDS).map(([manager, command]) => (
+								<TabsContent key={manager} value={manager}>
+									<CopyButton text={command} />
+								</TabsContent>
+							))}
+						</Tabs>
 					</div>
-					<span
-						style={{
-							fontSize: 11,
-							color: "var(--fn-dim)",
-							letterSpacing: 1,
-						}}
-					>
-						MIT
-					</span>
+				</section>
+				<footer className="landing-frame">
+					<div className="landing-row">
+						<Brand />
+						<nav>
+							<a href={docs("quick-start")}>{uiMessages[locale].docs}</a>
+							<a href={roadmapUrl}>{uiMessages[locale].roadmap}</a>
+							<a href={siteConfig.discordUrl}>Discord</a>
+							<a href={siteConfig.githubUrl}>GitHub</a>
+						</nav>
+					</div>
 				</footer>
 			</div>
 		</HomeLayout>

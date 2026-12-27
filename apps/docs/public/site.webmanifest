@@ -1,6 +1,6 @@
 {
-	"name": "CrustJS CLI Framework",
-	"short_name": "CrustJS",
+	"name": "Crust CLI Framework",
+	"short_name": "Crust",
 	"icons": [
 		{
 			"src": "/web-app-manifest-192x192.png",
@@ -15,7 +15,7 @@
 			"purpose": "maskable"
 		}
 	],
-	"theme_color": "#ffffff",
-	"background_color": "#ffffff",
+	"theme_color": "#fffdf9",
+	"background_color": "#fffdf9",
 	"display": "standalone"
 }

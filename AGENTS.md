@@ -57,6 +57,7 @@ Resolve once at the public boundary, pass absolute paths inward and document the
 
 ## Documentation and releases
 
+- For landing page, docs UI or brand changes, read [DESIGN.md](DESIGN.md).
 - Update `apps/docs/content/docs/` alongside behavior or API changes. For docs edits, package descriptions or docs validation, read `apps/docs/README.md`.
 - Edit English docs sources only. CI enforces this; the release PR owns generated translations.
 - Keep each package’s authoring skill in `skills/<name>/` current with its public API and tested docs examples.

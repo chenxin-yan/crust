@@ -12,6 +12,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 			"-e",
 			String.raw`
 		import assert from "node:assert/strict";
+		import { execFileSync } from "node:child_process";
 		import { readFileSync, readdirSync } from "node:fs";
 		import { dirname, resolve } from "node:path";
 		import { transformerNotationHighlight } from "@shikijs/transformers";
@@ -20,6 +21,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		import config from "./source.config.ts";
 		import { SNIPPET_SOURCES } from "./src/components/landing/snippets.ts";
 		import { CODE_THEMES, twoslashHovers } from "./twoslash.ts";
+		import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 		// Exact hover types a reader should learn, keyed by snippet then hovered token. Not every
 		// selection is listed; count parity below keeps the rest honest.
@@ -89,6 +91,29 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 			});
 			checkRendered(file, source, "", hast);
 			assert.ok(!walk(hast).some(node => /twoslash-popup-docs/.test(node.properties?.class ?? "")), file + ": JSDoc in hover");
+		}
+
+		// Exercise what the workbench actually imports, not just the unextended example.
+		const plugin = landingTwoslash();
+		const js = await plugin.load.call({ addWatchFile() {} }, plugin.resolveId("virtual:landing-twoslash"));
+		const { default: example } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+		const { completion } = JSON.parse(readFileSync("src/components/landing/toast-builds.json", "utf8"));
+		for (const [mask, variant] of example.variants.entries()) {
+			const lines = variant.map(i => example.lines[i]);
+			const flags = lines.flatMap(walk).filter(n => n.tagName === "PopupContent")
+				.map(textOf).find(text => text.startsWith("flags:"));
+			assert.ok(flags?.includes("butter:"), "flags hover " + mask);
+			for (const [bit, name] of [[1, "help"], [2, "json"], [4, "llms"]]) {
+				assert.equal(flags.includes(name + ":"), Boolean(mask & bit), name + " in flags hover " + mask);
+			}
+			// The shared excerpt must be valid both with and without Schema.
+			if (mask === 17 || mask === 63) {
+				const source = lines.map(codeText).join("\n");
+				const zsh = execFileSync(process.execPath, [
+					"--input-type=module-typescript", "-e", source, "toast", "completion", "zsh",
+				], { encoding: "utf8", timeout: 5000 });
+				assert.ok(zsh.startsWith(completion), "completion preview " + mask);
+			}
 		}
 
 		// Expand each <include> with Fumadocs' own remark-include, so regions and dedent match the page.
