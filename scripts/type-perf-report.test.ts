@@ -37,6 +37,7 @@ const report = (
 		"60 Extensions in one call": 1000,
 		"100 scoped commands": 20_000,
 		"200 scoped commands": 40_000,
+		OpenAPI: 30_000,
 	},
 	checkSeconds: {
 		200: check200,
@@ -182,7 +183,7 @@ describe("type performance report", () => {
 				title: "Type checking",
 				notes: [
 					expect.stringContaining("TypeScript "),
-					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305).",
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `OpenAPI` (TS2305).",
 				],
 				rows: [
 					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
@@ -194,6 +195,7 @@ describe("type performance report", () => {
 					{ name: "Instantiations · 60 Extensions in one call", unit: "count", pr: counted },
 					{ name: "Instantiations · 100 scoped commands", unit: "count", pr: counted },
 					{ name: "Instantiations · 200 scoped commands", unit: "count", pr: counted },
+					{ name: "Instantiations · OpenAPI", unit: "count", pr: counted },
 					{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", pr: counted },
 					{ name: "Check time · 200 ÷ 100 scoped commands", unit: "ratio", pr: counted },
 				],
@@ -230,14 +232,24 @@ describe("type performance report", () => {
 				export declare function defineCommand(name: string, options: unknown, recipe: Recipe): AnyCommandDefinition;
 				export declare class Crust {
 					constructor(name: string, options?: unknown);
+					command(name: string, recipe: Recipe): this;
+					execute(): Promise<void>;
 					flags(flags: unknown): this;
 					provide(...contexts: unknown[]): this;
 					extend(...extensions: unknown[]): this;
 					add(...commands: unknown[]): this;
-					action(handler: (context: Record<"ctx" | "flags" | "args", Record<string, unknown>>) => void): this;
+					action(handler: (context: Record<"ctx" | "flags" | "args", Record<string, unknown>> & {stdout(text: string): void}) => void): this;
 					run(path: string[], input: unknown): void;
 					at(path: string[]): void;
 				}`,
+			);
+			// cliFixture reads the runtime exports to choose the legacy command syntax.
+			const core = join(legacy, "packages/crustjs");
+			writeFileSync(join(core, "index.js"), "export class Crust {}");
+			writeFileSync(join(core, "openapi.js"), "export function defineApi() {}");
+			writeFileSync(
+				join(core, "openapi.d.ts"),
+				"export declare function defineApi(options: unknown): { extension: unknown; commands: unknown[] };",
 			);
 			const result = await compare(legacy, repoRoot);
 			expect(result.stderr).toBe("");
@@ -248,6 +260,9 @@ describe("type performance report", () => {
 				expect.stringContaining("Base uses `app.run()` and `app.at()`"),
 				"Failed to compile on base: `100 scoped commands` (TS2305), `200 scoped commands` (TS2305).",
 			]);
+			expect(area.rows.map(({ name }) => name)).toContain(
+				"Instantiations · OpenAPI · `api.commands` → `api.command(app)`",
+			);
 			for (const row of area.rows) {
 				expect(row.base, row.name).toBeTypeOf(row.name.includes("scoped") ? "undefined" : "number");
 			}

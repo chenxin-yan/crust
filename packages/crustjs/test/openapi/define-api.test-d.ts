@@ -433,6 +433,8 @@ function _typecheckChainContexts() {
 	defineApi({ spec, baseUrl }).add("users", { name: "purge" });
 	// Every Context the generated and the added commands use is provided.
 	const root = defineCommand("acme").extend(confirmation());
+	// @ts-expect-error -- a deferred command retains builder state but cannot be extended
+	acme.command(root.defer((command) => command));
 	const entry = root.extend(help());
 	const standalone = acme.command(entry.provide(account(), region()));
 	void run(standalone, []);

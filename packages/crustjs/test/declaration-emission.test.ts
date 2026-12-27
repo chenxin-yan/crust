@@ -38,6 +38,7 @@ export const localConfigured = defineCommand("local", { sections: [{ title: "Not
 	.flags({ local: localFlag }).args({ name: "file", type: "string" });
 export const deferredChild = defineCommand("lazy").defer(c => c.action(() => 1));
 export const configuredChild = defineCommand("configured", { aliases: ["alias"] });
+export const grouped = defineCommand("root").group("Tools", group => group.add(configuredChild));
 
 export const checkedApp = defineCommand("checked")
 	.args({ name: "file", type: "string", required: true })
