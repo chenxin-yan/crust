@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -90,20 +91,26 @@ it("does not disclose on help or include exception text in failure events", asyn
 	expect(body).not.toContain("private error");
 });
 
-it("releases the process when a server accepts TCP but never finishes TLS", () => {
-	const child = spawnSync(
-		process.execPath,
-		[join(import.meta.dirname, "fixtures/telemetry-stall.ts")],
-		{
-			encoding: "utf8",
-			env: { ...process.env, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
-			timeout: 4000,
-		},
-	);
-	expect(child.error).toBeUndefined();
-	expect(child.status, child.stderr).toBe(0);
-	expect(child.stdout.trim()).toBe("connected");
-}, 10_000);
+const stalls = "setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel"] : ["direct"];
+
+it.each(stalls)(
+	"releases the process on a stalled %s connection",
+	(mode) => {
+		const child = spawnSync(
+			process.execPath,
+			[join(import.meta.dirname, "fixtures/telemetry-stall.ts"), mode],
+			{
+				encoding: "utf8",
+				env: { ...process.env, NO_PROXY: "127.0.0.1", no_proxy: "127.0.0.1" },
+				timeout: 4000,
+			},
+		);
+		expect(child.error).toBeUndefined();
+		expect(child.status, child.stderr).toBe(0);
+		expect(child.stdout.trim()).toBe(mode);
+	},
+	10_000,
+);
 
 it("does not use automated runs as notice, and debug prints without sending", async () => {
 	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
