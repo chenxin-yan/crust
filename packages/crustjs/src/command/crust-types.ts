@@ -1155,9 +1155,11 @@ type AddedDepsSatisfied<
 
 // Check the intersection as well as each command: even when a provider fits
 // both reads separately, their combined requirements can reduce to `never`.
+// For Object keys use the full per-key check: a provider intersection can
+// match an inherited method on one member instead of the other member's value.
 type BatchDepsSatisfied<D, Ctx, Keys = AddedDepsKeys<D>> = [Keys] extends [never]
 	? true
-	: [Keys] extends [keyof Ctx]
+	: [Keys, Keys & keyof typeof Object.prototype] extends [keyof Ctx, never]
 		? CoveredBatchDeps<D, Ctx> extends (deps: infer Deps) => void
 			? [Ctx] extends [Required<Deps>]
 				? true

@@ -247,6 +247,13 @@ function _typecheckBatchDemands(
 	// @ts-expect-error -- the open provider map cannot satisfy even an optional string field
 	root.provide(...providers).add(plain, optional);
 
+	const stringify = defineContext("toString").setup(() => (): string => "text");
+	const numeric = defineContext("toString").setup(() => 1);
+	const print = defineCommand("print").use(stringify);
+	// @ts-expect-error -- log's inherited toString cannot stand in for the numeric Context
+	defineCommand("app").provide(log(), numeric()).add(plain, print);
+	void run(defineCommand("app").provide(log(), stringify()).add(plain, print), []);
+
 	const loose = defineContext("db").setup((): any => 1);
 	const group = root.use(loose).add(read, defineCommand("count").use(count));
 	// @ts-expect-error -- the earlier untyped read must not hide the batch's incompatible db types
