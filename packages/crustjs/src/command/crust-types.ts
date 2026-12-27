@@ -672,11 +672,25 @@ export type AfterUse<
 	A,
 	MergeContext<Ctx, UsedContexts<Us>>,
 	Tree,
-	Facts & { readonly required: UsedContexts<Us> } & (Us extends ReadonlyArray<AnyContextFactory>
-			? NoKeys
+	// Keep facts flat so attaching many Context consumers does not repeatedly expand intersections.
+	BuilderFacts<
+		Facts["demands"]["hooks"],
+		Facts["required"] & UsedContexts<Us>,
+		Facts["providers"],
+		Facts["defaults"],
+		Facts["extensionIds"],
+		Facts["recursiveFlags"],
+		Facts["output"],
+		Facts["demands"]["setups"],
+		Facts["defaultSetups"],
+		Facts["possibleIds"],
+		Us extends ReadonlyArray<AnyContextFactory>
+			? Facts["usedIds"]
 			: IsUnion<Us> extends true
-				? NoKeys
-				: { readonly usedIds: Record<UsedIds<Us>, true> }),
+				? Facts["usedIds"]
+				: Facts["usedIds"] & Record<UsedIds<Us>, true>,
+		Facts["rootOnly"]
+	>,
 	Result,
 	Meta
 >;
