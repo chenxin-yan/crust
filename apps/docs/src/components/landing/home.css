@@ -10,6 +10,7 @@
 	--mark: var(--color-fd-accent);
 	--shadow: #202431;
 	--width: min(90%, 1152px);
+	--edge-height: clamp(28px, 5.5svh, 52px);
 	color: var(--fg);
 	background: var(--paper);
 	font-weight: 500;
@@ -71,9 +72,7 @@
 		position: relative;
 		isolation: isolate;
 		overflow: hidden;
-		--scene-height: clamp(510px, calc(85svh - 3.5rem), 1080px);
-		min-height: var(--scene-height);
-		background-size: 100% var(--scene-height);
+		min-height: clamp(510px, calc(85svh - 3.5rem), 1080px);
 		background-image: linear-gradient(165deg, #a2d6ff, #d9ebff 47%, #ffe3be);
 	}
 	.beacon-copy {
@@ -91,6 +90,8 @@
 	}
 	.beacon-copy {
 		margin-top: clamp(42px, 7svh, 88px);
+		/* Long translations must clear the foreground even before the scene opens. */
+		margin-bottom: calc(var(--edge-height) + var(--reveal, 0px) + 12px);
 		pointer-events: none;
 	}
 	.beacon-copy > * {
@@ -103,6 +104,13 @@
 		line-height: 1.01;
 		letter-spacing: -0.047em;
 		text-wrap: balance;
+	}
+	/* The Spanish headline takes five lines at the English display size. */
+	@media (min-width: 801px) {
+		h1:lang(es) {
+			width: 8.7em;
+			font-size: min(5.45vw, 7.65svh, 84px);
+		}
 	}
 	.beacon-copy p {
 		margin: clamp(16px, 2.4svh, 30px) 0;
@@ -140,8 +148,8 @@
 		z-index: 0;
 		position: absolute;
 		inset: 0 0 auto;
-		height: var(--scene-height);
-		touch-action: pan-y;
+		height: 100%;
+		touch-action: pan-y pinch-zoom;
 	}
 	.beacon:not([data-ready]) .beacon-scene button {
 		visibility: hidden;
@@ -281,7 +289,6 @@
 
 	/* Keep the edge inside the moving layer, including during compositing. */
 	.landing-content {
-		--edge-height: clamp(28px, 5.5svh, 52px);
 		overflow-x: clip;
 		position: relative;
 		margin-top: calc(-1 * var(--edge-height));
@@ -548,6 +555,7 @@
 	.toast-stage[data-roaming] .guide-bubble {
 		visibility: hidden;
 	}
+	.travel-toast:disabled,
 	.beacon[data-walking] + .landing-content .travel-toast {
 		pointer-events: none;
 	}
@@ -998,7 +1006,7 @@
 		}
 		.beacon-copy {
 			text-align: center;
-			margin-top: 24px;
+			margin-block: 24px 0;
 			width: 94%;
 		}
 		footer nav {
@@ -1048,25 +1056,16 @@
 			--bench-title: 30px;
 			--bench-padding: 10px;
 			--bench-gap: 9px;
-			height: clamp(744px, calc(100svh - 3.5rem), 960px);
+			--bench-height: clamp(744px, calc(100svh - 3.5rem), 960px);
+			--source-height: 0px;
+			height: calc(var(--bench-height) + var(--source-height));
 		}
+		/* Grow only the source row. Expanding output above it moves the toggle offscreen. */
 		.workshop:has(.demo-source[data-open="true"]) {
-			height: auto;
+			--source-height: min(60svh, 540px);
 		}
 		.workbench {
-			grid-template-rows: auto auto minmax(0, 1fr) 37px;
-		}
-		.demo-source {
-			grid-template-rows: auto auto;
-		}
-		.workbench:has(.demo-source[data-open="true"]) {
-			grid-template-rows: auto auto auto auto;
-		}
-		.work-preview {
-			grid-template-rows: auto auto auto minmax(0, 1fr);
-		}
-		.workbench:has(.demo-source[data-open="true"]) .work-preview {
-			grid-template-rows: auto auto auto auto;
+			grid-template-rows: auto auto minmax(0, 1fr) calc(37px + var(--source-height));
 		}
 		.command-branches:has(> button:nth-child(4)) {
 			column-gap: 8px;
@@ -1139,6 +1138,7 @@
 		}
 		.demo-source {
 			border-bottom-right-radius: 18px;
+			scroll-margin-top: 3.5rem;
 			order: 3;
 			border-right: none;
 		}
@@ -1317,19 +1317,18 @@
 			--bench-padding: 7px;
 			--bench-gap: 6px;
 			--bench-title: 27px;
-			height: max(610px, calc(100svh - 3.5rem));
+			--bench-height: max(610px, calc(100svh - 3.5rem));
 		}
 		.workshop:has(.bundle[data-open="true"]) {
 			height: auto;
 			min-height: calc(100svh - 3.5rem);
 		}
-		.workbench:has(.demo-source[data-open="true"]) .work-preview,
 		.workshop:has(.bundle[data-open="true"]) .work-preview {
 			grid-template-rows: auto auto minmax(110px, auto);
 			max-height: 390px;
 		}
 		.workshop:has(.bundle[data-open="true"]) .workbench {
-			grid-template-rows: auto auto auto auto;
+			grid-template-rows: auto auto auto calc(37px + var(--source-height));
 		}
 		.toast-stage {
 			padding-top: 5px;
@@ -1456,6 +1455,12 @@
 		.bundle output {
 			font-size: 16px;
 		}
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.crust-home .beacon-scene button {
+		display: none;
 	}
 }
 

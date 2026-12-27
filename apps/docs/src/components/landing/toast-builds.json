@@ -57,7 +57,7 @@
       "required": ["level"]
     }
   },
-  "completion": "#compdef toast\n# completion script for toast v1.0.0 — regenerate with: toast completion zsh\n\n_toast() {\n\tlocal context state state_descr line\n\ttypeset -A opt_args\n\n\t_arguments -C \\\n\t\t'--butter[]' \\\n\t\t'--llms[Print a Markdown index of all commands for LLMs]' \\",
+  "completion": "#compdef toast\n# completion script for toast v1.0.0 — regenerate with: toast completion zsh\n\n_toast() {\n\tlocal context state state_descr line\n\ttypeset -A opt_args\n\n\t_arguments -C \\\n\t\t'--butter[]' \\",
   "skills": "---\nname: toast\ndescription: Make a slice of toast\nmetadata:\n  version: \"1.0.0\"\n---\n\n# toast\n\nMake a slice of toast",
   "typo": "Error: Unknown flag \"--buter\". Did you mean \"--butter\"?"
 }

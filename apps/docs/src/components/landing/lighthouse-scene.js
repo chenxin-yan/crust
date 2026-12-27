@@ -973,7 +973,7 @@ export function mountBeacon(hero, canvas, lamp, hit, guide) {
 	document.documentElement.addEventListener("pointerleave", release, passive);
 	hit.addEventListener("click", jump);
 	function wake() {
-		if (!raf && onScreen && !document.hidden) {
+		if (!raf && toast && onScreen && !document.hidden) {
 			raf = requestAnimationFrame(frame);
 		}
 	}

@@ -1,6 +1,6 @@
 import { T, useGT } from "gt-tanstack-start";
 import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
@@ -162,10 +162,32 @@ function explanation(bit: number) {
 	}
 }
 
+// Give keyboard users a tab stop only when there's content to scroll.
+function focusWhenScrollable(pane: HTMLElement) {
+	const resize = new ResizeObserver(() => {
+		if (pane.scrollHeight > pane.clientHeight || pane.scrollWidth > pane.clientWidth) {
+			pane.tabIndex = 0;
+		} else {
+			pane.removeAttribute("tabindex");
+		}
+	});
+	resize.observe(pane);
+	for (const child of pane.children) {
+		resize.observe(child);
+	}
+	return () => resize.disconnect();
+}
+
 function Source({ mask }: { mask: number }) {
 	const [open, setOpen] = useState(false);
+	const panel = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		if (open) {
+			panel.current?.scrollIntoView({ block: "nearest", behavior: "instant" });
+		}
+	}, [open]);
 	return (
-		<div className="demo-source" data-open={open}>
+		<div ref={panel} className="demo-source" data-open={open}>
 			<div className="filebar">
 				<code>
 					<b>TS</b> cli.ts
@@ -182,9 +204,9 @@ function Source({ mask }: { mask: number }) {
 					<ChevronDown size={16} aria-hidden="true" />
 				</button>
 			</div>
-			<div id="toast-file" key={mask}>
+			<section id="toast-file" key={mask} aria-label="cli.ts" ref={focusWhenScrollable}>
 				<Code mask={mask} />
-			</div>
+			</section>
 		</div>
 	);
 }
@@ -360,12 +382,17 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 						<Terminal size={16} aria-hidden="true" />
 						<T>Output</T>
 					</div>
-					<div className="preview-content" key={cmd + mask}>
+					<section
+						className="preview-content"
+						key={cmd + mask}
+						aria-label={t`Output`}
+						ref={focusWhenScrollable}
+					>
 						<code className="shell">{cmd}</code>
 						<pre aria-live="polite" className={active === 32 ? "typo" : undefined}>
 							{output}
 						</pre>
-					</div>
+					</section>
 				</div>
 			</div>
 			<BundleSize mask={mask} />

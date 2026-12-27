@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Root } from "hast";
+import type { Element, Root } from "hast";
 import { createHighlighterCore } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import langTypescript from "shiki/langs/typescript.mjs";
@@ -81,27 +81,50 @@ export function landingTwoslash(): Plugin {
 			const path = join(root, file);
 			this.addWatchFile(path);
 			const source = (await readFile(path, "utf8")).trimEnd();
-			// Keep type hovers on the base example. Only the import and .extend()
-			// lines vary, so highlight those separately and share them across selections.
-			const options = { lang, themes: CODE_THEMES, defaultColor: false } as const;
-			const base = codeLines(shiki.codeToHast(source, { ...options, transformers: twoslash }));
-			const split = source.split("\n").findIndex((line) => line.trimStart().startsWith(".args("));
-			const variants = Array.from({ length: 1 << features.length }, (_, mask) => additions(mask));
-			const lines = Array.from(new Set(variants.flatMap((v) => [...v.imports, ...v.extend])));
-			const extras = codeLines(shiki.codeToHast(lines.join("\n"), options));
-			const example = {
-				first: base[0],
-				definition: base.slice(1, split),
-				body: base.slice(split),
-				extras: extras.map((el) => ({
-					...el,
-					properties: { ...el.properties, class: "line new-line" },
-				})),
-				variants: variants.map((v) => ({
-					imports: v.imports.map((l) => lines.indexOf(l)),
-					extend: v.extend.map((l) => lines.indexOf(l)),
-				})),
-			};
+			const options = {
+				lang,
+				themes: CODE_THEMES,
+				defaultColor: false,
+				transformers: twoslash,
+			} as const;
+			const lines = source.split("\n");
+			const split = lines.findIndex((line) => line.trimStart().startsWith(".args("));
+			if (split === -1) {
+				throw new Error("Expected the toast example to declare .args()");
+			}
+
+			// Extensions change inferred types even on identical source lines. Run
+			// Twoslash first, then share only lines whose markup and hovers match.
+			const pool: Array<Element> = [];
+			const indices = new Map<string, number>();
+			const variants = Array.from({ length: 1 << features.length }, (_, mask) => {
+				const { imports, extend } = additions(mask);
+				const code = [
+					lines[0],
+					...imports,
+					...lines.slice(1, split),
+					...extend,
+					...lines.slice(split),
+				];
+				const start = split + imports.length;
+				return codeLines(shiki.codeToHast(code.join("\n"), options)).map((line, index) => {
+					if (
+						(index > 0 && index <= imports.length) ||
+						(index >= start && index < start + extend.length)
+					) {
+						line.properties.class = "line new-line";
+					}
+					const key = JSON.stringify(line);
+					let lineId = indices.get(key);
+					if (lineId === undefined) {
+						lineId = pool.length;
+						indices.set(key, lineId);
+						pool.push(line);
+					}
+					return lineId;
+				});
+			});
+			const example = { lines: pool, variants };
 			return `export default ${JSON.stringify(example)};`;
 		},
 	};

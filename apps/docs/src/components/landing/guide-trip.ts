@@ -252,6 +252,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 
 	const drop = () => {
 		reset();
+		actor.disabled = reduce.matches && !playing;
 		measure();
 		if (playing) {
 			actor.setAttribute("data-free", "");
@@ -333,6 +334,13 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		draw();
 	};
 
+	const place = () => {
+		resting = overCommand() && y <= platform.top ? "command" : "floor";
+		vx = vy = 0;
+		park();
+		draw();
+	};
+
 	const hop = (speed = 0) => {
 		if (!active || returning || reduce.matches || grab) {
 			return;
@@ -399,10 +407,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			}
 			releaseGrab();
 			if (reduce.matches) {
-				resting = !playing ? "dock" : overCommand() && y <= platform.top ? "command" : "floor";
-				vx = vy = 0;
-				park();
-				draw();
+				place();
 			} else {
 				wake();
 			}
@@ -435,8 +440,17 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 				drop();
 			}
 			if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+				if (!active || returning || grab) {
+					return;
+				}
 				e.preventDefault();
-				hop(e.key === "ArrowRight" ? 400 : -400);
+				const direction = e.key === "ArrowRight" ? 1 : -1;
+				if (reduce.matches) {
+					x = limit(x + direction * size, size / 2, innerWidth - size / 2);
+					place();
+				} else {
+					hop(direction * 400);
+				}
 			}
 		},
 		{ signal },
