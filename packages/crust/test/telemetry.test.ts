@@ -1,19 +1,22 @@
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { isTerminal } from "@crustjs/utils/terminal";
 import { defineCommand } from "crustjs";
-import { help } from "crustjs/extensions";
+import { help, json } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { postTelemetry } from "../src/telemetry-request.ts";
 import { usageTelemetry } from "../src/telemetry.ts";
 
 vi.mock("@crustjs/utils/terminal", { spy: true });
+vi.mock("../src/telemetry-request.ts");
 
 const app = defineCommand("crust")
-	.extend(usageTelemetry("0.15.1"), help())
+	.extend(json(), usageTelemetry("0.15.1"), help())
 	.add(
 		defineCommand("build")
 			.args({ name: "project", type: "string" })
@@ -23,8 +26,7 @@ const app = defineCommand("crust")
 		}),
 	);
 const build = () => captureExecute(app, ["build", "private-project"]);
-const send = vi.fn<typeof fetch>();
-const argv = process.argv;
+const send = vi.mocked(postTelemetry);
 let home: string;
 
 beforeEach(() => {
@@ -35,16 +37,13 @@ beforeEach(() => {
 	for (const key of ["CI", "DO_NOT_TRACK", "CRUST_TELEMETRY", "CRUST_TELEMETRY_DEBUG"]) {
 		vi.stubEnv(key, undefined);
 	}
-	vi.stubGlobal("fetch", send.mockReset().mockRejectedValue(new Error("offline")));
+	send.mockReset().mockRejectedValue(new Error("offline"));
 	vi.mocked(isTerminal).mockReturnValue(true);
-	process.argv = ["node", "crust", "build"];
 });
 
 afterEach(() => {
-	process.argv = argv;
 	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
-	vi.unstubAllGlobals();
 	rmSync(home, { recursive: true, force: true });
 });
 
@@ -56,16 +55,14 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	expect((await build()).exitCode).toBe(0);
 	expect(send).toHaveBeenCalledExactlyOnceWith(
 		"https://crustjs.com/api/telemetry",
-		expect.objectContaining({
-			body: JSON.stringify({
-				event: "command_finished",
-				command: "build",
-				version: "0.15.1",
-				outcome: "completed",
-				duration: "<1s",
-			}),
-			redirect: "error",
+		JSON.stringify({
+			event: "command_finished",
+			command: "build",
+			version: "0.15.1",
+			outcome: "completed",
+			duration: "<1s",
 		}),
+		expect.any(AbortSignal),
 	);
 	await captureExecute(app, ["build", "--help"]);
 	expect(send).toHaveBeenCalledTimes(1);
@@ -88,10 +85,24 @@ it("does not disclose on help or include exception text in failure events", asyn
 	expect(send).not.toHaveBeenCalled();
 	expect((await captureExecute(app, ["publish"])).exitCode).not.toBe(0);
 	expect(send).toHaveBeenCalledTimes(1);
-	const body = send.mock.calls[0]?.[1]?.body;
+	const body = send.mock.calls[0]?.[1];
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private error");
 });
+
+it("releases the process when a server accepts TCP but never finishes TLS", () => {
+	const child = spawnSync(
+		process.execPath,
+		[join(import.meta.dirname, "fixtures/telemetry-stall.ts")],
+		{
+			encoding: "utf8",
+			timeout: 4000,
+		},
+	);
+	expect(child.error).toBeUndefined();
+	expect(child.status, child.stderr).toBe(0);
+	expect(child.stdout.trim()).toBe("connected");
+}, 10_000);
 
 it("does not use automated runs as notice, and debug prints without sending", async () => {
 	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
@@ -101,12 +112,10 @@ it("does not use automated runs as notice, and debug prints without sending", as
 	vi.mocked(isTerminal).mockReturnValue(false);
 	await build();
 	vi.mocked(isTerminal).mockReturnValue(true);
-	process.argv.push("--json");
-	await build();
-	process.argv.pop();
+	await captureExecute(app, ["build", "private-project", "--json"]);
 	expect(output).not.toHaveBeenCalled();
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
-	await build();
+	await captureExecute(app, ["build", "--", "--json"]);
 	expect(output).toHaveBeenCalledWith(expect.stringContaining("command_finished"));
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
 	await build();

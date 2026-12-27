@@ -17,7 +17,12 @@ const command = {
 
 const waitUntil = vi.fn();
 
-function receive(data: unknown, token = "test", success = true) {
+function receive(
+	data: unknown,
+	token = "test",
+	success = true,
+	headers: Record<string, string> = {},
+) {
 	const body = typeof data === "string" ? data : JSON.stringify(data);
 	const request = new Request(origin + "/api/telemetry", {
 		method: "POST",
@@ -25,6 +30,7 @@ function receive(data: unknown, token = "test", success = true) {
 			"content-type": "application/json",
 			"cf-connecting-ip": "192.0.2.1",
 			cookie: "user=secret",
+			...headers,
 		},
 		body,
 	});
@@ -94,6 +100,17 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 	expect((await receive(feedback, "test", false)).status).toBe(429);
 	expect(send).not.toHaveBeenCalled();
 });
+
+it.each(["Sec-GPC", "DNT"])(
+	"honors %s before rate limiting even without a browser property",
+	async (header) => {
+		const send = vi.fn();
+		vi.stubGlobal("fetch", send);
+		expect((await receive(feedback, "test", false, { [header]: "1" })).status).toBe(204);
+		expect((await receive(feedback, "test", false, { [header]: "0" })).status).toBe(429);
+		expect(send).not.toHaveBeenCalled();
+	},
+);
 
 it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {
 	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));

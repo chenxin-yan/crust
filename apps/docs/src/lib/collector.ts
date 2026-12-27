@@ -67,7 +67,7 @@ export async function collect(
 	pages: ReadonlySet<string>,
 ) {
 	const token = env.POSTHOG_PROJECT_TOKEN;
-	if (!token) {
+	if (!token || request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") {
 		return new Response(null, { status: 204 });
 	}
 

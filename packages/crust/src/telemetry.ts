@@ -1,6 +1,8 @@
-import { isTerminal } from "@crustjs/utils/terminal";
+import { getTerminalIO, isTerminal } from "@crustjs/utils/terminal";
 import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent } from "crustjs/extensions";
+
+import { postTelemetry } from "./telemetry-request.ts";
 
 export function usageTelemetry(version: string) {
 	return telemetry({
@@ -53,7 +55,7 @@ async function sendUsage(event: TelemetryEvent, version: string, signal: AbortSi
 		!isTerminal(0) ||
 		!isTerminal(1) ||
 		!isTerminal(2) ||
-		process.argv.some((arg) => arg === "--json" || arg.startsWith("--json="))
+		getTerminalIO()?.interactive === false
 	) {
 		return;
 	}
@@ -71,11 +73,5 @@ async function sendUsage(event: TelemetryEvent, version: string, signal: AbortSi
 	if (!(await sawNotice())) {
 		return;
 	}
-	await fetch("https://crustjs.com/api/telemetry", {
-		method: "POST",
-		headers: { "content-type": "application/json" },
-		redirect: "error",
-		body,
-		signal: AbortSignal.any([signal, AbortSignal.timeout(250)]),
-	});
+	await postTelemetry("https://crustjs.com/api/telemetry", body, signal);
 }
