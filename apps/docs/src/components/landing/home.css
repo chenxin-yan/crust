@@ -323,6 +323,10 @@
 		row-gap: var(--bench-gap);
 		scroll-margin-top: 3.5rem;
 	}
+	/* Tabbing from the expanded source scrolls back up to the command tree. */
+	.workshop :is(button, a, [tabindex]) {
+		scroll-margin-top: 4rem;
+	}
 	.workshop h2 {
 		font-size: var(--bench-title);
 	}

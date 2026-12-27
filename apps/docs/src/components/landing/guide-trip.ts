@@ -60,18 +60,26 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			}
 		}, 6000);
 	};
+	const positionInvite = () => {
+		const bottom = y - size * 0.87 - 15;
+		const left = limit(x - invite.offsetWidth / 2, 10, innerWidth - invite.offsetWidth - 10);
+		invite.style.left = left + "px";
+		invite.style.top = bottom - invite.offsetHeight + "px";
+		invite.style.setProperty("--tip", limit(x - left, 20, invite.offsetWidth - 20) + "px");
+	};
 	const idle = () => {
+		// Scrolling moves the platform. Keep a focused invitation attached to the toast.
+		if (playing && invite.contains(document.activeElement)) {
+			positionInvite();
+			return;
+		}
 		hide();
 		if (dismissed || !playing || !resting || grab || document.hidden || compression || spring) {
 			return;
 		}
 		timer = window.setTimeout(() => {
-			const bottom = y - size * 0.87 - 15;
 			invite.hidden = false;
-			const left = limit(x - invite.offsetWidth / 2, 10, innerWidth - invite.offsetWidth - 10);
-			invite.style.left = left + "px";
-			invite.style.top = bottom - invite.offsetHeight + "px";
-			invite.style.setProperty("--tip", limit(x - left, 20, invite.offsetWidth - 20) + "px");
+			positionInvite();
 			hideLater();
 		}, 2000);
 	};
