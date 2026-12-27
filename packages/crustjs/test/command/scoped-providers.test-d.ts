@@ -60,6 +60,9 @@ function _fixedExtensionIds(condition: boolean) {
 	// @ts-expect-error -- splitting the declarations must not lose the same requirement
 	void snapshot(base.use(policy).use(condition ? a : b));
 	void snapshot(mixed.extend(policy));
+	// @ts-expect-error -- a Context-only .use() must retain the earlier Extension id
+	void snapshot(base.use(policy).use(db));
+	void snapshot(base.use(policy).use(db).extend(policy));
 
 	const bag = condition ? [db] : [];
 	// @ts-expect-error -- policy is required even after an open spread
