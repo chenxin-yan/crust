@@ -1,5 +1,14 @@
 # create-crust
 
+## 0.15.1
+
+### Patch Changes
+
+- [#1085](https://github.com/chenxin-yan/crust/pull/1085) [`3e5e0a4`](https://github.com/chenxin-yan/crust/commit/3e5e0a49857505b3efd0f9355613889b91a9a8d7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - By default, `create-crust` reports successful scaffolds from the first run, including CI. It sends only the initializer version and whether the run was in CI. Outside CI, it shares a monthly activity count with `crust` without sending an installation ID. Set `CRUST_TELEMETRY=0` before running or use `npx @crustjs/cli telemetry disable` to opt out of both tools.
+- Updated dependencies [[`3e5e0a4`](https://github.com/chenxin-yan/crust/commit/3e5e0a49857505b3efd0f9355613889b91a9a8d7), [`3532434`](https://github.com/chenxin-yan/crust/commit/3532434d4da078dd1ab6b32f21f3c65b356dcf61), [`85e735b`](https://github.com/chenxin-yan/crust/commit/85e735b26123dfba0838c26cc2e760df6ab63407)]:
+  - crustjs@0.15.1
+  - @crustjs/cli@0.15.1
+
 ## 0.15.0
 
 ### Minor Changes

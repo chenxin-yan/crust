@@ -37,6 +37,7 @@ La compilación coloca el lanzador de npm en `.crust/root/bin/` y el ejecutable 
 - [`crust combine`](#crust-combine-stages) fusiona en una sola área de preparación las compilaciones de binarios generadas en distintos runners, sin publicarlas.
 - [`crust publish`](/es/docs/guide/build-and-distribution#publish-with-crust-publish) publica los paquetes de npm preparados. Las descargas de versiones, Homebrew y otros [canales personalizados](/es/docs/guide/build-and-distribution#custom-distribution) usan directamente los binarios compilados.
 - `crust completion <shell>` imprime un [script de autocompletado con tabulador](/es/docs/modules/completion#quick-shell-setup), y `crust skills install` enlaza la [skill](/es/docs/modules/skills) que enseña estos comandos a un agente de programación. El paquete también incluye páginas man.
+- `crust telemetry` muestra tu [ajuste de telemetría](#telemetry).
 - Con `--json`, el progreso se envía a stderr. Los comandos que devuelven un resultado lo imprimen como [una sola línea de JSON](/es/docs/modules/extensions/json#behavior) en stdout. `crust build --json` imprime `{ "stageDir", "artifacts", "reports" }` (`reports` se omite con `--no-validate`), que es el valor al que se resuelve [`build()`](#programmatic-api).
 
 ### Opciones de `crust build` [#crust-build-options]
@@ -328,3 +329,29 @@ Los [hooks de compilación](/es/docs/guide/extensions#build-hooks), como [`man()
 - `--no-validate` omite todos los hooks de compilación, por lo que no se prepara ningún directorio de artefactos y el manifiesto no incluye el campo `build`.
 
 Los módulos de entrada se ejecutan durante la preparación y no están aislados; los archivos que escriban en otras ubicaciones no se registran.
+
+## Telemetría [#telemetry]
+
+`crust` y `create-crust` envían datos de uso anónimos para mejorar el rendimiento y la fiabilidad. La telemetría está activada de forma predeterminada desde la primera ejecución, incluso en CI, en pipelines y en el modo JSON. La primera vez que se ejecuta de forma interactiva fuera de CI, se muestra un aviso.
+
+### Cómo desactivarla [#how-to-opt-out]
+
+Define `CRUST_TELEMETRY=0` antes de ejecutar cualquiera de las dos herramientas, o guarda la desactivación para todos tus proyectos:
+
+```sh
+npx @crustjs/cli telemetry disable
+```
+
+Ejecuta `npx @crustjs/cli telemetry` para comprobar tu ajuste. Usa `enable` en lugar de `disable` para volver a activarla. `CRUST_TELEMETRY=1` anula una desactivación guardada. `DO_NOT_TRACK=1` desactiva siempre la telemetría.
+
+### Qué datos envía la CLI [#what-the-cli-reports]
+
+- **Compilación, combinación y publicación:** comando, versión, plataforma, entorno de ejecución, estado de CI, ajustes de compilación, rendimiento, tamaño de la salida y resultado. Los fallos incluyen el área de preparación. En caso de errores inesperados en el propio Crust, también podemos enviar un código de diagnóstico, el tipo de error y su ubicación en el código de Crust.
+- **Creación de proyectos:** generaciones de la estructura completadas correctamente, solo con la versión de la herramienta y el estado de CI.
+- **Actividad mensual:** fuera de CI, ambas herramientas comparten un marcador mensual local para contar las instalaciones activas una vez por mes UTC sin enviar un ID de instalación.
+
+Conservamos los eventos durante un año sin ID de usuario persistentes. Usamos las direcciones IP para limitar la frecuencia de solicitudes, pero no las almacenamos junto con los eventos. Los informes excluyen argumentos sin procesar, rutas, nombres de proyectos, código fuente, valores del entorno, mensajes de error y trazas de pila completas.
+
+Establece `CRUST_TELEMETRY_DEBUG=1` para previsualizar los eventos en stderr en lugar de enviarlos. Las previsualizaciones respetan las exclusiones voluntarias y no modifican el marcador mensual.
+
+Los comandos de ayuda, versión y telemetría no envían datos de uso. Ni la API programática `build()` ni las CLI que compiles con Crust nos envían telemetría.

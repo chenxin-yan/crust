@@ -1,5 +1,13 @@
 # crustjs
 
+## 0.15.1
+
+### Patch Changes
+
+- [#1085](https://github.com/chenxin-yan/crust/pull/1085) [`3e5e0a4`](https://github.com/chenxin-yan/crust/commit/3e5e0a49857505b3efd0f9355613889b91a9a8d7) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Set `managedBy` on `telemetry()` to read a companion CLI's saved choice without reserving a local command name.
+
+- [#1079](https://github.com/chenxin-yan/crust/pull/1079) [`85e735b`](https://github.com/chenxin-yan/crust/commit/85e735b26123dfba0838c26cc2e760df6ab63407) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Configure how long `telemetry()` waits for `send` with `timeoutMs` (default 1000). The callback's second argument now includes `interactive`, `stderr` and `decidedBy` alongside `signal`. The usage event is unchanged.
+
 ## 0.15.0
 
 ### Minor Changes

@@ -15,7 +15,7 @@ description: 独自の送信関数を使って、呼び出しごとに使用状�
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-この拡張機能はルート専用 (`{ scope: "root" }`) で、独自のトランスポートも、モードのデフォルト値もありません。イベントの送信は `send` 関数が担い、`"opt-in"` と `"opt-out"` のどちらにするかは自分で選択します。コマンドが実行されない限り何も出力しないため、テレメトリーの存在とその無効化の方法は、各自のドキュメントでユーザーに案内してください。
+この拡張機能はルート専用 (`{ scope: "root" }`) で、独自のトランスポートも、モードのデフォルト値もありません。イベントの送信は `send` 関数が担い、`"opt-in"` と `"opt-out"` のどちらにするかは自分で選択します。この拡張機能は、自身のコマンド以外では何も出力しません。何を収集するのか、またその無効化の方法をユーザーに案内してください。
 
 ## オプション [#options]
 
@@ -28,7 +28,9 @@ description: 独自の送信関数を使って、呼び出しごとに使用状�
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 
-このコマンドは常にルートにインストールされ (パスではなく単一の名前) 、無効にすることはできません。コマンドツリーの型チェックを維持するには、文字列リテラルを渡してください。動的な `string` を渡すと、型が広がってしまいます。
+このコマンドはルートにインストールされます (パスではなく単一の名前) 。コマンドツリーの型チェックを維持するには、文字列リテラルを渡してください。動的な `string` を渡すと、型が広がってしまいます。
+
+コンパニオン CLI では、`commandName` の代わりに `managedBy: "acme"` を設定します。この場合、`acme telemetry` で保存された設定を読み込むだけで、独自のコマンドは追加されません。両方の CLI で同じ `env` と `enabled` の設定を使用してください。
 
 ## 動作 [#behavior]
 
@@ -64,7 +66,7 @@ $ acme telemetry --json
 
 | フィールド  | 値                                                                                                                             |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `sending`   | 今回の実行でイベントが送信されるかどうか                                                                                       |
+| `sending`   | アプリケーション側でのフィルタリングを適用する前の段階で、設定上 `send` の呼び出しが許可されているかどうか                     |
 | `decidedBy` | 以下の優先順で最初に決定した設定。`"do-not-track"`、`"env"`、`"saved"`、`"default"` のいずれか                                 |
 | `saved`     | 保存されている値 (`"on"` または `"off"`) 。ファイルを読み取れない場合は `"unreadable"`。何も保存されていない場合は存在しません |
 | `default`   | `"opt-out"` の場合は `"on"`、`"opt-in"` の場合は `"off"`                                                                       |
@@ -90,7 +92,7 @@ $ acme telemetry --json
 
 ### 設定の保存場所 [#where-the-preference-is-kept]
 
-設定は、ルートコマンド名を冠した[設定ディレクトリ](/ja/docs/modules/store#storage-paths)内の `telemetry.json` (Linux と macOS では `$XDG_CONFIG_HOME/acme/telemetry.json` (デフォルト値は `~/.config/acme/telemetry.json`) 、Windows では `%APPDATA%\acme\telemetry.json`) に、`{"telemetry":"on"}` または `{"telemetry":"off"}` の形で保存されます。
+設定は、ルートコマンド名 (`managedBy` が設定されている場合はその値) を冠した[設定ディレクトリ](/ja/docs/modules/store#storage-paths)内の `telemetry.json` (Linux と macOS では `$XDG_CONFIG_HOME/acme/telemetry.json` (デフォルト値は `~/.config/acme/telemetry.json`) 、Windows では `%APPDATA%\acme\telemetry.json`) に、`{"telemetry":"on"}` または `{"telemetry":"off"}` の形で保存されます。
 
 ファイルが読み取れない場合や無効な場合、環境変数で決まっていなければ送信は常に無効になります。ただし、コマンドが失敗することはありません。`status` は `"unreadable"` と表示し、`enable` または `disable` はファイルを書き換えます。`"telemetry"` が `"on"` または `"off"` に設定されていないファイルは無効とみなされます。余分なキーは無視され、次回の書き込み時に削除されます。
 
@@ -105,6 +107,8 @@ $ acme telemetry --json
 
 イベントに引数やフラグの値が含まれることはありません。`command` に含まれるのは定義したコマンド名だけで、ユーザーの入力は一切含まれません。
 
+`durationMs` には、先に実行された `postRun` フックの所要時間も含まれます。これらのフックは、同じスコープ内では登録とは逆の順序で実行されます。処理に時間のかかる拡張機能の `postRun` の時間を含めたくない場合は、その拡張機能より後に `telemetry()` を登録してください。
+
 ### outcome の対象範囲 [#what-the-outcome-covers]
 
 - `completed`: Command Action が完了したか、アクションを持たないリーフコマンドが完了した場合。
@@ -115,7 +119,20 @@ $ acme telemetry --json
 
 ### 配信 [#delivery]
 
-Crust は `send` の完了を最大 1 秒間待機し、それを超えると `signal` を `TimeoutError` で中断します。タイムアウト時に処理を確実に止めるため、`signal` を `fetch` または使用中のトランスポートに渡してください。配信に失敗しても、コマンドの結果や終了コードに影響することはありません。
+`send(event, ctx)` の第 2 引数は、`crustjs/extensions` の `TelemetrySendContext` です。これらのフィールドは `JSON.stringify(event)` には含まれません。
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetrySendContext"
+/>
+
+`ctx.decidedBy` は `"env"`、`"saved"`、`"default"` のいずれかです。`DO_NOT_TRACK=1` のような送信をブロックする設定がある場合、呼び出し自体が行われません。`ctx.interactive` は、`run()` で実行した場合、ストリームがリダイレクトされている場合、`--json` のように対話を無効にするレンダラーを使っている場合に false になります。Crust は対話性や CI の有無によるフィルタリングを行わないため、そうした実行をスキップしたい場合は `send` 内で早期に return してください。
+
+たとえば、イベントを配信せずにローカルでプレビューするには、次のコールバックを指定します。
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#preview</include>
+
+`timeoutMs`(デフォルト値は 1000)が経過すると、Crust は待機をやめて `ctx.signal` を中断します。この期限が適用されるのはコールバックのみで、コマンドや設定の参照は対象外です。シグナルはトランスポートに渡してください。Node の `fetch` で TLS ハンドシェイクが停止した場合など、保留中の処理が残っていると、Promise が reject された後もプロセスが終了しないことがあります。配信に失敗しても、コマンドの結果や終了コードには影響しません。
 
 ## コマンドの速度を落とさないために [#not-slowing-commands-down]
 

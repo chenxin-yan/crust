@@ -15,7 +15,7 @@ Con `ACME_TELEMETRY=1`, `acme deploy` envía este evento a `send` cuando el coma
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-Esta extensión solo se puede usar en la raíz (`{ scope: "root" }`), no tiene transporte propio ni modo predeterminado: tu función `send` entrega el evento y tú eliges entre `"opt-in"` u `"opt-out"`. No muestra nada a menos que se ejecute su comando, así que explica a los usuarios en tu propia documentación qué telemetría se recopila y cómo desactivarla.
+Esta extensión solo se puede usar en la raíz (`{ scope: "root" }`), no tiene transporte propio ni modo predeterminado: tu función `send` entrega el evento y tú eliges entre `"opt-in"` u `"opt-out"`. La extensión no muestra nada fuera de su propio comando. Explica a los usuarios qué datos recopilas y cómo desactivar la recopilación.
 
 ## Opciones [#options]
 
@@ -28,7 +28,9 @@ Cambia el nombre del comando integrado con `commandName`; todos los mensajes se 
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 
-El comando siempre se instala en la raíz (un único nombre, no una ruta) y no se puede desactivar. Pasa un literal de cadena para que el árbol de comandos conserve la comprobación de tipos; un `string` dinámico amplía el tipo.
+El comando se instala en la raíz (un único nombre, no una ruta). Pasa un literal de cadena para que el árbol de comandos conserve la comprobación de tipos; un `string` dinámico amplía el tipo.
+
+Para una CLI complementaria, define `managedBy: "acme"` en lugar de `commandName`. Así, lee la preferencia guardada por `acme telemetry` y no añade ningún comando propio. Usa los mismos ajustes `env` y `enabled` en ambas CLI.
 
 ## Comportamiento [#behavior]
 
@@ -64,7 +66,7 @@ Los tres subcomandos declaran un schema [`.result()`](/es/docs/api/crust#results
 
 | Campo       | Valor                                                                                                               |
 | ----------- | ------------------------------------------------------------------------------------------------------------------- |
-| `sending`   | Si esta ejecución enviaría eventos                                                                                  |
+| `sending`   | Si los ajustes permiten llamar a `send`, antes del filtrado de la aplicación                                        |
 | `decidedBy` | El primer ajuste que decide, en este orden: `"do-not-track"`, `"env"`, `"saved"` o `"default"`                      |
 | `saved`     | `"on"` u `"off"` según lo guardado, `"unreadable"` si no se puede leer el archivo; se omite si no hay nada guardado |
 | `default`   | `"on"` con `"opt-out"`, `"off"` con `"opt-in"`                                                                      |
@@ -90,7 +92,7 @@ Ambas variables se leen de `process.env` cuando finaliza la invocación, por lo 
 
 ### Dónde se guarda la preferencia [#where-the-preference-is-kept]
 
-La preferencia se guarda en `telemetry.json`, dentro del [directorio de configuración](/es/docs/modules/store#storage-paths) que lleva el nombre del comando raíz (`$XDG_CONFIG_HOME/acme/telemetry.json`, con valor predeterminado `~/.config/acme/telemetry.json` en Linux y macOS, o `%APPDATA%\acme\telemetry.json` en Windows), que contiene `{"telemetry":"on"}` o `{"telemetry":"off"}`.
+La preferencia se guarda en `telemetry.json`, dentro del [directorio de configuración](/es/docs/modules/store#storage-paths) que lleva el nombre del comando raíz o de `managedBy` cuando está definido (`$XDG_CONFIG_HOME/acme/telemetry.json`, con valor predeterminado `~/.config/acme/telemetry.json` en Linux y macOS, o `%APPDATA%\acme\telemetry.json` en Windows), que contiene `{"telemetry":"on"}` o `{"telemetry":"off"}`.
 
 Siempre que ninguna variable de entorno lo determine, un archivo ilegible o no válido desactiva el envío, sin que fallen los comandos. `status` indica `"unreadable"`, y `enable` o `disable` reescriben el archivo. Un archivo no es válido si no tiene `"telemetry"` con el valor `"on"` o `"off"`; las claves adicionales se ignoran y se eliminan en la siguiente escritura.
 
@@ -105,6 +107,8 @@ Siempre que ninguna variable de entorno lo determine, un archivo ilegible o no v
 
 El evento nunca incluye valores de argumentos ni de flags: `command` contiene solo los nombres que definiste, nunca la entrada del usuario.
 
+`durationMs` incluye el tiempo invertido en los hooks `postRun` anteriores, que se ejecutan en orden inverso al de registro dentro de un mismo ámbito. Registra `telemetry()` después de una extensión lenta para no contabilizar el tiempo del `postRun` de esa extensión.
+
 ### Qué abarca el resultado [#what-the-outcome-covers]
 
 - `completed`: la Command Action terminó o se completó un comando hoja sin acción.
@@ -115,7 +119,20 @@ No se notifican los errores de enrutamiento ni de sintaxis de argv (comandos o f
 
 ### Entrega [#delivery]
 
-Crust espera hasta un segundo a que termine `send`; pasado ese tiempo, aborta su `signal` con un `TimeoutError`. Pasa `signal` a `fetch` o a tu transporte para que el trabajo se detenga cuando se agote el tiempo. Los fallos de entrega nunca alteran el resultado ni el código de salida del comando.
+El segundo argumento de `send(event, ctx)` es un `TelemetrySendContext` de `crustjs/extensions`. Estos campos no se incluyen en `JSON.stringify(event)`.
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetrySendContext"
+/>
+
+`ctx.decidedBy` es `"env"`, `"saved"` o `"default"`. Un ajuste que bloquea el envío, como `DO_NOT_TRACK=1`, impide la llamada por completo. `ctx.interactive` es false con `run()`, con streams redirigidos y con renderers que desactivan la interacción, como `--json`. Crust no filtra por interactividad ni por CI: haz un retorno anticipado en `send` para omitir esas ejecuciones.
+
+Por ejemplo, para previsualizar los eventos localmente en lugar de entregarlos, proporciona este callback:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#preview</include>
+
+Pasado `timeoutMs` (valor predeterminado: 1000), Crust deja de esperar y aborta `ctx.signal`. Este plazo abarca el callback, no el comando ni la consulta de preferencias. Pasa la señal a tu transporte. El trabajo pendiente, como un handshake TLS atascado en el `fetch` de Node, puede mantener vivo el proceso incluso después de que se rechace la promesa. Los fallos de entrega no afectan al resultado del comando ni a su código de salida.
 
 ## Cómo evitar que los comandos se ralenticen [#not-slowing-commands-down]
 
