@@ -23,10 +23,12 @@ export default function DocsSearchDialog(props: SharedProps) {
 	const [visit] = useState(createSearchVisit);
 	const { data, error, isLoading } = search;
 	useEffect(() => {
-		// A hotkey can close the dialog outside its callbacks. A pending
-		// search continues after close, so wait for the result or error.
-		if (!props.open && !isLoading) {
-			visit.dismiss(error ? undefined : data);
+		// The provider can close the dialog with a hotkey. Never count
+		// results that arrived while the dialog was closed.
+		if (!props.open) {
+			visit.dismiss();
+		} else if (data && !error && !isLoading) {
+			visit.show(data);
 		}
 	}, [props.open, data, error, isLoading, visit]);
 

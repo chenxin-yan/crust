@@ -28,8 +28,10 @@ const visible: SearchResult = {
 it("selects a heading by page rank while the next query loads, without reporting the refreshed list", () => {
 	const visit = createSearchVisit();
 	visit.edit();
+	visit.show(visible);
+	visit.edit();
 	visit.select(visible, "/es/docs/quick-start#install");
-	visit.dismiss({ query: "new private query", items: [] });
+	visit.dismiss();
 	expect(track).toHaveBeenCalledExactlyOnceWith({
 		event: "search_completed",
 		selected: true,
@@ -42,15 +44,32 @@ it("selects a heading by page rank while the next query loads, without reporting
 it("counts a dismissal once even when the dialog reopens with the same results", () => {
 	const visit = createSearchVisit();
 	visit.edit();
-	visit.edit();
-	visit.dismiss(visible);
-	visit.dismiss(visible);
+	visit.show(visible);
+	visit.edit(); // The reader clears the query before closing.
+	visit.dismiss();
+	visit.show(visible);
+	visit.dismiss();
 	expect(track).toHaveBeenCalledExactlyOnceWith({
 		event: "search_completed",
 		result_count: 2,
 		selected: false,
 	});
 	visit.select(visible, "/es/docs");
-	visit.dismiss(visible);
+	visit.dismiss();
 	expect(track).toHaveBeenCalledTimes(2);
+});
+
+it("skips abandoned loads but counts an empty result set the reader saw", () => {
+	const visit = createSearchVisit();
+	visit.edit();
+	visit.dismiss();
+	expect(track).not.toHaveBeenCalled();
+	visit.edit();
+	visit.show({ query: "private", items: [] });
+	visit.dismiss();
+	expect(track).toHaveBeenCalledExactlyOnceWith({
+		event: "search_completed",
+		result_count: 0,
+		selected: false,
+	});
 });

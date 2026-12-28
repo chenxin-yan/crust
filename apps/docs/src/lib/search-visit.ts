@@ -3,44 +3,45 @@ import type { SearchResult } from "fumadocs-core/search/client";
 import { track } from "./analytics";
 import { localizedPath } from "./locales";
 
-function reportResults({ items }: SearchResult, selection?: string) {
-	const pages = items.flatMap((item) => (item.type === "page" ? [item.url] : []));
-	if (!selection) {
-		track({ event: "search_completed", result_count: pages.length, selected: false });
-		return;
-	}
-	// Heading, text and table matches all belong to the same page rank.
-	const path = selection.split(/[?#]/, 1)[0];
-	const index = pages.indexOf(path);
-	if (index < 0) {
-		return;
-	}
-	track({
-		event: "search_completed",
-		result_count: pages.length,
-		selected: true,
-		selected_position: index + 1,
-		selected_page: localizedPath(path, "en"),
-	});
+function pageUrls({ items }: SearchResult) {
+	return items.flatMap((item) => (item.type === "page" ? [item.url] : []));
 }
 
-// Fumadocs retains results between visits. Editing then dismissing, or
-// selecting a visible result, ends one search. Merely reopening does not.
+// Fumadocs retains results between visits. Keep only the last displayed
+// count, not the query. No displayed results is distinct from zero matches.
 export function createSearchVisit() {
 	let edited = false;
+	let displayed: number | undefined;
 	return {
 		edit() {
 			edited = true;
 		},
+		show(data: SearchResult) {
+			displayed = pageUrls(data).length;
+		},
 		select(data: SearchResult, url: string) {
 			edited = false;
-			reportResults(data, url);
+			// Heading, text and table matches share their page's rank.
+			const pages = pageUrls(data);
+			const path = url.split(/[?#]/, 1)[0];
+			const index = pages.indexOf(path);
+			if (index < 0) {
+				return;
+			}
+			track({
+				event: "search_completed",
+				result_count: pages.length,
+				selected: true,
+				selected_position: index + 1,
+				selected_page: localizedPath(path, "en"),
+			});
 		},
-		dismiss(data: SearchResult | undefined) {
-			if (edited && data) {
-				reportResults(data);
+		dismiss() {
+			if (edited && displayed !== undefined) {
+				track({ event: "search_completed", result_count: displayed, selected: false });
 			}
 			edited = false;
+			displayed = undefined;
 		},
 	};
 }
