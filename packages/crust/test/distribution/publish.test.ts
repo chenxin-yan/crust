@@ -457,7 +457,15 @@ describe("publish manifest validation", () => {
 
 		const loaded = readPublishManifest(nodeDir);
 		const runNpm = mockNpm();
-		await publishStagedPackages(loaded, { stageDir: nodeDir, runNpm }, io);
+		const onRegistry = vi.fn();
+		await publishStagedPackages(
+			loaded,
+			{ stageDir: nodeDir, runNpm, dryRun: true, onRegistry },
+			io,
+		);
+		expect(onRegistry).not.toHaveBeenCalled();
+		await publishStagedPackages(loaded, { stageDir: nodeDir, runNpm, onRegistry }, io);
+		expect(onRegistry).toHaveBeenCalledBefore(runNpm);
 		expect(publishCalls(runNpm)).toEqual([join(nodeDir, "root")]);
 	});
 

@@ -4,6 +4,7 @@ import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { failureCategories } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
 import { collect } from "../src/lib/collector";
@@ -151,6 +152,8 @@ it.each(["package", "binary"] as const)(
 						codeCache: artifact === "package",
 					};
 					observation.cachedTargets = 1;
+					observation.times = { typecheck: 1.4, validation: 2.5, compile: 3.6 };
+					observation.outputBytes = 45;
 				}),
 			);
 		const { stderr } = await captureExecute(cli, ["build"], {
@@ -162,6 +165,12 @@ it.each(["package", "binary"] as const)(
 		);
 		const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 		vi.stubGlobal("fetch", send);
+		expect(JSON.parse(stderr)).toMatchObject({
+			typecheck_duration_ms: 1,
+			validation_duration_ms: 3,
+			compile_duration_ms: 4,
+			output_size_bytes: 45,
+		});
 		expect((await receive(stderr)).status).toBe(204);
 		expect(send).toHaveBeenCalledOnce();
 	},
@@ -210,7 +219,24 @@ it("accepts failure classes and predefined feedback, never diagnostics or free t
 		failure_category: "configuration",
 	};
 	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
-	expect((await receive(failure)).status).toBe(204);
+	for (const [stage, category] of Object.entries(failureCategories)) {
+		const name =
+			stage === "publish" || stage === "registry"
+				? "publish"
+				: stage === "combine"
+					? "combine"
+					: "build";
+		expect(
+			(
+				await receive({
+					...failure,
+					command: name,
+					failure_stage: stage,
+					failure_category: category,
+				})
+			).status,
+		).toBe(204);
+	}
 	expect((await receive({ locale: "en", action })).status).toBe(204);
 	for (const data of [
 		{ ...failure, failure_category: "private exception" },
@@ -223,7 +249,7 @@ it("accepts failure classes and predefined feedback, never diagnostics or free t
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
-	expect(send).toHaveBeenCalledTimes(2);
+	expect(send).toHaveBeenCalledTimes(Object.keys(failureCategories).length + 1);
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
@@ -237,7 +263,14 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ ...command, ...mode, targets: ["linux-x64", "linux-x64"] },
 		{ ...command, ...mode, targets: [], artifact: "package" },
 		{ ...command, ...mode, entry_count: 0 },
-		{ ...command, ...mode, outcome: "failed", code_cache_applied: "all" },
+		{
+			...command,
+			...mode,
+			outcome: "failed",
+			failure_stage: "compile",
+			failure_category: "compiler",
+			code_cache_applied: "all",
+		},
 		{ ...command, ...mode, bytecode: true },
 		{ ...command, ...mode, dry_run: true },
 		{ locale: "en", action: { ...selection, selected_position: 2 } },

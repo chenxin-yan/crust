@@ -4,6 +4,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import { stateDir } from "@crustjs/store";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -213,6 +214,34 @@ it("keeps elapsed phase times on failure and omits incomplete output sizes", asy
 		});
 		expect(body).not.toMatch(/secret|broken|output_size_bytes/);
 	}
+}, 30_000);
+
+it("does not blame successful validation for a subsequent staging error", async () => {
+	const cli = defineCommand("crust").extend(usageTelemetry("0.15.1")).add(buildCommand);
+	const cwd = join(home, "bad-exports");
+	mkdirSync(join(cwd, "src"), { recursive: true });
+	writeFileSync(
+		join(cwd, "package.json"),
+		JSON.stringify({
+			name: "sample",
+			version: "1.0.0",
+			crust: { artifact: "package" },
+			exports: "./unshipped.js",
+		}),
+	);
+	const core = JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")));
+	writeFileSync(
+		join(cwd, "src/cli.ts"),
+		`import { defineCommand, execute } from ${core}; await execute(defineCommand("sample").action(()=>{}));`,
+	);
+	await build();
+	const result = await captureExecute(cli, ["build", "--no-typecheck"], { ...tty, cwd });
+	expect(result.stderr).toContain("not a staged file");
+	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toMatchObject({
+		failure_stage: "stage",
+		failure_category: "distribution",
+		validation_duration_ms: expect.any(Number),
+	});
 }, 30_000);
 
 it("reports cancellation separately without aborting delivery", async () => {

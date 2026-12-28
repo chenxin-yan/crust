@@ -18,7 +18,7 @@ export const failureCategories = {
 	registry: "registry",
 } as const;
 
-export type FailureStage = keyof typeof failureCategories;
+type FailureStage = keyof typeof failureCategories;
 
 /** CLI-only observations. Never retain the plan, command names, or compiler output. */
 export interface BuildMeasurements {
