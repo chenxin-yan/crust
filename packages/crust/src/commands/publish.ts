@@ -23,6 +23,7 @@ export const publishCommand = defineCommand("publish", {
 	.action(async ({ flags, stdout, stderr, signal }) => {
 		const measurements = measureCommand(signal);
 		measurements.dryRun = flags["dry-run"];
+		measurements.stage = "publish";
 		// Loaded on use, so `crust --help` does not load the publish code.
 		const { lockProject } = await import("../build.ts");
 		const { CRUST_DIR } = await import("../distribute.ts");
@@ -59,6 +60,9 @@ export const publishCommand = defineCommand("publish", {
 					tag: flags.tag,
 					registry: flags.registry,
 					dryRun: flags["dry-run"],
+					onRegistry: () => {
+						measurements.stage = "registry";
+					},
 				},
 				{ stdout, stderr },
 			);

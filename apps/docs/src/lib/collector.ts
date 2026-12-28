@@ -27,6 +27,11 @@ const docs = z.union([
 		),
 	z.strictObject({ event: z.literal("code_copy"), page }),
 	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
+	z.strictObject({
+		event: z.literal("feedback_reason"),
+		page,
+		reason: z.enum(["unclear", "missing", "incorrect", "outdated"]),
+	}),
 	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
 	z.strictObject({
 		event: z.literal("ai_open"),
@@ -63,6 +68,32 @@ const command = z.strictObject({
 	host_runtime_version: version.optional(),
 	outcome: z.enum(["completed", "failed", "cancelled"]),
 	duration_ms: z.int().nonnegative(),
+	failure_stage: z
+		.enum([
+			"command",
+			"plan",
+			"toolchain",
+			"typecheck",
+			"validation",
+			"compile",
+			"stage",
+			"combine",
+			"publish",
+			"registry",
+		])
+		.optional(),
+	failure_category: z
+		.enum([
+			"other",
+			"configuration",
+			"dependency",
+			"typescript",
+			"validation",
+			"compiler",
+			"distribution",
+			"registry",
+		])
+		.optional(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
@@ -74,6 +105,10 @@ const build = command
 		artifact,
 		runtime_source: z.enum(["explicit", "inferred", "default"]),
 		entry_count: z.int().positive(),
+		typecheck_duration_ms: z.int().nonnegative().optional(),
+		validation_duration_ms: z.int().nonnegative().optional(),
+		compile_duration_ms: z.int().nonnegative().optional(),
+		output_size_bytes: z.int().nonnegative().optional(),
 		typecheck: z.boolean(),
 		validate: z.boolean(),
 		bytecode: z.boolean(),
@@ -87,6 +122,15 @@ const build = command
 			.optional(),
 	})
 	.refine((v) => {
+		if (v.output_size_bytes !== undefined && v.outcome !== "completed") {
+			return false;
+		}
+		if (
+			(!v.typecheck && v.typecheck_duration_ms !== undefined) ||
+			(!v.validate && v.validation_duration_ms !== undefined)
+		) {
+			return false;
+		}
 		if (v.aot && (v.bytecode || v.runtime !== "bun" || v.artifact !== "binary")) {
 			return false;
 		}
@@ -117,13 +161,23 @@ const build = command
 			v.targets.every((t) => names.includes(t))
 		);
 	});
-const payload = z.union([
-	z.strictObject({ locale, action: docs }),
-	command,
-	publish,
-	publish.extend({ runtime, artifact }),
-	build,
-]);
+const payload = z
+	.union([
+		z.strictObject({ locale, action: docs }),
+		command,
+		publish,
+		publish.extend({ runtime, artifact }),
+		build,
+	])
+	.refine((event) => {
+		if ("action" in event) {
+			return true;
+		}
+		if (event.outcome === "failed") {
+			return event.failure_stage && event.failure_category;
+		}
+		return !event.failure_stage && !event.failure_category;
+	});
 
 // Bound the actual input, including requests with no Content-Length.
 async function readEvent(request: Request) {

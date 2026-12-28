@@ -137,6 +137,7 @@ type PublishOptions = {
 	dryRun?: boolean;
 	/** Runs npm with `args` in `dir`; used for both `npm view` and `npm publish`. */
 	runNpm?: RunNpm;
+	onRegistry?: () => void;
 };
 
 /** A JSON file `crust build` staged; corrupt contents mean the stage must be rebuilt. */
@@ -605,6 +606,7 @@ export async function publishStagedPackages(
 		return;
 	}
 
+	options.onRegistry?.();
 	const runNpm = options.runNpm ?? defaultRunNpm();
 	const version = manifest.version;
 

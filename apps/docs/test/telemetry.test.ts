@@ -176,6 +176,10 @@ it("fits the largest build target set, publish metadata and single search outcom
 		version: "9999.9999.9999",
 		host_runtime_version: "9999.9999.9999",
 		duration_ms: Number.MAX_SAFE_INTEGER,
+		typecheck_duration_ms: Number.MAX_SAFE_INTEGER,
+		validation_duration_ms: Number.MAX_SAFE_INTEGER,
+		compile_duration_ms: Number.MAX_SAFE_INTEGER,
+		output_size_bytes: Number.MAX_SAFE_INTEGER,
 		entry_count: Number.MAX_SAFE_INTEGER,
 		runtime: "bun",
 		targets: BUN_TARGET_NAMES,
@@ -194,6 +198,32 @@ it("fits the largest build target set, publish metadata and single search outcom
 		expect((await receive(data)).status).toBe(204);
 	}
 	expect(send).toHaveBeenCalledTimes(6);
+});
+
+it("accepts failure classes and predefined feedback, never diagnostics or free text", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const failure = {
+		...command,
+		outcome: "failed",
+		failure_stage: "plan",
+		failure_category: "configuration",
+	};
+	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
+	expect((await receive(failure)).status).toBe(204);
+	expect((await receive({ locale: "en", action })).status).toBe(204);
+	for (const data of [
+		{ ...failure, failure_category: "private exception" },
+		{ ...failure, failure_stage: "private name" },
+		{ ...failure, outcome: "cancelled" },
+		{ ...failure, message: "private exception" },
+		{ ...failure, ...mode, code_cache_applied: undefined, output_size_bytes: 45 },
+		{ ...command, ...mode, compile_duration_ms: -1 },
+		{ locale: "en", action: { ...action, reason: "my notes" } },
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	expect(send).toHaveBeenCalledTimes(2);
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
