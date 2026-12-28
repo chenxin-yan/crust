@@ -1,47 +1,35 @@
-// @vitest-environment happy-dom
-import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
+import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { mountTrip } from "../src/components/landing/guide-trip";
+import { createStarRefresh } from "../src/components/landing/guide-trip";
 
 it.each([
 	{ response: 12_345, expected: "12.345" },
 	{ response: null, expected: "419" },
+	{ response: "offline", expected: "419" },
 ])(
-	"refreshes the invitation only on first reveal (response: $response)",
+	"requests the localized star count only on first use (response: $response)",
 	async ({ response, expected }) => {
-		const controller = new AbortController();
+		const request = vi.fn<typeof fetch>();
+		if (response === "offline") {
+			request.mockRejectedValue(new TypeError("offline"));
+		} else {
+			request.mockResolvedValue(Response.json(response));
+		}
+		vi.stubGlobal("fetch", request);
 		onTestFinished(() => {
-			controller.abort();
-			vi.useRealTimers();
 			vi.unstubAllGlobals();
 		});
-		vi.useFakeTimers();
-		const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json(response));
-		vi.stubGlobal("fetch", request);
-		document.documentElement.lang = "es";
-		document.body.innerHTML = `
-		<header id="nd-nav"></header>
-		<div class="toast-stage"><div class="guide-sprite">
-			<button class="travel-toast"></button>
-			<div class="star-invite" hidden><a><strong>419</strong></a><button></button></div>
-		</div></div>
-		<section id="distribution"><div class="install-tabs"></div></section>`;
-		const guide = document.querySelector<HTMLElement>(".guide-sprite");
-		const invite = document.querySelector<HTMLElement>(".star-invite");
-		assert(guide && invite);
-		// Skip the drop animation so the baker is idle immediately.
-		const update = mountTrip(guide, matchMedia("all"), controller.signal);
-		update(true);
-		expect(invite.hidden).toBe(true);
+		const { signal } = new AbortController();
+		let count = "419";
+		const refresh = createStarRefresh("es", signal, (value) => {
+			count = value;
+		});
+
 		expect(request).not.toHaveBeenCalled();
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(invite.hidden).toBe(false);
-		expect(request).toHaveBeenCalledWith("/api/github-stars", expect.anything());
-		expect(invite.textContent).toBe(expected);
-		update(true);
-		expect(invite.hidden).toBe(true);
-		await vi.advanceTimersByTimeAsync(2000);
-		expect(invite.hidden).toBe(false);
+		await refresh();
+		expect(request).toHaveBeenCalledWith("/api/github-stars", { signal });
+		expect(count).toBe(expected);
+		await refresh();
 		expect(request).toHaveBeenCalledTimes(1);
 	},
 );

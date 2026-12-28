@@ -79,6 +79,10 @@ export default defineConfig(({ mode }) => ({
 	run: {
 		tasks: {
 			...toolingTasks,
+			"check:types:task": {
+				...toolingTasks["check:types:task"],
+				dependsOn: [upstreamBuild, "cf-typegen"],
+			},
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
 				command: "vp build && bun check-links.mjs",

@@ -21,4 +21,5 @@ node_modules
 .wrangler
 
 # Generated files
+worker-configuration.d.ts
 src/messages/en/catalog.json
