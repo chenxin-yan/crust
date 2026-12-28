@@ -4,7 +4,7 @@ import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { failureCategories } from "../../../packages/crust/src/measurements.ts";
+import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
 import { collect } from "../src/lib/collector";
@@ -211,39 +211,32 @@ it("fits the largest build target set, publish metadata and single search outcom
 	expect(send).toHaveBeenCalledTimes(6);
 });
 
-it("accepts failure classes and predefined feedback, never diagnostics or free text", async () => {
+it("accepts known failure stages and predefined feedback, never diagnostics or free text", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	const failure = {
-		...command,
-		outcome: "failed",
-		failure_stage: "plan",
-		failure_category: "configuration",
-	};
+	const failure = { ...command, outcome: "failed", failure_stage: "plan" };
 	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
-	for (const [stage, category] of Object.entries(failureCategories)) {
-		const name =
-			stage === "publish" || stage === "registry"
-				? "publish"
-				: stage === "combine"
-					? "combine"
-					: "build";
-		expect(
-			(
-				await receive({
-					...failure,
-					command: name,
-					failure_stage: stage,
-					failure_category: category,
-				})
-			).status,
-		).toBe(204);
+	const stages = {
+		command: "build",
+		plan: "build",
+		toolchain: "build",
+		typecheck: "build",
+		validation: "build",
+		compile: "build",
+		stage: "build",
+		combine: "combine",
+		publish: "publish",
+		registry: "publish",
+	} satisfies Record<NonNullable<BuildMeasurements["stage"]>, string>;
+	for (const [stage, name] of Object.entries(stages)) {
+		const result = await receive({ ...failure, command: name, failure_stage: stage });
+		expect(result.status).toBe(204);
 	}
 	expect((await receive({ locale: "en", action })).status).toBe(204);
 	for (const data of [
-		{ ...failure, failure_category: "private exception" },
-		{ ...failure, failure_category: "registry" },
-		{ ...failure, command: "combine", failure_stage: "registry", failure_category: "registry" },
+		{ ...command, outcome: "failed" },
+		{ ...failure, failure_category: "configuration" },
+		{ ...failure, command: "combine", failure_stage: "registry" },
 		{ ...failure, failure_stage: "private name" },
 		{ ...failure, outcome: "cancelled" },
 		{ ...failure, message: "private exception" },
@@ -253,7 +246,7 @@ it("accepts failure classes and predefined feedback, never diagnostics or free t
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
-	expect(send).toHaveBeenCalledTimes(Object.keys(failureCategories).length + 1);
+	expect(send).toHaveBeenCalledTimes(Object.keys(stages).length + 1);
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
@@ -272,7 +265,6 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 			...mode,
 			outcome: "failed",
 			failure_stage: "compile",
-			failure_category: "compiler",
 			code_cache_applied: "all",
 		},
 		{ ...command, ...mode, bytecode: true },
@@ -330,7 +322,6 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		...command,
 		outcome: "failed",
 		failure_stage: "plan",
-		failure_category: "configuration",
 		exception,
 	};
 	for (const data of [
@@ -338,7 +329,7 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		{ ...failure, exception: { ...exception, code: "secret" } },
 		{ ...failure, exception: { ...exception, type: "InputError" } },
 		{ ...command, exception },
-		{ ...failure, command: "publish", failure_stage: "publish", failure_category: "distribution" },
+		{ ...failure, command: "publish", failure_stage: "publish" },
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}

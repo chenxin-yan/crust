@@ -5,20 +5,15 @@ export type RuntimeSource = "from package.json" | "inferred from @types/node" | 
 
 type TimedPhase = "typecheck" | "validation" | "compile";
 
-export const failureCategories = {
-	command: "other",
-	plan: "configuration",
-	toolchain: "dependency",
-	typecheck: "typescript",
-	validation: "validation",
-	compile: "compiler",
-	stage: "distribution",
-	combine: "distribution",
-	publish: "distribution",
-	registry: "registry",
-} as const;
-
-type FailureStage = keyof typeof failureCategories;
+type FailureStage =
+	| TimedPhase
+	| "command"
+	| "plan"
+	| "toolchain"
+	| "stage"
+	| "combine"
+	| "publish"
+	| "registry";
 
 /** CLI-only observations. Never retain the plan, command names, or compiler output. */
 export interface BuildMeasurements {

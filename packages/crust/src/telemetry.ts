@@ -3,7 +3,6 @@ import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import { failureCategories } from "./measurements.ts";
 import type { BuildMeasurements } from "./measurements.ts";
 import type { BuildRuntime } from "./targets.ts";
 import { reportUsage, usageOptions } from "./usage.ts";
@@ -118,7 +117,6 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 		outcome,
 		duration_ms: event.durationMs,
 		failure_stage: stage,
-		failure_category: stage && failureCategories[stage],
 		...hostFields(),
 		...(command === "build" && measurements
 			? buildFields(measurements, outcome === "completed")

@@ -3,7 +3,6 @@ import { z } from "zod";
 
 import type { telemetryBindings } from "@/worker/bindings.server";
 
-import { failureCategories } from "../../../../packages/crust/src/measurements.ts";
 import { i18n } from "./locales";
 
 const nativeType = z.enum(["ReferenceError", "TypeError", "RangeError"]);
@@ -95,7 +94,6 @@ const command = z.strictObject({
 			"registry",
 		])
 		.optional(),
-	failure_category: z.enum(failureCategories).optional(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
@@ -185,7 +183,7 @@ const payload = z
 				}
 			}
 			const stage = event.failure_stage;
-			if (!stage || failureCategories[stage] !== event.failure_category) {
+			if (!stage) {
 				return false;
 			}
 			if (stage === "command") {
@@ -199,7 +197,7 @@ const payload = z
 			}
 			return event.command === "build";
 		}
-		return !event.exception && !event.failure_stage && !event.failure_category;
+		return !event.exception && !event.failure_stage;
 	});
 
 // Bound the actual input, including requests with no Content-Length.

@@ -179,7 +179,7 @@ it("uses the resolved build mode only for the invocation that reached planning",
 	expect(body).toContain('"code_cache":true');
 	expect(body).not.toContain("applied");
 	expect(body).toContain('"failure_stage":"plan"');
-	expect(body).toContain('"failure_category":"configuration"');
+	expect(body).not.toContain("failure_category");
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private");
 	writeFileSync(manifest, "{}");
@@ -287,7 +287,6 @@ it("does not blame successful validation for a subsequent staging error", async 
 	expect(result.stderr).toContain("not a staged file");
 	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toMatchObject({
 		failure_stage: "stage",
-		failure_category: "distribution",
 		validation_duration_ms: expect.any(Number),
 	});
 }, 30_000);

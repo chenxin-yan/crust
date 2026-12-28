@@ -26,7 +26,7 @@ Each `crust build`, `crust combine` or `crust publish` run reports:
 - For builds, the planned runtime (Bun or Node.js), how it was selected, artifact kind, binary targets, entry count and settings for type checking, validation, bytecode, AOT and code caching
 - Time spent in type checking, validation and compilation when those steps run
 - For completed builds, total bundle or executable size in bytes and whether package launchers or Node binary code caching applied to all, some or none of the outputs
-- For failures, the stage and a broad category, not the error message
+- For failures, the stage where the command failed, not the error message
 - For unexpected errors we can trace to Crust itself, a bug code, error type and code location in Crust. We don’t send stack traces, source text or compiler output.
 - For publishing, whether it was a dry run and the staged runtime and artifact kind when known
 
