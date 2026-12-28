@@ -13,7 +13,7 @@ export const usageOptions = {
 const endpoint = "https://crustjs.com/api/telemetry";
 const disclosure =
 	"Crust collects anonymous usage data to improve the CLI.\n\n" +
-	"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
+	"Opt out: npx @crustjs/cli telemetry disable or set CRUST_TELEMETRY=0\n" +
 	"Learn more: https://crustjs.com/docs/telemetry";
 
 async function disclose({ stderr, signal }: TelemetrySendContext) {
@@ -28,8 +28,9 @@ async function disclose({ stderr, signal }: TelemetrySendContext) {
 	signal.throwIfAborted();
 	if (saved.status !== "valid" || !saved.config.shown) {
 		stderr(disclosure);
-		await notice.write({ shown: true });
+		return notice;
 	}
+	return undefined;
 }
 
 // Claim before delivery: prefer a missed count to retries or an installation ID.
@@ -41,7 +42,7 @@ export async function claimMonth(month: string, preview: boolean, signal: AbortS
 		dirPath: stateDir("crust"),
 		name: "telemetry-activity",
 		access: "private",
-		lock: strictLock({ timeoutMs: 0 }),
+		lock: strictLock({ timeoutMs: TELEMETRY_TIMEOUT_MS }),
 		fields: { lastReportedMonth: { type: "string", default: "" } },
 	});
 	if ((await activity.read()).lastReportedMonth >= month) {
@@ -53,6 +54,7 @@ export async function claimMonth(month: string, preview: boolean, signal: AbortS
 	let claimed = false;
 	await activity.update(
 		(current) => {
+			signal.throwIfAborted();
 			if (current.lastReportedMonth >= month) {
 				return current;
 			}
@@ -70,9 +72,7 @@ export async function reportUsage(
 ) {
 	const { ci } = body;
 	const preview = process.env.CRUST_TELEMETRY_DEBUG === "1";
-	if (ctx.interactive && !ci && !preview) {
-		await disclose(ctx);
-	}
+	const notice = ctx.interactive && !ci && !preview ? await disclose(ctx) : undefined;
 	const deliver = async (event: object) => {
 		ctx.signal.throwIfAborted();
 		const json = JSON.stringify(event);
@@ -87,5 +87,6 @@ export async function reportUsage(
 			await deliver({ event: "monthly_active_installation" });
 		}
 	};
-	await Promise.allSettled([deliver(body), activity()]);
+	// A failed notice write should repeat the disclosure, not block delivery.
+	await Promise.allSettled([deliver(body), activity(), notice?.write({ shown: true })]);
 }

@@ -71,7 +71,7 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust collects anonymous usage data to improve the CLI.\n\n" +
-			"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
+			"Opt out: npx @crustjs/cli telemetry disable or set CRUST_TELEMETRY=0\n" +
 			"Learn more: https://crustjs.com/docs/telemetry\n",
 	);
 	expect(send).toHaveBeenCalledTimes(2);
@@ -110,7 +110,33 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 	expect(send).toHaveBeenCalledTimes(3);
 });
 
-it("claims one UTC month across racing commands without consuming a preview", async () => {
+it("still sends after disclosure if the notice cannot be saved", async () => {
+	vi.stubEnv("CI", undefined);
+	mkdirSync(join(stateDir("crust"), "telemetry-notice-v6.json"), { recursive: true });
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
+	expect(send.mock.calls[0]?.[1]).toContain("command_finished");
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
+});
+
+it("recovers the monthly marker after its writer exits while holding the lock", async () => {
+	const path = join(stateDir("crust"), "telemetry-activity.json");
+	const writer = spawnSync(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`import { withLock } from "@crustjs/store";
+		await withLock(process.argv[1],async()=>process.exit(0));`,
+			path,
+		],
+		{ cwd: join(import.meta.dirname, ".."), encoding: "utf8", timeout: 4000 },
+	);
+	expect(writer.status, writer.stderr).toBe(0);
+	expect(statSync(path + ".lock").isFile()).toBe(true);
+	expect(await claimMonth("2027-01", false, new AbortController().signal)).toBe(true);
+});
+
+it("claims one UTC month across concurrent calls without consuming a preview", async () => {
 	const signal = new AbortController().signal;
 	const claim = (month: string, preview = false) => claimMonth(month, preview, signal);
 	expect(await claim("2026-12", true)).toBe(true);
@@ -481,6 +507,6 @@ it("reports CI, pipes and JSON silently, without consuming the interactive discl
 	expect(preview.stderr).toMatch(/"duration_ms":\d+[,}]/);
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
 	expect(send).not.toHaveBeenCalled();
-	expect((await build()).stderr).toContain("crust telemetry disable");
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
 	expect(send).toHaveBeenCalledOnce();
 });

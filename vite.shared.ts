@@ -74,7 +74,8 @@ export const libraryTasks = {
 /**
  * Environment of the tests that build and run Crust CLIs. A Node package runs with a V8 code cache
  * in the user's cache directory; `NODE_DISABLE_COMPILE_CACHE` keeps those runs out of it. A test
- * that starts a CLI with an environment of its own passes this variable on.
+ * that starts a CLI with an environment of its own passes this variable on. Opt out of
+ * usage reporting here too: tests can run without the repository's mise environment.
  */
 export const testEnv = { NODE_DISABLE_COMPILE_CACHE: "1", CRUST_TELEMETRY: "0" };
 

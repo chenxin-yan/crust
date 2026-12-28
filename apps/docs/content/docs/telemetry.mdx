@@ -7,13 +7,13 @@ The official CLI and `create-crust` send anonymous usage data by default, **incl
 
 ## Turn off CLI telemetry
 
-From a project with `@crustjs/cli` installed, run:
+Run this command from any directory:
 
 ```sh
-npx crust telemetry disable
+npx @crustjs/cli telemetry disable
 ```
 
-This applies to both tools across projects for your OS account. Run `npx crust telemetry` to check your setting or `npx crust telemetry enable` to turn it back on.
+This applies to both tools across projects for your OS account. Run `npx @crustjs/cli telemetry` to check your setting or `npx @crustjs/cli telemetry enable` to turn it back on.
 
 For one run, set `CRUST_TELEMETRY=0`. Setting it to `1` overrides a saved opt-out. `DO_NOT_TRACK=1` takes precedence over both.
 

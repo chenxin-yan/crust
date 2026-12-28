@@ -1,6 +1,5 @@
 ---
-"@crustjs/cli": patch
 "create-crust": patch
 ---
 
-Count completed scaffolds and distinguish CI from local activity. Both tools share the opt-out saved with `crust telemetry disable` and count active installations outside CI once per UTC month without sending an installation ID. Set `CRUST_TELEMETRY=0` to opt out before the first run.
+By default, `create-crust` reports successful scaffolds from the first run, including CI. It sends only the initializer version and whether the run was in CI. Outside CI, it shares a monthly activity count with `crust` without sending an installation ID. Set `CRUST_TELEMETRY=0` before running or use `npx @crustjs/cli telemetry disable` to opt out of both tools.

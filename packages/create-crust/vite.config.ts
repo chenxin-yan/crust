@@ -16,7 +16,11 @@ export default defineConfig({
 			"stage:task": {
 				command: "crust build",
 				dependsOn: [upstreamBuild],
-				cache: { input: [...runtimeInput, "!.crust/**"], output: [".crust/**"] },
+				cache: {
+					untrackedEnv: ["CRUST_TELEMETRY", "DO_NOT_TRACK"],
+					input: [...runtimeInput, "!.crust/**"],
+					output: [".crust/**"],
+				},
 			},
 			// The tests run the staged create-crust; installed-tools.smoke.test.ts installs the staged crust.
 			"test:task": {

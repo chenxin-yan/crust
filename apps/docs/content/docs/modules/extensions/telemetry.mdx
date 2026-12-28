@@ -92,7 +92,7 @@ Both variables are read from `process.env` when the invocation settles, so a tes
 
 ### Where the preference is kept
 
-The preference is stored in `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json` on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), containing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
+The preference is stored in `telemetry.json` in the [config directory](/docs/modules/store#storage-paths) named after the root command or `managedBy` when set (`$XDG_CONFIG_HOME/acme/telemetry.json`, default `~/.config/acme/telemetry.json` on Linux and macOS, or `%APPDATA%\acme\telemetry.json` on Windows), containing `{"telemetry":"on"}` or `{"telemetry":"off"}`.
 
 An unreadable or invalid file disables sending whenever no environment variable decides, without failing commands. `status` reports `"unreadable"`, and `enable` or `disable` rewrites the file. A file without `"telemetry"` set to `"on"` or `"off"` is invalid; extra keys are ignored and dropped on the next write.
 

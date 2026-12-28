@@ -570,17 +570,17 @@ describe("create-crust CLI", () => {
 		const projectDir = join(makeTempRoot("create-crust-declined"), "existing-cli");
 		mkdirSync(projectDir);
 		writeFileSync(join(projectDir, "sentinel.txt"), "keep me", "utf8");
-		const terminal = runInteractive(app, [
-			projectDir,
-			"--runtime",
-			"bun",
-			"--no-install",
-			"--no-git",
-		]);
+		const terminal = runInteractive(
+			app,
+			[projectDir, "--runtime", "bun", "--no-install", "--no-git"],
+			{ env: { DO_NOT_TRACK: "", CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1", CI: "1" } },
+		);
 		await terminal.waitFor(/already exists\. Overwrite\?/);
 		terminal.keys("enter");
 
-		expect(await terminal.done).toMatchObject({ exitCode: 0, stdout: "Aborted.\n" });
+		const result = await terminal.done;
+		expect(result).toMatchObject({ exitCode: 0, stdout: "Aborted.\n" });
+		expect(result.stderr).not.toContain("project_created");
 		expect(readdirSync(projectDir)).toEqual(["sentinel.txt"]);
 	});
 

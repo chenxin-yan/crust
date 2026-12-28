@@ -42,6 +42,7 @@ export default defineConfig({
 				command: "node src/cli.ts build",
 				dependsOn: ["build:task"],
 				cache: {
+					untrackedEnv: ["CRUST_TELEMETRY", "DO_NOT_TRACK"],
 					input: [...runtimeInput, "dist/**", "!.crust/**"],
 					output: [".crust/**"],
 				},

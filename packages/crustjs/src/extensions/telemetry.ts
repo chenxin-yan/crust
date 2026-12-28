@@ -69,7 +69,10 @@ interface DeliveryOptions {
 export type TelemetryOptions = DeliveryOptions &
 	(
 		| {
-				/** Name of the preference command. A literal keeps the host's command tree type-checked. Defaults to `telemetry`. */
+				/**
+				 * Name of the preference command. A literal keeps the host's command tree type-checked.
+				 * @default "telemetry"
+				 */
 				commandName?: string | undefined;
 				managedBy?: never;
 		  }

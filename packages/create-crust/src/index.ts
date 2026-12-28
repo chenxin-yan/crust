@@ -209,7 +209,7 @@ export const app = defineCommand("create-crust", {
 	description: pkg.description,
 	version: pkg.version,
 })
-	.extend(version(), didYouMean(), nextSteps(), scaffoldTelemetry, help())
+	.extend(version(), didYouMean(), scaffoldTelemetry, nextSteps(), help())
 	.use(nextSteps)
 	.flags({
 		runtime: {
