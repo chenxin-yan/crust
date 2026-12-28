@@ -9,13 +9,13 @@ We measure visits, page views, referral sources and page performance. We also co
 
 Each interaction includes the page language and the details below.
 
-| Interaction                           | Details                                                                        |
-| ------------------------------------- | ------------------------------------------------------------------------------ |
-| Copy an install command               | Package manager                                                                |
-| Open Quick start or copy a code block | Source page                                                                    |
-| Follow a GitHub, Discord or npm link  | Source page and destination service                                            |
-| Search                                | Number of matching pages (none, one or many) and whether a result was selected |
-| Rate a page                           | Page and yes/no vote                                                           |
+| Interaction                           | Details                                                                              |
+| ------------------------------------- | ------------------------------------------------------------------------------------ |
+| Copy an install command               | Package manager and which copy button (top of the page or package manager tabs)      |
+| Open Quick start or copy a code block | Source page                                                                          |
+| Follow a GitHub, Discord or npm link  | Source page, destination service and whether the link was the GitHub star invitation |
+| Search                                | Number of matching pages (none, one or many) and whether a result was selected       |
+| Rate a page                           | Page and yes/no vote                                                                 |
 
 We use IP addresses to limit request volume but don’t store them with interaction events. We keep these events for one year without persistent user IDs. They exclude search terms, copied content, URL parameters and fragments. We don’t record sessions.
 

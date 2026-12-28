@@ -10,13 +10,20 @@ const docs = z.discriminatedUnion("event", [
 	z.strictObject({
 		event: z.literal("install_copy"),
 		manager: z.enum(["npm", "pnpm", "yarn", "bun"]),
+		placement: z.enum(["hero", "tabs"]),
 	}),
 	z.strictObject({ event: z.literal("quick_start_click"), page }),
-	z.strictObject({
-		event: z.literal("outbound_click"),
-		page,
-		destination: z.enum(["github", "discord", "npm"]),
-	}),
+	z
+		.strictObject({
+			event: z.literal("outbound_click"),
+			page,
+			destination: z.enum(["github", "discord", "npm"]),
+			placement: z.literal("star_invite").optional(),
+		})
+		.refine(
+			({ placement, page: path, destination }) =>
+				!placement || (path === "/" && destination === "github"),
+		),
 	z.strictObject({ event: z.literal("code_copy"), page }),
 	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
 	z.strictObject({
@@ -27,14 +34,23 @@ const docs = z.discriminatedUnion("event", [
 ]);
 export type DocsEvent = z.infer<typeof docs>;
 
+const command = z.strictObject({
+	event: z.literal("command_finished"),
+	command: z.enum(["build", "combine", "publish"]),
+	version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+	outcome: z.enum(["completed", "failed", "cancelled"]),
+	duration_ms: z.int().nonnegative(),
+	os: z.enum(["darwin", "linux", "win32", "other"]),
+});
+
 const payload = z.union([
 	z.strictObject({ locale, action: docs }),
-	z.strictObject({
-		event: z.literal("command_finished"),
-		command: z.enum(["build", "combine", "publish"]),
-		version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
-		outcome: z.enum(["completed", "failed"]),
-		duration: z.enum(["<1s", "1-5s", "5-30s", "30s+"]),
+	command,
+	// Only a resolved build has a mode. Never accept just one of the fields.
+	command.extend({
+		command: z.literal("build"),
+		runtime: z.enum(["bun", "node"]),
+		artifact: z.enum(["package", "binary"]),
 	}),
 ]);
 

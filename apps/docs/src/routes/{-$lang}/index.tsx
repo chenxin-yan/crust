@@ -91,7 +91,7 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 					<T>Build CLIs agents can use.</T>
 				</h1>
 				<p>{homeMessages[locale].description}</p>
-				<CopyButton text="npm create crust@latest" />
+				<CopyButton text="npm create crust@latest" placement="hero" />
 			</div>
 			<div className="beacon-scene">
 				<Sky />
@@ -194,7 +194,7 @@ function Home() {
 							</TabsList>
 							{Object.entries(SCAFFOLD_COMMANDS).map(([manager, command]) => (
 								<TabsContent key={manager} value={manager}>
-									<CopyButton text={command} />
+									<CopyButton text={command} placement="tabs" />
 								</TabsContent>
 							))}
 						</Tabs>

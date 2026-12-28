@@ -1,16 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 
-import { defineCommand } from "crustjs";
+import { stateDir } from "@crustjs/store";
+import { parseJsonText } from "@crustjs/utils/json";
+import { defineCommand, execute } from "crustjs";
 import { help, json } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import { buildCommand } from "../src/commands/build.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
 import { usageTelemetry } from "../src/telemetry.ts";
+import { defined } from "./support/helpers.ts";
 
 vi.mock("../src/telemetry-request.ts");
 
@@ -46,20 +51,30 @@ afterEach(() => {
 });
 
 it("discloses before sending, excludes input and preserves the outcome offline", async () => {
-	expect((await build()).stderr).toContain("crust telemetry disable");
+	const dir = stateDir("crust");
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "telemetry-notice.json"), '{"shown":true}');
+	const notice = (await build()).stderr;
+	expect(notice).toBe(
+		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
+			"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
+			"Learn more: https://crustjs.com/docs/telemetry\n",
+	);
 	expect(send).not.toHaveBeenCalled();
 	expect((await build()).exitCode).toBe(0);
 	expect(send).toHaveBeenCalledExactlyOnceWith(
 		"https://crustjs.com/api/telemetry",
-		JSON.stringify({
-			event: "command_finished",
-			command: "build",
-			version: "0.15.1",
-			outcome: "completed",
-			duration: "<1s",
-		}),
+		expect.any(String),
 		expect.any(AbortSignal),
 	);
+	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toEqual({
+		event: "command_finished",
+		command: "build",
+		version: "0.15.1",
+		outcome: "completed",
+		duration_ms: expect.any(Number),
+		os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
+	});
 	await captureExecute(app, ["build", "--help"], tty);
 	expect(send).toHaveBeenCalledTimes(1);
 	await captureExecute(app, ["telemetry", "disable"]);
@@ -71,6 +86,67 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	vi.stubEnv("DO_NOT_TRACK", "1");
 	await build();
 	expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("uses the resolved build mode only for the invocation that reached planning", async () => {
+	const cli = defineCommand("crust").extend(usageTelemetry("0.15.1")).add(buildCommand);
+	const cwd = join(home, "private-project");
+	mkdirSync(join(cwd, "src"), { recursive: true });
+	writeFileSync(join(cwd, "src/cli.ts"), "export {};");
+	const manifest = join(cwd, "package.json");
+	writeFileSync(
+		manifest,
+		JSON.stringify({
+			name: "private-project",
+			version: "1.0.0",
+			devDependencies: { "@types/node": "^24" },
+			crust: { artifact: "binary" },
+		}),
+	);
+	await build(); // Notice
+	// Fail after planning, with a CLI override and an inferred runtime.
+	const result = await captureExecute(
+		cli,
+		["build", "--artifact", "package", "--no-typecheck", "--", "private-option"],
+		{ ...tty, cwd },
+	);
+	expect(result.exitCode).not.toBe(0);
+	const body = send.mock.calls[0]?.[1];
+	expect(body).toContain('"runtime":"node"');
+	expect(body).toContain('"artifact":"package"');
+	expect(body).toContain('"outcome":"failed"');
+	expect(body).not.toContain("private");
+	writeFileSync(manifest, "{}");
+	expect((await captureExecute(cli, ["build"], { ...tty, cwd })).exitCode).not.toBe(0);
+	expect(send).toHaveBeenCalledTimes(2);
+	expect(send.mock.calls[1]?.[1]).not.toMatch(/runtime|artifact/);
+});
+
+it("reports cancellation separately without aborting delivery", async () => {
+	await build(); // Notice
+	const controller = new AbortController();
+	const cli = defineCommand("crust")
+		.extend(usageTelemetry("0.15.1"))
+		.add(
+			defineCommand("publish").action(({ signal }) => {
+				controller.abort();
+				signal.throwIfAborted();
+			}),
+		);
+	const output = { isTTY: true, write() {} };
+	const previous = process.exitCode;
+	try {
+		const code = await execute(cli, {
+			argv: ["publish"],
+			signal: controller.signal,
+			io: { stdin: Object.assign(Readable.from([]), tty), stdout: output, stderr: output },
+		});
+		expect(code).toBe(130);
+	} finally {
+		process.exitCode = previous;
+	}
+	expect(send.mock.calls[0]?.[1]).toContain('"outcome":"cancelled"');
+	expect(send.mock.calls[0]?.[2].aborted).toBe(false);
 });
 
 it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", async () => {
@@ -136,6 +212,7 @@ it("does not use automated runs as notice, and debug prints without sending", as
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
 	const preview = await captureExecute(app, ["build", "--", "--json"], tty);
 	expect(preview.stderr).toContain("command_finished");
+	expect(preview.stderr).toMatch(/"duration_ms":\d+[,}]/);
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
 	expect((await build()).stderr).toContain("crust telemetry disable");
 	expect(send).not.toHaveBeenCalled();

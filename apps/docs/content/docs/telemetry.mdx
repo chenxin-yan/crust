@@ -3,7 +3,7 @@ title: Crust CLI telemetry
 description: What the Crust CLI reports and how to turn it off.
 ---
 
-Telemetry is on by default. The first interactive `crust build`, `crust combine` or `crust publish` run shows a notice without sending telemetry.
+Telemetry is on by default. The first interactive `crust build`, `crust combine` or `crust publish` run shows a notice without sending telemetry. If the reported fields change, we show the notice again.
 
 ## Turn off CLI telemetry
 
@@ -19,9 +19,13 @@ For one run, set `CRUST_TELEMETRY=0`. Setting it to `1` overrides a saved opt-ou
 
 ## What the CLI reports
 
-Each subsequent eligible run reports the **command name**, **CLI version**, **outcome** (completed or failed, including cancellations) and **duration range** (under 1 second, 1–5 seconds, 5–30 seconds or 30 seconds and up).
+Each subsequent eligible run reports:
 
-We use these events to compare usage and reliability across releases. We use IP addresses to limit request volume but don’t store them with events. We keep events for one year without persistent user IDs. They exclude arguments, flag values, paths, project files, environment values and error messages.
+- Command name, CLI version and host OS (macOS, Linux, Windows or other)
+- Outcome (completed, failed or cancelled) and elapsed time in whole milliseconds
+- For builds, the runtime (Bun or Node.js) and artifact kind (package or binary) once the build plan is known
+
+We use these events to compare usage and reliability across releases. We use IP addresses to limit request volume but don’t store them with events. We keep events for one year without persistent user IDs. They exclude raw arguments and flags, paths, project files, environment values and error messages.
 
 The CLI skips CI, redirected input or output, `--json`, help and version requests. Telemetry does not apply to `create-crust`, the programmatic `build()` API or CLIs you build with Crust.
 

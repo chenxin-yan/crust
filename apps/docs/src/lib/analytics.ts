@@ -53,7 +53,12 @@ export function usePageAnalytics(page: string) {
 			} else {
 				const destination = destinations.get(link.hostname);
 				if (destination) {
-					track({ event: "outbound_click", page, destination });
+					track({
+						event: "outbound_click",
+						page,
+						destination,
+						placement: link.hasAttribute("data-star-invite") ? "star_invite" : undefined,
+					});
 				}
 			}
 		}
