@@ -129,24 +129,26 @@ it("shares the GitHub star count across visits and backs off on invalid counts",
 	expect(github).toHaveBeenCalledTimes(2);
 });
 
-it("shares the same wide PNG on Open Graph and X, with its actual dimensions", async () => {
+it("uses a crop-safe Open Graph image and the wide Split card on X", async () => {
 	const { meta } = buildPageMeta({ canonical: "/docs" });
-	const image = absoluteUrl("/social.png");
-	const png = await readFile(new URL("../public/social.png", import.meta.url));
-	// The PNG header stores width and height as big-endian integers in the IHDR chunk.
-	expect(png.toString("ascii", 12, 16)).toBe("IHDR");
 	expect(meta.filter((tag) => tag.property === "og:image")).toEqual([
-		{ property: "og:image", content: image },
+		{ property: "og:image", content: absoluteUrl("/social.png?v=compact") },
 	]);
-	expect(meta).toContainEqual({ name: "twitter:image", content: image });
-	expect(meta).toContainEqual({
-		property: "og:image:width",
-		content: String(png.readUInt32BE(16)),
-	});
-	expect(meta).toContainEqual({
-		property: "og:image:height",
-		content: String(png.readUInt32BE(20)),
-	});
+	expect(meta).toContainEqual({ name: "twitter:card", content: "summary_large_image" });
+	expect(meta).toContainEqual({ name: "twitter:image", content: absoluteUrl("/social-split.png") });
+
+	for (const [file, width, height] of [
+		["social.png", 1200, 630],
+		["social-split.png", 1280, 640],
+	] as const) {
+		const png = await readFile(new URL("../public/" + file, import.meta.url));
+		// The PNG header stores width and height as big-endian integers in the IHDR chunk.
+		expect(png.toString("ascii", 12, 16)).toBe("IHDR");
+		expect(png.readUInt32BE(16), file).toBe(width);
+		expect(png.readUInt32BE(20), file).toBe(height);
+	}
+	expect(meta).toContainEqual({ property: "og:image:width", content: "1200" });
+	expect(meta).toContainEqual({ property: "og:image:height", content: "630" });
 });
 
 it("checks prerendered links, fragments, canonical URLs, titles and search indexes", async () => {
