@@ -9,15 +9,9 @@ import type { BuildRuntime } from "./targets.ts";
 import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
 
 interface Measurements extends BuildMeasurements {
-	exception?: () => Promise<
-		| {
-				code: string;
-				type: string;
-				line: number;
-				column: number;
-		  }
-		| undefined
-	>;
+	exception?: (
+		signal: AbortSignal,
+	) => Promise<{ code: string; type: string; line: number; column: number } | undefined>;
 	dryRun?: boolean;
 	publish?: { runtime: BuildRuntime; artifact: ArtifactKind };
 }
@@ -144,7 +138,9 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	if (!preview && !(await sawNotice(ctx))) {
 		return;
 	}
-	const exception = stage ? await measurements?.exception?.().catch(() => undefined) : undefined;
+	const exception = stage
+		? await measurements?.exception?.(ctx.signal).catch(() => undefined)
+		: undefined;
 	ctx.signal.throwIfAborted();
 	const body = JSON.stringify({
 		exception,

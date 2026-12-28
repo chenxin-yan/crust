@@ -253,7 +253,12 @@ it("does not blame successful validation for a subsequent staging error", async 
 }, 30_000);
 
 it("only inspects an eligible failure after notice and previews without sending", async () => {
-	const inspect = vi.fn(async () => ({ code: "build", type: "TypeError", line: 2, column: 9 }));
+	const inspect = vi.fn(async (_signal: AbortSignal) => ({
+		code: "build",
+		type: "TypeError",
+		line: 2,
+		column: 9,
+	}));
 	const cli = defineCommand("crust")
 		.extend(usageTelemetry("0.15.1"))
 		.add(
@@ -278,6 +283,26 @@ it("only inspects an eligible failure after notice and previews without sending"
 	expect(result.stderr).toContain("local-only");
 	expect(send).toHaveBeenCalledOnce();
 	expect(send.mock.calls[0]?.[1]).not.toMatch(/local-only|exception|diagnostic unavailable/);
+
+	const started = Promise.withResolvers<AbortSignal>();
+	inspect.mockImplementationOnce((signal) => {
+		started.resolve(signal);
+		return new Promise<never>((_, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason));
+		});
+	});
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
+	vi.useFakeTimers();
+	try {
+		const pending = fail();
+		const signal = await started.promise;
+		await vi.advanceTimersByTimeAsync(250);
+		expect(signal.aborted).toBe(true);
+		expect((await pending).stderr).not.toContain("command_finished");
+		expect(send).toHaveBeenCalledOnce();
+	} finally {
+		vi.useRealTimers();
+	}
 });
 
 it("reports cancellation separately without aborting delivery", async () => {

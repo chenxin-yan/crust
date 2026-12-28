@@ -21,9 +21,9 @@ const observeFailure = defineExtension("crust-cli:failure").postRun((ctx, outcom
 		return;
 	}
 	const error = outcome.error;
-	measureCommand(ctx.signal).exception = async () => {
+	measureCommand(ctx.signal).exception = async (signal) => {
 		const { cliException } = await import("./exception.ts");
-		return cliException(error);
+		return cliException(error, signal);
 	};
 });
 

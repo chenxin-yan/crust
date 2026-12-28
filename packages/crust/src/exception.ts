@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 
 import { planBuild, runBuild } from "./build.ts";
 import { combine } from "./combine.ts";
@@ -16,13 +16,14 @@ const sites = {
 	publish: publishStagedPackages,
 } as const;
 
-export function cliException(error: Error) {
+export async function cliException(error: Error, signal: AbortSignal) {
 	const frame = firstFrame(error);
 	if (!frame || frame.file !== import.meta.url) {
 		return undefined;
 	}
 	// Never open a path from the stack.
-	const source = readFileSync(new URL(import.meta.url), "utf8");
+	const source = await readFile(new URL(import.meta.url), { encoding: "utf8", signal });
+	signal.throwIfAborted();
 	for (const [code, fn] of Object.entries(sites)) {
 		if (containsFrame(source, fn, frame)) {
 			return { code, type: frame.type, line: frame.line, column: frame.column };
