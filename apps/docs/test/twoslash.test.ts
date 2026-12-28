@@ -12,7 +12,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 			"-e",
 			String.raw`
 		import assert from "node:assert/strict";
-		import { execFileSync } from "node:child_process";
+		import { execFileSync, spawnSync } from "node:child_process";
 		import { readFileSync, readdirSync } from "node:fs";
 		import { dirname, resolve } from "node:path";
 		import { transformerNotationHighlight } from "@shikijs/transformers";
@@ -97,22 +97,33 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 		const plugin = landingTwoslash();
 		const js = await plugin.load.call({ addWatchFile() {} }, plugin.resolveId("virtual:landing-twoslash"));
 		const { default: example } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
-		const { completion } = JSON.parse(readFileSync("src/components/landing/toast-builds.json", "utf8"));
+		const { completion, help, typo } = JSON.parse(readFileSync("src/components/landing/toast-builds.json", "utf8"));
 		for (const [mask, variant] of example.variants.entries()) {
 			const lines = variant.map(i => example.lines[i]);
 			const flags = lines.flatMap(walk).filter(n => n.tagName === "PopupContent")
 				.map(textOf).find(text => text.startsWith("flags:"));
 			assert.ok(flags?.includes("butter:"), "flags hover " + mask);
-			for (const [bit, name] of [[1, "help"], [2, "json"], [4, "llms"]]) {
+			for (const [bit, name] of [[1, "help"], [2, "json"]]) {
 				assert.equal(flags.includes(name + ":"), Boolean(mask & bit), name + " in flags hover " + mask);
 			}
-			// The shared excerpt must be valid both with and without Schema.
-			if (mask === 17 || mask === 63) {
-				const source = lines.map(codeText).join("\n");
-				const zsh = execFileSync(process.execPath, [
-					"--input-type=module-typescript", "-e", source, "toast", "completion", "zsh",
-				], { encoding: "utf8", timeout: 5000 });
-				assert.ok(zsh.startsWith(completion), "completion preview " + mask);
+			const cli = ["--input-type=module-typescript", "-e", lines.map(codeText).join("\n"), "toast"];
+			const opts = { encoding: "utf8", timeout: 5000, env: { ...process.env, FORCE_COLOR: "0" } };
+			const run = (...args) => execFileSync(process.execPath, [...cli, ...args], opts);
+			if (mask === 8 || mask === 63) {
+				const result = spawnSync(process.execPath, [...cli, "golden", "--buter"], opts);
+				assert.equal(result.status, 2);
+				assert.equal(result.stderr.trimEnd(), typo);
+				assert.ok(typo.includes('Did you mean "--butter"?'));
+			}
+			if (mask === 5 || mask === 63) {
+				assert.ok(run("completion", "zsh").startsWith(completion), "completion preview " + mask);
+			}
+			// Skills and MCP are independent additions to the same CLI.
+			if ([1, 17, 33, 49].includes(mask)) {
+				for (const usage of [run("--help"), help[mask >> 1]]) {
+					assert.equal(usage.includes("  mcp "), Boolean(mask & 32));
+					assert.equal(usage.includes("  skills "), Boolean(mask & 16));
+				}
 			}
 		}
 

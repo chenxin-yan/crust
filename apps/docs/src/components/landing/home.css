@@ -498,6 +498,13 @@
 		line-height: 1.45;
 		text-wrap: balance;
 	}
+	/* Stack all hints so the longest one sets the bubble size without moving the baker. */
+	.guide-bubble > span {
+		grid-area: 1 / 1;
+	}
+	.guide-bubble > span[data-current="false"] {
+		visibility: hidden;
+	}
 	.guide-bubble:after,
 	.star-invite:after {
 		content: "";
@@ -691,7 +698,7 @@
 	.command-branches:has(> button:nth-child(4)) button span {
 		display: none;
 	}
-	.command-branches button:last-child[data-typo="true"] code {
+	.command-branches .typo {
 		color: var(--link);
 		text-decoration: underline dotted;
 		text-underline-offset: 3px;
@@ -729,14 +736,19 @@
 		overflow-wrap: anywhere;
 		color: var(--fg);
 	}
-	.shell {
+	.preview-content .typo {
+		color: var(--link);
+	}
+	.mcp-method:before {
+		content: "MCP → ";
+		color: var(--link);
+		font-weight: 600;
+	}
+	.preview-content > code {
 		display: block;
 		color: var(--muted);
 		font-weight: 400;
 		margin-bottom: 12px;
-	}
-	.preview-content .typo {
-		color: var(--link);
 	}
 	.bundle {
 		display: grid;
@@ -1074,8 +1086,9 @@
 			grid-row: 1;
 			flex-direction: row-reverse;
 			justify-content: center;
-			padding: 10px 14px 0;
-			gap: 12px;
+			/* Leave the stars clear of the speech bubble. */
+			padding: 10px 10px 0;
+			gap: 20px;
 		}
 		.guide-sprite {
 			width: 98px;
@@ -1122,6 +1135,7 @@
 			min-height: 50px;
 			padding: 5px 3px;
 			gap: 3px;
+			text-align: center;
 		}
 		.demo-source {
 			grid-template-rows: auto var(--source-height);
@@ -1233,7 +1247,7 @@
 			padding: 9px 14px;
 			font-size: 13px;
 		}
-		.shell {
+		.preview-content > code {
 			margin-bottom: 6px;
 		}
 		.command-tree button {
@@ -1368,6 +1382,137 @@
 	.crust-home :is(.toast-character, .toast-prop) {
 		animation: toast-pop 0.26s ease-out;
 	}
+	.crust-home .toast-eyes {
+		transform-origin: 32px 32px;
+		animation: toast-blink 5.3s linear infinite;
+	}
+	.crust-home .palm-flick {
+		--settle: 0.8s;
+	}
+	.crust-home .toast-hand {
+		transform-origin: 48px 40px;
+	}
+	.crust-home .toast-hand[data-hello] {
+		animation: toast-hello 1s ease-in-out 0.12s;
+	}
+	.crust-home .palm-flick .toast-hand {
+		animation: palm-flick 0.5s ease-in-out;
+	}
+	.crust-home .mcp-twins {
+		animation: star-float 3.8s ease-in-out var(--settle, 0s) infinite;
+	}
+	/* Each star launches from the palm and lands at its own position in the sprite. */
+	.crust-home .mcp-star {
+		transform-origin: 4.5px 8px;
+		--launch: translate(-4px, 6px);
+		--apex: -4px;
+		--lift-delay: 0.12s;
+	}
+	.crust-home .mcp-twin {
+		transform-origin: 10.5px 2.5px;
+		--launch: translate(-8px, 10px);
+		--apex: -1px;
+		--lift-delay: 0.22s;
+	}
+	.crust-home .mcp-fleck {
+		transform-origin: 11.5px 10.5px;
+		--launch: translate(-10px, 3px);
+		--apex: -2px;
+		--lift-delay: 0.25s;
+	}
+	.crust-home .palm-flick .mcp-twins use {
+		animation: star-lift 0.55s ease-out var(--lift-delay) backwards;
+	}
+	.crust-home .preview-content:has(.mcp-method) {
+		animation: explain 0.24s ease-out;
+	}
+	.crust-home .bird-eye {
+		transform-origin: 48px 14px;
+		animation: bird-blink 4.6s steps(2) infinite;
+	}
+	.crust-home .bird-wing {
+		transform-origin: 52px 16px;
+		animation:
+			bird-stretch 7s ease-in-out infinite,
+			bird-flutter 0.18s ease-in-out 2;
+	}
+}
+@keyframes toast-blink {
+	96%,
+	100% {
+		transform: scaleY(1);
+	}
+	97%,
+	99% {
+		transform: scaleY(0.2);
+	}
+}
+@keyframes toast-hello {
+	20%,
+	49%,
+	78% {
+		transform: translate(3px, -1px) rotate(-88deg) scaleX(1.25);
+	}
+	34%,
+	63% {
+		transform: translate(1px, -1px) rotate(-37deg) scaleX(1.25);
+	}
+}
+@keyframes palm-flick {
+	22% {
+		transform: translateY(1px) rotate(12deg);
+	}
+	48% {
+		transform: translate(1px, -2px) rotate(-40deg);
+	}
+	82% {
+		transform: translateY(0) rotate(4deg);
+	}
+}
+@keyframes star-lift {
+	from {
+		transform: var(--launch) scale(0.08);
+		opacity: 0;
+	}
+	18% {
+		opacity: 1;
+	}
+	49% {
+		transform: translate(1px, var(--apex)) scale(1.16);
+	}
+	80% {
+		transform: translateY(0.8px) scale(0.96);
+	}
+}
+@keyframes star-float {
+	50% {
+		transform: translateY(-1px);
+	}
+}
+@keyframes bird-blink {
+	0%,
+	96%,
+	100% {
+		transform: scaleY(1);
+	}
+	98% {
+		transform: scaleY(0.33);
+	}
+}
+@keyframes bird-flutter {
+	50% {
+		transform: rotate(-65deg) scale(1.2);
+	}
+}
+@keyframes bird-stretch {
+	0%,
+	91%,
+	100% {
+		transform: none;
+	}
+	95% {
+		transform: rotate(-40deg) scale(1.15);
+	}
 }
 @keyframes explain {
 	from {
@@ -1417,8 +1562,8 @@
 			padding-inline: 11px;
 		}
 		.toast-stage {
-			gap: 8px;
-			padding-inline: 10px;
+			gap: 16px;
+			padding-inline: 6px;
 		}
 		.guide-bubble {
 			font-size: 12px;

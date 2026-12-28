@@ -4,7 +4,7 @@
     <img src="assets/crust-logo.png" alt="Crust" width="279">
   </picture>
 </h1>
-<p align="center">Define commands once in TypeScript. Ship a type-safe CLI, agent skills, and MCP tools.</p>
+<p align="center">Define commands once in TypeScript. Add agent skills or MCP tools when you need them.</p>
 
 <p align="center">
   <a href="https://github.com/chenxin-yan/crust/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/crustjs" alt="license"></a>
@@ -23,7 +23,9 @@
 
 ## What is Crust?
 
-Define commands in TypeScript and run them on Bun or Node.js. Crust infers input types from your definitions. Use the same definitions for help, shell completion, [agent skills](https://crustjs.com/docs/modules/skills), and [MCP tools](https://crustjs.com/docs/modules/mcp).
+Crust is a TypeScript CLI framework for Bun and Node.js. It infers input types from your command definitions and can generate help and shell completions.
+
+Agents with shell access can run your CLI directly. You can also generate [agent skills](https://crustjs.com/docs/modules/skills) or expose the same commands as [MCP tools](https://crustjs.com/docs/modules/mcp).
 
 ## Getting Started
 

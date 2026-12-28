@@ -16,7 +16,7 @@ import gt from "../gt.config.json";
 import { MODULE_PAGES } from "../package-pages";
 import docsConfig from "../source.config";
 import { serveGithubStars } from "../src/lib/github-stars";
-import { uiMessages } from "../src/lib/i18n";
+import { homeMessages, uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { localeFromPath } from "../src/lib/locales";
 import { PACKAGES } from "../src/lib/packages";
@@ -305,6 +305,11 @@ it("module versions match the manifests shipped with this release", () => {
 		const owner = m.name.startsWith("crustjs/") ? "crustjs" : m.name;
 		expect(m.version).toBe(versions.get(owner));
 	}
+});
+
+it("the root README uses the English landing page subtitle", async () => {
+	const readme = await readFile(new URL("../../../README.md", import.meta.url), "utf8");
+	expect(readme).toContain(homeMessages.en.description);
 });
 
 it("landing and Quick start share the same create commands and package manager selection", async () => {
