@@ -2,9 +2,13 @@ import { createFromSource } from "fumadocs-core/search/server";
 import { llms, loader } from "fumadocs-core/source";
 
 import { docs } from "@/lib/collections";
+import { ownSite } from "@/lib/faults";
 import { uiMessages } from "@/lib/i18n";
 import { catalogs, i18n } from "@/lib/locales";
 import { absoluteUrl, siteConfig } from "@/lib/seo";
+
+ownSite("docs_markdown", import.meta.url, serveDocsText);
+ownSite("docs_index", import.meta.url, serveSearchIndex);
 
 const content = docs.toFumadocsSource();
 // Share sidebar structure while translating only folder names and separators.

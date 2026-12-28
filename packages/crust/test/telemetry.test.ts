@@ -16,7 +16,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { buildCommand } from "../src/commands/build.ts";
 import { publishCommand } from "../src/commands/publish.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
-import { usageTelemetry } from "../src/telemetry.ts";
+import { measureCommand, usageTelemetry } from "../src/telemetry.ts";
 import { defined } from "./support/helpers.ts";
 
 vi.mock("../src/telemetry-request.ts");
@@ -55,7 +55,7 @@ afterEach(() => {
 it("discloses before sending, excludes input and preserves the outcome offline", async () => {
 	const dir = stateDir("crust");
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "telemetry-notice-v3.json"), '{"shown":true}');
+	writeFileSync(join(dir, "telemetry-notice-v4.json"), '{"shown":true}');
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
@@ -243,6 +243,34 @@ it("does not blame successful validation for a subsequent staging error", async 
 		validation_duration_ms: expect.any(Number),
 	});
 }, 30_000);
+
+it("only inspects an eligible failure after notice and previews without sending", async () => {
+	const inspect = vi.fn(async () => ({ code: "build", type: "TypeError", line: 2, column: 9 }));
+	const cli = defineCommand("crust")
+		.extend(usageTelemetry("0.15.1"))
+		.add(
+			defineCommand("build").action(({ signal }) => {
+				measureCommand(signal).exception = inspect;
+				throw new TypeError("local-only");
+			}),
+		);
+	const fail = () => captureExecute(cli, ["build"], tty);
+	await fail();
+	vi.stubEnv("DO_NOT_TRACK", "1");
+	await fail();
+	expect(inspect).not.toHaveBeenCalled();
+	vi.stubEnv("DO_NOT_TRACK", undefined);
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
+	expect((await fail()).stderr).toContain('"exception":{"code":"build"');
+	expect(send).not.toHaveBeenCalled();
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
+	inspect.mockRejectedValueOnce(new Error("diagnostic unavailable"));
+	const result = await fail();
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toContain("local-only");
+	expect(send).toHaveBeenCalledOnce();
+	expect(send.mock.calls[0]?.[1]).not.toMatch(/local-only|exception|diagnostic unavailable/);
+});
 
 it("reports cancellation separately without aborting delivery", async () => {
 	await build(); // Notice

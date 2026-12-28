@@ -22,8 +22,9 @@ import { Suspense, use } from "react";
 import { CommunityLinks } from "@/components/community-links";
 import { Feedback } from "@/components/feedback";
 import { RecipeBook, Toast } from "@/components/toast";
-import { track, trackAIAction, usePageAnalytics } from "@/lib/analytics";
+import { reportBrowserFault, track, trackAIAction, usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
+import { missingPage, ownSite } from "@/lib/faults";
 import { uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
@@ -40,12 +41,9 @@ const pages = docs.client();
 export const Route = createFileRoute("/{-$lang}/docs/$")({
 	component: Page,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
-	loader: async ({ params: { lang, _splat: splat } }) => {
-		const slugs = splat?.split("/") ?? [];
-		const data = await serverLoader({ data: { lang, slugs } });
-		await pages.getPage(data.path)?.preload();
-		return data;
-	},
+	onError: reportBrowserFault,
+	loader: ({ params: { lang, _splat } }) =>
+		ownSite("docs_navigation", import.meta.url, loadPage)(lang, _splat),
 	head: ({ loaderData }) => {
 		if (!loaderData) {
 			return {};
@@ -58,36 +56,47 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
 	},
 });
 
+async function loadPage(lang: string | undefined, splat: string | undefined) {
+	const slugs = splat?.split("/") ?? [];
+	const data = await serverLoader({ data: { lang, slugs } });
+	await pages.getPage(data.path)?.preload();
+	return data;
+}
+
+const PageContent = /* @__PURE__ */ ownSite("docs_content", import.meta.url, Content);
+
 const serverLoader = createServerFn({
 	method: "GET",
 })
 	.validator((input: { lang?: string; slugs: Array<string> }) => input)
-	.handler(async ({ data: { lang, slugs } }) => {
-		const locale = lang ?? i18n.defaultLanguage;
-		const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
-		if (!page) {
-			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
-			throw notFound();
-		}
+	.handler(({ data }) => ownSite("docs_loader", import.meta.url, loadDocument)(data));
 
-		const tree = source.getPageTree(locale);
-		// A nested index represents its folder, so qualify it with the enclosing section.
-		const section = findPath(tree.children, (node) => node.type === "page" && node.url === page.url)
-			?.filter((node) => node.type === "folder" && (node.root || node.index?.url !== page.url))
-			.at(-1)?.name;
-		const { title } = page.data;
-		return {
-			documentTitle:
-				typeof section === "string" && section !== title ? `${title} – ${section}` : title,
-			url: page.url,
-			path: page.path,
-			meta: {
-				title,
-				description: page.data.description,
-			},
-			pageTree: await source.serializePageTree(tree),
-		};
-	});
+async function loadDocument({ lang, slugs }: { lang?: string; slugs: Array<string> }) {
+	const locale = lang ?? i18n.defaultLanguage;
+	const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
+	if (!page) {
+		// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+		throw notFound();
+	}
+
+	const tree = source.getPageTree(locale);
+	// A nested index represents its folder, so qualify it with the enclosing section.
+	const section = findPath(tree.children, (node) => node.type === "page" && node.url === page.url)
+		?.filter((node) => node.type === "folder" && (node.root || node.index?.url !== page.url))
+		.at(-1)?.name;
+	const { title } = page.data;
+	return {
+		documentTitle:
+			typeof section === "string" && section !== title ? `${title} – ${section}` : title,
+		url: page.url,
+		path: page.path,
+		meta: {
+			title,
+			description: page.data.description,
+		},
+		pageTree: await source.serializePageTree(tree),
+	};
+}
 
 function PageArt({ url }: { url: string }) {
 	let scene;
@@ -138,7 +147,7 @@ function Content({
 	usePageAnalytics(canonicalPage);
 	const page = pages.getPage(path);
 	if (!page) {
-		throw new Error(`unknown page: ${path}`);
+		throw missingPage(`unknown page: ${path}`);
 	}
 	const { toc } = use(page.load());
 	const MDX = page.body;
@@ -222,7 +231,7 @@ function Page() {
 			sidebar={{ banner: <SectionLinks /> }}
 		>
 			<Suspense>
-				<Content url={data.url} path={data.path} meta={data.meta} />
+				<PageContent url={data.url} path={data.path} meta={data.meta} />
 			</Suspense>
 		</DocsLayout>
 	);

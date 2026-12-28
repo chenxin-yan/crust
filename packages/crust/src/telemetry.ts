@@ -9,6 +9,15 @@ import type { BuildRuntime } from "./targets.ts";
 import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
 
 interface Measurements extends BuildMeasurements {
+	exception?: () => Promise<
+		| {
+				code: string;
+				type: string;
+				line: number;
+				column: number;
+		  }
+		| undefined
+	>;
 	dryRun?: boolean;
 	publish?: { runtime: BuildRuntime; artifact: ArtifactKind };
 }
@@ -17,7 +26,7 @@ interface Measurements extends BuildMeasurements {
 const observations = new WeakMap<AbortSignal, Measurements>();
 
 export function measureCommand(signal: AbortSignal): Measurements {
-	const measurements: Measurements = {};
+	const measurements: Measurements = observations.get(signal) ?? {};
 	observations.set(signal, measurements);
 	return measurements;
 }
@@ -96,7 +105,7 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	const notice = createStore({
 		dirPath: stateDir("crust"),
 		// Use a new marker when the fields change, without invalidating older CLIs' notices.
-		name: "telemetry-notice-v4",
+		name: "telemetry-notice-v5",
 		access: "private",
 		fields: { shown: { type: "boolean", required: true } },
 	});
@@ -131,7 +140,14 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	const measurements = invocation ? observations.get(invocation) : undefined;
 	const outcome = invocation?.aborted ? "cancelled" : event.outcome;
 	const stage = outcome === "failed" ? (measurements?.stage ?? "command") : undefined;
+	const preview = process.env.CRUST_TELEMETRY_DEBUG === "1";
+	if (!preview && !(await sawNotice(ctx))) {
+		return;
+	}
+	const exception = stage ? await measurements?.exception?.().catch(() => undefined) : undefined;
+	ctx.signal.throwIfAborted();
 	const body = JSON.stringify({
+		exception,
 		event: "command_finished",
 		command,
 		version,
@@ -149,11 +165,8 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 			artifact: measurements.publish.artifact,
 		}),
 	});
-	if (process.env.CRUST_TELEMETRY_DEBUG === "1") {
+	if (preview) {
 		ctx.stderr(body);
-		return;
-	}
-	if (!(await sawNotice(ctx))) {
 		return;
 	}
 	await postTelemetry("https://crustjs.com/api/telemetry", body, ctx.signal);
