@@ -163,8 +163,7 @@ function Content({
 				/>
 				<ViewOptionsPopover
 					markdownUrl={`${url}.md`}
-					// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the
-					// query and fragment that the default `window.location.href` would send.
+					// Share the public page URL without the visitor's query or fragment.
 					pageUrl={typeof window === "undefined" ? url : new URL(url, window.location.origin).href}
 					githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
 				/>
