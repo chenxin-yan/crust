@@ -9,16 +9,22 @@ export function postTelemetry(url: string, body: string, signal: AbortSignal): P
 	let agent = globalAgent;
 	if (globalAgent.options.proxyEnv) {
 		agent = new Agent({ ...globalAgent.options, ...limits });
-		// TODO: Remove when supported Node versions close the socket on a
-		// refused CONNECT. A proxy can keep it alive after the request rejects.
+		// TODO: Remove when Node closes refused CONNECT sockets and applies the
+		// request signal while waiting for a complete proxy response.
 		const connect = agent.createConnection.bind(agent);
-		agent.createConnection = (options, callback) =>
-			connect(options, (error, socket) => {
+		agent.createConnection = (options, callback) => {
+			const pending = connect(options, (error, socket) => {
 				if (error) {
 					socket?.destroy();
 				}
 				callback?.(error, socket);
 			});
+			// A trickle of header bytes defeats the agent's idle timeout.
+			if (pending) {
+				process.getBuiltinModule("node:stream").addAbortSignal(signal, pending);
+			}
+			return pending;
+		};
 	}
 	return new Promise((resolve, reject) => {
 		const req = request(

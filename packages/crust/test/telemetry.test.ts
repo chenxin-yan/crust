@@ -106,7 +106,7 @@ it("does not disclose on help or include exception text in failure events", asyn
 });
 
 const stalls =
-	"setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel", "refused"] : ["direct"];
+	"setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel", "refused", "slow"] : ["direct"];
 
 it.each(stalls)(
 	"releases the process after a %s connection stalls or fails",

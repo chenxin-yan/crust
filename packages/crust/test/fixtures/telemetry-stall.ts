@@ -16,7 +16,13 @@ const server = createServer((socket) => {
 		if (!chunk.toString().startsWith("CONNECT ")) {
 			throw new Error("Bypassed the configured proxy");
 		}
-		if (mode === "refused") {
+		if (mode === "slow") {
+			// A partial response keeps resetting the socket's idle timeout.
+			socket.write("HTTP/1.1 407 Proxy Authentication Required\r\nX-Pending: ");
+			const timer = setInterval(() => socket.write("x"), 50).unref();
+			socket.on("close", () => clearInterval(timer));
+			process.stdout.write("slow\n");
+		} else if (mode === "refused") {
 			// Reject CONNECT but leave the socket open for another request.
 			socket.write("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n");
 			process.stdout.write("refused\n");
