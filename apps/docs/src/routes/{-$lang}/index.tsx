@@ -1,4 +1,4 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
@@ -13,10 +13,11 @@ import {
 	Brand,
 	redirectToPreferredLocale,
 	roadmapUrl,
+	routeLocale,
 	useLocale,
 	WebsitePrivacyLink,
 } from "@/lib/layout.shared";
-import { i18n, localizedPath } from "@/lib/locales";
+import { localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -36,17 +37,7 @@ export const SCAFFOLD_COMMANDS = {
 export const Route = createFileRoute("/{-$lang}/")({
 	component: Home,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
-	loader: ({ params: { lang } }) => {
-		if (lang === undefined) {
-			return i18n.defaultLanguage;
-		}
-		const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
-		if (!locale) {
-			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
-			throw notFound();
-		}
-		return locale;
-	},
+	loader: ({ params }) => routeLocale(params.lang),
 	head: ({ loaderData: locale }) => {
 		if (!locale) {
 			return {};

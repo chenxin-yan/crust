@@ -71,7 +71,7 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 	expect(notice).toBe(
 		"Crust collects anonymous usage data to improve the CLI.\n\n" +
 			"Opt out: npx @crustjs/cli telemetry disable or set CRUST_TELEMETRY=0\n" +
-			"Learn more: https://crustjs.com/docs/telemetry\n",
+			"Learn more: https://crustjs.com/docs/modules/crust#telemetry\n",
 	);
 	expect(send).toHaveBeenCalledTimes(2);
 	expect(send.mock.calls[1]?.[1]).toBe('{"event":"monthly_active_installation"}');

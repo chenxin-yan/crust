@@ -1,4 +1,4 @@
-import { redirect } from "@tanstack/react-router";
+import { notFound, redirect } from "@tanstack/react-router";
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { getRequestUrl } from "@tanstack/react-start/server";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
@@ -53,9 +53,21 @@ export function redirectToPreferredLocale({
 	}
 }
 
+export function routeLocale(lang: string | undefined): Locale {
+	if (lang === undefined) {
+		return i18n.defaultLanguage;
+	}
+	const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
+	if (!locale) {
+		// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+		throw notFound();
+	}
+	return locale;
+}
+
 export function WebsitePrivacyLink() {
 	return (
-		<a href={localizedPath("/docs/website-privacy", useLocale())}>
+		<a href={localizedPath("/privacy", useLocale())}>
 			<T>Website privacy</T>
 		</a>
 	);

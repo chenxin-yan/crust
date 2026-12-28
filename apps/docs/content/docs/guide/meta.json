@@ -24,8 +24,6 @@
     "login",
     "---Distribution---",
     "runtime-support",
-    "build-and-distribution",
-    "../telemetry",
-    "../website-privacy"
+    "build-and-distribution"
   ]
 }

@@ -38,7 +38,7 @@ Wait for the latest release refresh and **CI passed**, including **Docs build**,
 
 ## Telemetry
 
-See the [CLI notice](content/docs/telemetry.mdx), [website notice](content/docs/website-privacy.mdx) and [accepted events](src/lib/collector.ts).
+See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](src/lib/collector.ts).
 
 **First rollout:** deploy the collector and notices from the reviewed release checkout before publishing the CLIs. The normal release workflow deploys docs afterward.
 

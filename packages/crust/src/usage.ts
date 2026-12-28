@@ -14,7 +14,7 @@ const endpoint = "https://crustjs.com/api/telemetry";
 const disclosure =
 	"Crust collects anonymous usage data to improve the CLI.\n\n" +
 	"Opt out: npx @crustjs/cli telemetry disable or set CRUST_TELEMETRY=0\n" +
-	"Learn more: https://crustjs.com/docs/telemetry";
+	"Learn more: https://crustjs.com/docs/modules/crust#telemetry";
 
 async function disclose({ stderr, signal }: TelemetrySendContext) {
 	const { createStore, stateDir } = await import("@crustjs/store");
