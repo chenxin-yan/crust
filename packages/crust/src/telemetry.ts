@@ -1,20 +1,20 @@
-import { getTerminalIO, isTerminal } from "@crustjs/utils/terminal";
 import { telemetry } from "crustjs/extensions";
-import type { TelemetryEvent } from "crustjs/extensions";
+import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
-import { postTelemetry } from "./telemetry-request.ts";
+import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
 
 export function usageTelemetry(version: string) {
 	return telemetry({
 		env: "CRUST_TELEMETRY",
 		enabled: "opt-out",
-		send: (event, { signal }) => sendUsage(event, version, signal),
+		timeoutMs: TELEMETRY_TIMEOUT_MS,
+		send: (event, ctx) => sendUsage(event, version, ctx),
 	});
 }
 
 // Keep the marker separate from the user's preference. Losing state must
 // repeat the disclosure, never turn a saved opt-out back on.
-async function sawNotice() {
+async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	const { createStore, stateDir } = await import("@crustjs/store");
 	const notice = createStore({
 		dirPath: stateDir("crust"),
@@ -23,12 +23,13 @@ async function sawNotice() {
 		fields: { shown: { type: "boolean", required: true } },
 	});
 	const saved = await notice.safeRead();
+	signal.throwIfAborted();
 	if (saved.status === "valid" && saved.config.shown) {
 		return true;
 	}
-	process.stderr.write(
+	stderr(
 		"Crust will report command name, CLI version, outcome and duration range on future interactive runs.\n" +
-			"Disable with `crust telemetry disable` (prefix with npx for local installs) or CRUST_TELEMETRY=0. Details: https://crustjs.com/docs/telemetry\n",
+			"Disable with `crust telemetry disable` (prefix with npx for local installs) or CRUST_TELEMETRY=0. Details: https://crustjs.com/docs/telemetry",
 	);
 	await notice.write({ shown: true });
 	return false;
@@ -46,16 +47,13 @@ function durationBucket(ms: number) {
 
 // The telemetry extension checks the preference before calling this sender
 // and isolates errors from both local state and the network.
-async function sendUsage(event: TelemetryEvent, version: string, signal: AbortSignal) {
+async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetrySendContext) {
 	const [, command] = event.command;
 	if (
 		event.ci ||
 		event.outcome === "handled" ||
 		(command !== "build" && command !== "combine" && command !== "publish") ||
-		!isTerminal(0) ||
-		!isTerminal(1) ||
-		!isTerminal(2) ||
-		getTerminalIO()?.interactive === false
+		!ctx.interactive
 	) {
 		return;
 	}
@@ -67,11 +65,11 @@ async function sendUsage(event: TelemetryEvent, version: string, signal: AbortSi
 		duration: durationBucket(event.durationMs),
 	});
 	if (process.env.CRUST_TELEMETRY_DEBUG === "1") {
-		process.stderr.write(body + "\n");
+		ctx.stderr(body);
 		return;
 	}
-	if (!(await sawNotice())) {
+	if (!(await sawNotice(ctx))) {
 		return;
 	}
-	await postTelemetry("https://crustjs.com/api/telemetry", body, signal);
+	await postTelemetry("https://crustjs.com/api/telemetry", body, ctx.signal);
 }

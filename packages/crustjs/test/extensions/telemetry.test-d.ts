@@ -1,4 +1,5 @@
-import { telemetry } from "../../src/extensions/telemetry.ts";
+import { telemetry } from "../../src/extensions/index.ts";
+import type { TelemetrySendContext } from "../../src/extensions/index.ts";
 import { run as runApp, defineCommand } from "../../src/index.ts";
 import type { AnyCommandDefinition, Extension, NoKeys } from "../../src/index.ts";
 import type { Equal, Expect } from "../support/helpers.ts";
@@ -9,8 +10,16 @@ function _telemetryOptions() {
 		telemetry({
 			env: "APP_TELEMETRY",
 			enabled: "opt-out",
-			send: async (event, { signal }) => {
-				const _aborted: boolean = signal.aborted;
+			timeoutMs: 250,
+			send: async (event, ctx) => {
+				const _context: TelemetrySendContext = ctx;
+				const _aborted: boolean = ctx.signal.aborted;
+				const _decision: "env" | "saved" | "default" = ctx.decidedBy;
+				const _interactive: boolean = ctx.interactive;
+				ctx.stderr("Preview");
+				type _EventFields = Expect<
+					Equal<keyof typeof event, "command" | "ci" | "outcome" | "durationMs">
+				>;
 				const _command: ReadonlyArray<string> = event.command;
 				const _outcome: "completed" | "failed" | "handled" = event.outcome;
 				const _numbers: number = event.durationMs;

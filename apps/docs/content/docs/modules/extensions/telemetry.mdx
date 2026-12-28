@@ -15,7 +15,7 @@ With `ACME_TELEMETRY=1`, `acme deploy` passes this event to `send` after the com
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-This Extension is root-only (`{ scope: "root" }`), has no transport of its own, and has no default mode: your `send` function delivers the event, and you choose `"opt-in"` or `"opt-out"`. It prints nothing unless its command runs, so tell users about telemetry and how to turn it off in your own docs.
+This Extension is root-only (`{ scope: "root" }`), has no transport of its own, and has no default mode: your `send` function delivers the event, and you choose `"opt-in"` or `"opt-out"`. The Extension prints nothing outside its own command. Tell users what you collect and how to turn it off.
 
 ## Options
 
@@ -64,7 +64,7 @@ All three subcommands declare a [`.result()`](/docs/api/crust#resultschema) sche
 
 | Field       | Value                                                                                                    |
 | ----------- | -------------------------------------------------------------------------------------------------------- |
-| `sending`   | Whether this run would send events                                                                       |
+| `sending`   | Whether the settings permit calling `send`, before application filtering                                 |
 | `decidedBy` | The first setting that decides, in the order below: `"do-not-track"`, `"env"`, `"saved"`, or `"default"` |
 | `saved`     | `"on"` or `"off"` as saved, `"unreadable"` when the file cannot be read; absent when nothing is saved    |
 | `default`   | `"on"` under `"opt-out"`, `"off"` under `"opt-in"`                                                       |
@@ -105,6 +105,8 @@ An unreadable or invalid file disables sending whenever no environment variable 
 
 The event never includes argument or flag values: `command` contains only the names you defined, never user input.
 
+`durationMs` includes time spent in earlier `postRun` hooks. These run in reverse registration order within a scope. Register `telemetry()` after a slow Extension to exclude that Extension’s `postRun` time.
+
 ### What the outcome covers
 
 - `completed`: the Command Action finished, or an actionless leaf command completed.
@@ -115,7 +117,20 @@ Routing and argv syntax errors (unknown commands or flags), the `telemetry` comm
 
 ### Delivery
 
-Crust waits up to one second for `send`, then aborts its `signal` with a `TimeoutError`. Pass `signal` to `fetch` or your transport so work stops on timeout. Delivery failures never change the command's outcome or exit code.
+The second argument to `send(event, ctx)` is a `TelemetrySendContext` from `crustjs/extensions`. These fields stay out of `JSON.stringify(event)`.
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetrySendContext"
+/>
+
+`ctx.decidedBy` is `"env"`, `"saved"` or `"default"`. A blocking setting such as `DO_NOT_TRACK=1` prevents the call entirely. `ctx.interactive` is false under `run()`, redirected streams and renderers that disable interaction, such as `--json`. Crust doesn't filter on interactivity or CI: return early in `send` to skip those runs.
+
+For example, to preview events locally instead of delivering them, supply this callback:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#preview</include>
+
+After `timeoutMs` (default 1000), Crust stops waiting and aborts `ctx.signal`. This deadline covers the callback, not the command or preference lookup. Pass the signal to your transport. Pending work such as a stalled TLS handshake in Node’s `fetch` can keep the process alive even after the promise rejects. Delivery failures don't change the command's outcome or exit code.
 
 ## Not slowing commands down
 

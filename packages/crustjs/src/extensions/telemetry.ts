@@ -1,5 +1,5 @@
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
-import { isCI } from "@crustjs/utils/terminal";
+import { getTerminalIO, isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
 import type {
@@ -16,7 +16,7 @@ import type {
 } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { declareResult } from "../parsing/schema.ts";
-import type { NoKeys } from "../types.ts";
+import type { NoKeys, OutputStream } from "../types.ts";
 
 const TELEMETRY = "crust:telemetry";
 
@@ -30,6 +30,18 @@ export interface TelemetryEvent {
 	readonly durationMs: number;
 	/** Whether `CI` is set to something other than empty, `0`, or `false`. */
 	readonly ci: boolean;
+}
+
+/** Delivery controls for this invocation. Not part of the usage event. */
+export interface TelemetrySendContext {
+	/** Aborted with a `TimeoutError` at the delivery deadline, independent of command cancellation. */
+	readonly signal: AbortSignal;
+	/** All three invocation streams are terminals and the renderer permits interaction. Independent of `event.ci`. */
+	readonly interactive: boolean;
+	/** The invocation's standard error stream, for notices or local previews. */
+	readonly stderr: OutputStream;
+	/** Which setting permitted delivery: the app's variable, the saved choice or the opt-out default. */
+	readonly decidedBy: "env" | "saved" | "default";
 }
 
 export interface TelemetryOptions {
@@ -53,18 +65,20 @@ export interface TelemetryOptions {
 	 */
 	commandName?: string | undefined;
 	/**
-	 * Delivers one event. Waited for at most 1 second, when `signal` aborts with a `TimeoutError`;
-	 * pass `signal` to the request so it ends too, or it keeps the process alive. Failures are ignored.
+	 * Milliseconds to wait for `send` before aborting its signal and continuing.
+	 * @default 1000
 	 */
-	send: (event: TelemetryEvent, options: { readonly signal: AbortSignal }) => Promise<void>;
+	timeoutMs?: number | undefined;
+	/** Delivers or filters one event. Honor the signal to release pending work. Failures are ignored. */
+	send: (event: TelemetryEvent, ctx: TelemetrySendContext) => Promise<void>;
 }
 
 /** What the `telemetry` command prints under `--json` and returns as its result. */
 export interface TelemetryStatus {
-	/** Whether an invocation settling now, with this environment, would send its event. */
+	/** Whether the settings allow Crust to call `send`, before application filtering. */
 	readonly sending: boolean;
 	/** The first setting that decides: `DO_NOT_TRACK`, the app's variable, the saved choice, or `enabled`. */
-	readonly decidedBy: "do-not-track" | "env" | "saved" | "default";
+	readonly decidedBy: "do-not-track" | TelemetrySendContext["decidedBy"];
 	/** The saved choice; `"unreadable"` when the file cannot be read, absent when nothing is saved. */
 	readonly saved?: SavedSetting;
 	/** `"on"` under `"opt-out"`, `"off"` under `"opt-in"`. */
@@ -76,7 +90,7 @@ export type SavedSetting = "on" | "off" | "unreadable";
 const STATUS_JSON_SCHEMA = {
 	type: "object",
 	properties: {
-		sending: { type: "boolean", description: "Whether this run would send events" },
+		sending: { type: "boolean", description: "Whether the settings allow telemetry" },
 		decidedBy: {
 			type: "string",
 			enum: ["do-not-track", "env", "saved", "default"],
@@ -144,7 +158,7 @@ interface TelemetryExtension {
 	readonly id: typeof TELEMETRY;
 }
 
-const SEND_TIMEOUT_MS = 1000;
+const DEFAULT_TIMEOUT_MS = 1000;
 
 /** Per invocation: `performance.now()` when this Extension's `setup` ran. */
 const startedAt = /* @__PURE__ */ new WeakMap<ExtensionContext, number>();
@@ -157,7 +171,10 @@ const startedAt = /* @__PURE__ */ new WeakMap<ExtensionContext, number>();
 async function decide(
 	options: TelemetryOptions,
 	readSaved: () => Promise<SavedSetting | undefined>,
-): Promise<Pick<TelemetryStatus, "sending" | "decidedBy">> {
+): Promise<
+	| { sending: false; decidedBy: "do-not-track" }
+	| { sending: boolean; decidedBy: TelemetrySendContext["decidedBy"] }
+> {
 	const doNotTrack = process.env.DO_NOT_TRACK;
 	if (doNotTrack && doNotTrack !== "0") {
 		return { sending: false, decidedBy: "do-not-track" };
@@ -209,12 +226,12 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 			.action(report(change))
 			.print(formatStatus(change));
 	return defineCommand(name, {
-		description: "Show whether usage telemetry is sent, and why (shorthand for `status`)",
+		description: "Show whether usage telemetry is enabled, and why (shorthand for `status`)",
 	})
 		.add(
 			subcommand(
 				"status",
-				"Show whether usage telemetry is sent and which setting decides it",
+				"Show whether usage telemetry is enabled and which setting decides it",
 				undefined,
 			),
 			subcommand("enable", "Save a preference to send usage telemetry", "on"),
@@ -251,7 +268,7 @@ const telemetryFactory: ExtensionFactory<
 				if (ctx.commandPath[1] === commandName) {
 					return;
 				}
-				const { sending } = await decide(options, async () => {
+				const { sending, decidedBy } = await decide(options, async () => {
 					// Loaded only when neither variable decides, keeping it out of every CLI's startup.
 					const { readSavedSetting, settingStore } = await import("./telemetry-setting.ts");
 					return readSavedSetting(settingStore(ctx.commandPath[0]));
@@ -271,10 +288,22 @@ const telemetryFactory: ExtensionFactory<
 				const timer = setTimeout(() => {
 					deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError"));
 					timeout.resolve();
-				}, SEND_TIMEOUT_MS);
+				}, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 				try {
 					// The race stops the wait even when `send` ignores the signal.
-					await Promise.race([options.send(event, { signal: deadline.signal }), timeout.promise]);
+					await Promise.race([
+						options.send(event, {
+							signal: deadline.signal,
+							interactive:
+								ctx.stdin.isTTY &&
+								ctx.stdout.isTTY &&
+								ctx.stderr.isTTY &&
+								getTerminalIO()?.interactive !== false,
+							stderr: ctx.stderr,
+							decidedBy,
+						}),
+						timeout.promise,
+					]);
 				} catch {
 					// Telemetry never changes the invocation's outcome.
 				} finally {
