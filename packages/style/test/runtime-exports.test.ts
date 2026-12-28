@@ -1,15 +1,10 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
-import { bold, createStyle, pipe, red } from "../src/index.ts";
-
-const originalStdoutIsTTY = process.stdout.isTTY;
+import { stubStdout } from "./support/stub-stdout.ts";
 
 afterEach(() => {
 	vi.unstubAllEnvs();
-	Object.defineProperty(process.stdout, "isTTY", {
-		configurable: true,
-		value: originalStdoutIsTTY,
-	});
+	vi.restoreAllMocks();
 });
 
 it.each([
@@ -21,12 +16,13 @@ it.each([
 	{ isTTY: true, forceColor: "0", ansi: false, colors: false },
 ])(
 	"bare functions and stored pipes use live stdout settings: %j",
-	({ isTTY, noColor, forceColor, term, ansi, colors }) => {
+	async ({ isTTY, noColor, forceColor, term, ansi, colors }) => {
+		stubStdout(isTTY);
+		const { bold, createStyle, pipe, red } = await import("../src/index.ts");
 		const error = pipe(red, bold);
 		vi.stubEnv("NO_COLOR", noColor);
 		vi.stubEnv("FORCE_COLOR", forceColor);
 		vi.stubEnv("TERM", term);
-		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: isTTY });
 
 		expect(bold(42)).toBe(ansi ? "\u001b[1m42\u001b[22m" : "42");
 		expect(red`count: ${42}`).toBe(colors ? "\u001b[31mcount: 42\u001b[39m" : "count: 42");
@@ -37,5 +33,10 @@ it.each([
 			expect(style(undefined)).toBe("");
 			expect(style("")).toBe("");
 		}
+		// The terminal answer is kept, and the environment is read again.
+		vi.mocked(process.getBuiltinModule("node:tty").isatty).mockReturnValue(!isTTY);
+		expect(bold(42)).toBe(ansi ? "\u001b[1m42\u001b[22m" : "42");
+		vi.stubEnv("FORCE_COLOR", ansi ? "0" : "1");
+		expect(bold(42)).toBe(ansi ? "42" : "\u001b[1m42\u001b[22m");
 	},
 );

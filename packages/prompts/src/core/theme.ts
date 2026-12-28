@@ -23,7 +23,7 @@ function themeFromStyle(paint: (style: StyleFn) => StyleFn): PromptTheme {
 /**
  * Uses `@crustjs/style` color functions for ANSI output that respects
  * terminal capability detection (NO_COLOR, non-TTY graceful degradation).
- * Its TTY check reads `process.stdout`; prompts fill unset theme slots
+ * Its TTY check asks file descriptor 1; prompts fill unset theme slots
  * with these styles detected from their own output stream instead.
  */
 export const defaultTheme: PromptTheme = /* @__PURE__ */ themeFromStyle((style) => style);

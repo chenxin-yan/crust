@@ -26,8 +26,8 @@ export type ColorInput = ColorString | readonly [r: number, g: number, b: number
  * Color emission mode for configured styles.
  *
  * - `"auto"` — Read the environment on resolution: colors are emitted
- *   when the selected output (`process.stdout` when omitted) is a TTY, `TERM` is not `dumb`, and `NO_COLOR` is not
- *   set (or is empty); non-color modifiers (bold, italic, etc.) follow
+ *   when the selected output (file descriptor 1 when omitted) is a TTY, `TERM` is not `dumb`, and
+ *   `NO_COLOR` is not set (or is empty); non-color modifiers (bold, italic, etc.) follow
  *   TTY and `TERM=dumb` only and are **not** affected by `NO_COLOR`. `FORCE_COLOR`, when set, decides
  *   unconditionally for both (the all-ANSI switch).
  * - `"always"` — Always emit ANSI codes regardless of terminal detection.
@@ -84,7 +84,7 @@ export interface StyleOptions {
 	readonly mode?: ColorMode | undefined;
 	/**
 	 * The stream the styled text is written to, such as `process.stderr` or an invocation's
-	 * `stderr`: in `"auto"` mode it decides instead of `process.stdout`, and is a terminal only
+	 * `stderr`: in `"auto"` mode it decides instead of file descriptor 1, and is a terminal only
 	 * when its `isTTY` is `true` (a Node.js stream that is no terminal reports `undefined`).
 	 */
 	readonly output?:

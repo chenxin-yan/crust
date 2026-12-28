@@ -1,5 +1,5 @@
 // Runs a command in Bun's pseudo-terminal and prints the bytes the terminal received;
-// test/spinner-terminal.test.ts spawns this with bun and owns every assertion.
+// tests spawn this with bun and own every assertion.
 // Node has no built-in PTY, and the test runner lives on Node.
 // Usage: bun run-in-terminal.ts <columns> <command...>
 const [columns, ...command] = process.argv.slice(2);

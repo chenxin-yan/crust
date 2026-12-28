@@ -18,7 +18,7 @@ export interface RenderHelpOptions {
 	readonly columns?: number | undefined;
 	/**
 	 * The stream the help is written to, such as `process.stderr` or an invocation's `stdout`: its
-	 * `isTTY` decides whether the text goes to a terminal, in place of `process.stdout`'s, and only
+	 * `isTTY` decides whether the text goes to a terminal, in place of file descriptor 1, and only
 	 * `true` counts. The color environment variables, such as `FORCE_COLOR`, still apply.
 	 */
 	readonly output?:

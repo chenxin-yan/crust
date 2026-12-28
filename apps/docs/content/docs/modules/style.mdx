@@ -42,7 +42,7 @@ console.log(ocean("Sea"), coral(" Reef "), fg("rebeccapurple")("Sky"));
 
 ## Color control
 
-By default, styles and stored pipes check stdout and the environment each time you call them. To target another stream or fix settings, use `createStyle(options)`. It reads the settings once and returns a composer with the same argument order as `pipe`:
+By default, styles and stored pipes check the environment each time you call them, and whether stdout is a terminal once per loaded copy of the package. If a host replaces stdout later, pass `output`. To target another stream or fix settings, use `createStyle(options)`. It reads the settings once and returns a composer with the same argument order as `pipe`:
 
 <include lang="ts">../../../examples/modules/style.ts#control</include>
 
@@ -52,7 +52,7 @@ By default, styles and stored pipes check stdout and the environment each time y
 
 - `FORCE_COLOR=0` or `FORCE_COLOR=false` disables all ANSI.
 - Any other `FORCE_COLOR` value (including `""`) forces ANSI and overrides `NO_COLOR`, `TERM=dumb` and TTY detection. Levels `1`, `2` and `3` select 16-color, 256-color and truecolor; other values detect depth from `COLORTERM` and `TERM`.
-- Without `FORCE_COLOR`, only `output.isTTY === true` enables ANSI, and `TERM=dumb` disables it. A non-empty `NO_COLOR` disables only colors, not modifiers or hyperlinks.
+- Without `FORCE_COLOR`, only a terminal enables ANSI: `output.isTTY === true`, or without `output`, file descriptor 1. Setting `process.stdout.isTTY` has no effect. `TERM=dumb` disables ANSI. A non-empty `NO_COLOR` disables only colors, not modifiers or hyperlinks.
 
 ## Hyperlinks (OSC 8)
 

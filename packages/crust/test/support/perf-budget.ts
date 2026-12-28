@@ -1,7 +1,7 @@
 // Budgets for what a package costs a CLI built from it: the text of a minified bundle, the
 // modules a built CLI loads for one command line, and what a module imports at startup. A test
 // states a budget as a contract; `name` heads every failure message.
-// Keep this helper free of workspace imports: Style and TUI build no other packages first.
+// Keep this helper free of workspace imports: a package builds only its own dependencies first.
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isBuiltin } from "node:module";

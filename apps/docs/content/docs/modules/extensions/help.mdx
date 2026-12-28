@@ -122,5 +122,5 @@ const text = await renderHelp(await snapshot(app));
 `renderHelp(command, path?, options?)` returns the help text for a Command Snapshot without running the app. It does not write to a stream.
 
 - `path`: command path shown in the output. Defaults to `[meta.name]`.
-- `options.output`: the stream you plan to write to, such as `process.stderr`. Its `isTTY` controls terminal styling instead of `process.stdout.isTTY`. [Color environment variables](/docs/modules/style#color-control) still apply.
+- `options.output`: the stream you plan to write to, such as `process.stderr`. Its `isTTY` controls terminal styling. Without `output`, help is styled when file descriptor 1 is a terminal. [Color environment variables](/docs/modules/style#color-control) still apply.
 - `options.columns`: wrap width for descriptions. Falls back to `options.output.columns`, or no wrapping if neither is set.

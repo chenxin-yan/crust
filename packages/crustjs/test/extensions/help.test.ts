@@ -1,4 +1,5 @@
 import { PassThrough } from "node:stream";
+import { isatty } from "node:tty";
 import { stripVTControlCharacters as stripAnsi } from "node:util";
 
 import { parseJsonText } from "@crustjs/utils/json";
@@ -539,7 +540,10 @@ describe("help", () => {
 				]),
 			),
 		);
-		expect(await renderHelp(snapshot)).toContain("Templates:\n  vue-ts");
+		// On a terminal, where NO_COLOR alone removes the blue and keeps the bold title.
+		expect(await renderHelp(snapshot, undefined, { output: { isTTY: true } })).toContain(
+			"Templates:\u001b[22m\n  vue-ts",
+		);
 	});
 
 	it("moves descriptions below their labels when fewer than 16 columns are left for them", async () => {
@@ -692,30 +696,20 @@ describe("help", () => {
 		});
 	});
 
-	it("styles standalone help for process.stdout, and for a given stream instead", async () => {
+	it("styles standalone help for descriptor 1, and for a given stream instead", async () => {
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", undefined);
 		vi.stubEnv("TERM", "xterm");
-		const stdoutIsTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
-		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: true });
-		try {
-			const snapshot = await snapshotApp(defineCommand("app").action(() => {}));
-			expect(await renderHelp(snapshot)).toContain("\u001b[1mapp\u001b[22m");
-			expect(await renderHelp(snapshot, undefined, { columns: 50 })).toContain("\u001b[1m");
-			// A redirected Node.js stream reports no `isTTY` at all.
-			expect(await renderHelp(snapshot, undefined, { output: new PassThrough() })).not.toContain(
-				"\u001b[",
-			);
-			expect(await renderHelp(snapshot, undefined, { output: { isTTY: true } })).toContain(
-				"\u001b[1m",
-			);
-		} finally {
-			if (stdoutIsTTY) {
-				Object.defineProperty(process.stdout, "isTTY", stdoutIsTTY);
-			} else {
-				Reflect.deleteProperty(process.stdout, "isTTY");
-			}
-		}
+		const snapshot = await snapshotApp(defineCommand("app").action(() => {}));
+		// A terminal when a thread pool runs these tests from one.
+		expect((await renderHelp(snapshot)).includes("\u001b[")).toBe(isatty(1));
+		// A redirected Node.js stream reports no `isTTY` at all.
+		expect(await renderHelp(snapshot, undefined, { output: new PassThrough() })).not.toContain(
+			"\u001b[",
+		);
+		expect(await renderHelp(snapshot, undefined, { output: { isTTY: true } })).toContain(
+			"\u001b[1mapp\u001b[22m",
+		);
 	});
 
 	it("help that wins over a mistyped flag follows a typed --no-color or --color", async () => {

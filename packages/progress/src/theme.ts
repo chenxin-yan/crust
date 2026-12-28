@@ -25,14 +25,14 @@ function themeFromStyle(paint: (style: StyleFn) => StyleFn): ProgressTheme {
 }
 
 /**
- * Default theme; its TTY check reads `process.stdout`. Spinners fill unset
+ * Default theme; its TTY check asks file descriptor 1. Spinners fill unset
  * theme slots with these styles detected from their own output instead.
  */
 export const defaultTheme: ProgressTheme = /* @__PURE__ */ themeFromStyle((style) => style);
 
 /**
- * {@link defaultTheme} with color support detected from `output` rather than stdout, so a spinner
- * never creates `process.stdout` just to pick its colors.
+ * {@link defaultTheme} with color support detected from `output` rather than stdout, so piping
+ * stdout does not change a spinner on stderr.
  */
 export function defaultThemeFor(output: { readonly isTTY?: boolean | undefined }): ProgressTheme {
 	// Env is snapshotted once per spinner here; changing it mid-render is not a real use case.

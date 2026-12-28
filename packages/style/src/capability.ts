@@ -1,3 +1,5 @@
+import { isTerminal } from "@crustjs/utils/terminal";
+
 import type { CapabilityOverrides, ColorDepth, StyleOptions } from "./types.ts";
 
 function read<Key extends keyof CapabilityOverrides>(
@@ -8,11 +10,13 @@ function read<Key extends keyof CapabilityOverrides>(
 	return overrides !== undefined && key in overrides ? overrides[key] : environment;
 }
 
-// A given output answers without touching `process.stdout`, which creating costs startup time.
+let stdoutIsTerminal: boolean | undefined;
+
+// Never touches `process.stdout`, which takes Bun about 5 ms to create. Descriptor 1 is asked
+// once: that takes system calls, and every unbound style lands here on each call.
 function readTTY(options: StyleOptions | undefined): boolean {
 	const output = options?.output;
-	// oxlint-disable-next-line crust/no-process-is-tty -- the read `output` replaces; style depends on no package.
-	return (output ? output.isTTY : process.stdout?.isTTY) === true;
+	return output ? output.isTTY === true : (stdoutIsTerminal ??= isTerminal(1));
 }
 
 /** `FORCE_COLOR=0` / `FORCE_COLOR=false` mean "force off"; any other value forces on. */

@@ -21,4 +21,4 @@ Create the composer after applying color policy: it resolves settings once. Pass
 
 `pipe(a, b)(text)` means `b(a(text))`. For bold red text, use `pipe(red, bold)` or `paint(red, bold)` for a configured output. `fg(color)`, `bg(color)` and `link(url)` return styles. Invalid colors and URLs fail even when styling is off.
 
-Do layout separately with `@crustjs/format` if needed. Measure visible columns, not escape bytes. Verify the actual writer with stdout piped and stderr interactive, then reverse them. Pin color overrides in tests. Check plain text with color disabled and that an inner reset doesn't strip the rest of an outer style.
+Do layout separately with `@crustjs/format` if needed. Measure visible columns, not escape bytes. Verify the actual writer with stdout piped and stderr interactive, then reverse them. Pin color in tests with `output`, `mode` or `FORCE_COLOR`: named styles ask file descriptor 1, so stubbing `process.stdout.isTTY` has no effect. Check plain text with color disabled and that an inner reset doesn't strip the rest of an outer style.

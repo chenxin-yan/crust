@@ -14,12 +14,12 @@ import {
 	underline,
 	white,
 } from "../src/index.ts";
+import { stubStdout } from "./support/stub-stdout.ts";
 
 const always = createStyle({ mode: "always" });
 const never = createStyle({ mode: "never" });
 const url = "https://crustjs.com";
 const boldRed = "\u001b[31m\u001b[1mx\u001b[22m\u001b[39m";
-const originalStdout = process.stdout.isTTY;
 const originalStderr = process.stderr.isTTY;
 
 beforeEach(() => {
@@ -30,7 +30,7 @@ beforeEach(() => {
 });
 afterEach(() => {
 	vi.unstubAllEnvs();
-	Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: originalStdout });
+	vi.restoreAllMocks();
 	Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: originalStderr });
 });
 
@@ -81,16 +81,20 @@ describe("pipe", () => {
 });
 
 describe("createStyle", () => {
-	it.each([true, false])("binds every nested built-in to stderr (TTY: %s), not stdout", (isTTY) => {
-		Object.defineProperty(process.stdout, "isTTY", { configurable: true, value: !isTTY });
-		Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: isTTY });
-		const nested = pipe(pipe(bold, red), pipe(bg("#00ff88"), link(url)));
-		const paint = createStyle({ output: process.stderr });
-		const styled =
-			"\u001b]8;;https://crustjs.com\u001b\\\u001b[48;5;48m\u001b[31m\u001b[1mx\u001b[22m\u001b[39m\u001b[49m\u001b]8;;\u001b\\";
-		expect(paint(nested)("x")).toBe(isTTY ? styled : "x");
-		expect(nested("x")).toBe(isTTY ? "x" : styled);
-	});
+	it.each([true, false])(
+		"binds every nested built-in to stderr (TTY: %s), not stdout",
+		async (isTTY) => {
+			stubStdout(!isTTY);
+			const s = await import("../src/index.ts");
+			Object.defineProperty(process.stderr, "isTTY", { configurable: true, value: isTTY });
+			const nested = s.pipe(s.pipe(s.bold, s.red), s.pipe(s.bg("#00ff88"), s.link(url)));
+			const paint = s.createStyle({ output: process.stderr });
+			const styled =
+				"\u001b]8;;https://crustjs.com\u001b\\\u001b[48;5;48m\u001b[31m\u001b[1mx\u001b[22m\u001b[39m\u001b[49m\u001b]8;;\u001b\\";
+			expect(paint(nested)("x")).toBe(isTTY ? styled : "x");
+			expect(nested("x")).toBe(isTTY ? "x" : styled);
+		},
+	);
 
 	it("snapshots the injected output and environment before binding and never writes", () => {
 		const output = { isTTY: true, write: vi.fn() };
