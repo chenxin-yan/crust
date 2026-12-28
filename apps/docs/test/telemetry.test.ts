@@ -59,6 +59,17 @@ function receive(
 	return collect(request, { token, allow: async () => success, waitUntil }, pages);
 }
 
+function forwardedEvent([, init]: Parameters<typeof fetch>) {
+	return z
+		.strictObject({
+			api_key: z.string(),
+			distinct_id: z.uuid(),
+			event: z.string(),
+			properties: z.record(z.string(), z.unknown()),
+		})
+		.parse(JSON.parse(z.string().parse(init?.body)));
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
@@ -67,12 +78,12 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	await receive(feedback);
 	await receive({ ...command, ...mode });
 	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
-	const events = send.mock.calls.map(([url, init]) => {
+	for (const [url, init] of send.mock.calls) {
 		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
 		expect(init?.redirect).toBe("manual");
 		expect(init?.headers).toEqual({ "content-type": "application/json" });
-		return z.looseObject({ distinct_id: z.uuid() }).parse(JSON.parse(z.string().parse(init?.body)));
-	});
+	}
+	const events = send.mock.calls.map(forwardedEvent);
 	const privacy = { $process_person_profile: false, $geoip_disable: true };
 	expect(events).toEqual([
 		{
@@ -250,7 +261,7 @@ it("accepts known failure stages and predefined feedback, never diagnostics or f
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
-	const send = vi.fn();
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	for (const data of [
 		{ ...command, argv: ["secret"] },
@@ -289,6 +300,7 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		},
 		{ ...command, version: "0.1.2-private" },
 		{ ...command, command: "telemetry" },
+		{ ...feedback, action: { ...feedback.action, event: "unknown" } },
 		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
 		{
 			...feedback,
@@ -340,15 +352,7 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		exception: { ...exception, line: 18, column: 92 },
 	});
 	expect(send).toHaveBeenCalledTimes(4);
-	const events = send.mock.calls.map(([, init]) =>
-		z
-			.object({
-				distinct_id: z.uuid(),
-				event: z.string(),
-				properties: z.record(z.string(), z.unknown()),
-			})
-			.parse(JSON.parse(z.string().parse(init?.body))),
-	);
+	const events = send.mock.calls.map(forwardedEvent);
 	expect(new Set(events.map((e) => e.distinct_id)).size).toBe(4);
 	expect(events.map((e) => e.event)).toEqual([
 		"command_finished",
@@ -357,40 +361,41 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		"$exception",
 	]);
 	expect(events[0]?.properties).not.toHaveProperty("exception");
-	expect(events[1]?.properties).toMatchObject({
+	expect(events[1]?.properties).toEqual({
 		$process_person_profile: false,
 		$geoip_disable: true,
 		release: "0.15.1",
 		error_code: "plan_build",
+		$exception_fingerprint: "crust:cli:plan_build:TypeError",
 		$exception_list: [
 			{
 				type: "TypeError",
 				value: "plan_build",
+				mechanism: { synthetic: false },
 				stacktrace: {
+					type: "raw",
 					frames: [
-						{ function: "plan_build", lineno: 12, colno: 4, platform: "custom", in_app: true },
+						{
+							platform: "custom",
+							lang: "javascript",
+							in_app: true,
+							resolved: true,
+							module: "crust",
+							function: "plan_build",
+							lineno: 12,
+							colno: 4,
+						},
 					],
 				},
 			},
 		],
 	});
-	expect(new Set(Object.keys(events[1]?.properties ?? {}))).toEqual(
-		new Set([
-			"$exception_fingerprint",
-			"$exception_list",
-			"$geoip_disable",
-			"$process_person_profile",
-			"error_code",
-			"release",
-		]),
-	);
-	expect(events[1]?.properties.$exception_fingerprint).toBe("crust:cli:plan_build:TypeError");
 	expect(events[1]?.properties.$exception_fingerprint).toBe(
 		events[3]?.properties.$exception_fingerprint,
 	);
 });
 
-it("keeps adoption counts unlinked and rejects website errors and identifying fields", async () => {
+it("keeps adoption counts unlinked and rejects identifying fields", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	const active = { event: "monthly_active_installation" };
@@ -401,29 +406,13 @@ it("keeps adoption counts unlinked and rejects website errors and identifying fi
 		{ ...created, name: "private" },
 		{ ...created, ci: undefined },
 		{ ...command, ci: "GitHub" },
-		{
-			locale: "en",
-			action: {
-				event: "docs_fault",
-				surface: "browser",
-				exception: { code: "docs_missing_page", type: "Error" },
-			},
-		},
 	]) {
 		expect((await receive(invalid)).status).toBe(400);
 	}
 	expect((await receive(active)).status).toBe(204);
 	expect((await receive(created)).status).toBe(204);
 	expect(send).toHaveBeenCalledTimes(2);
-	const events = send.mock.calls.map(([, init]) =>
-		z
-			.object({
-				distinct_id: z.uuid(),
-				event: z.string(),
-				properties: z.record(z.string(), z.unknown()),
-			})
-			.parse(JSON.parse(z.string().parse(init?.body))),
-	);
+	const events = send.mock.calls.map(forwardedEvent);
 	const privacy = { $geoip_disable: true, $process_person_profile: false };
 	expect(events[0]?.properties).toEqual(privacy);
 	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });

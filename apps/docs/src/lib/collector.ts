@@ -5,15 +5,11 @@ import type { telemetryBindings } from "@/worker/bindings.server";
 
 import { i18n } from "./locales";
 
-const nativeType = z.enum(["ReferenceError", "TypeError", "RangeError"]);
-const position = {
-	line: z.int().positive().max(10_000_000),
-	column: z.int().positive().max(10_000_000),
-};
 const cliFault = z.strictObject({
 	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
-	type: nativeType,
-	...position,
+	type: z.enum(["ReferenceError", "TypeError", "RangeError"]),
+	line: z.int().positive().max(10_000_000),
+	column: z.int().positive().max(10_000_000),
 });
 const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
 const locale = z.enum(i18n.languages);
@@ -161,44 +157,41 @@ const build = command
 			v.targets.every((t) => names.includes(t))
 		);
 	});
-const payload = z
-	.union([
-		z.strictObject({ locale, action: docs }),
-		z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
-		z.strictObject({ event: z.literal("monthly_active_installation") }),
-		command,
-		publish,
-		publish.extend({ runtime, artifact }),
-		build,
-	])
+
+const commandFinished = z
+	.union([command, publish, publish.extend({ runtime, artifact }), build])
 	.refine((event) => {
-		if ("action" in event || event.event !== "command_finished") {
-			return true;
+		if (event.outcome !== "failed") {
+			return !event.exception && !event.failure_stage;
 		}
-		if (event.outcome === "failed") {
-			if (event.exception) {
-				const { code } = event.exception;
-				if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
-					return false;
-				}
-			}
-			const stage = event.failure_stage;
-			if (!stage) {
+		if (event.exception) {
+			const { code } = event.exception;
+			if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
 				return false;
 			}
-			if (stage === "command") {
-				return true;
-			}
-			if (stage === "combine") {
-				return event.command === "combine";
-			}
-			if (stage === "publish" || stage === "registry") {
-				return event.command === "publish";
-			}
-			return event.command === "build";
 		}
-		return !event.exception && !event.failure_stage;
+		const stage = event.failure_stage;
+		if (!stage) {
+			return false;
+		}
+		if (stage === "command") {
+			return true;
+		}
+		if (stage === "combine") {
+			return event.command === "combine";
+		}
+		if (stage === "publish" || stage === "registry") {
+			return event.command === "publish";
+		}
+		return event.command === "build";
 	});
+
+const payload = z.union([
+	z.strictObject({ locale, action: docs }),
+	z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
+	z.strictObject({ event: z.literal("monthly_active_installation") }),
+	commandFinished,
+]);
 
 // Bound the actual input, including requests with no Content-Length.
 async function readEvent(request: Request) {
@@ -249,6 +242,8 @@ export async function collect(
 	if (!data) {
 		return new Response(null, { status: 400 });
 	}
+
+	const send = sender(token, waitUntil);
 	if ("action" in data) {
 		const { action } = data;
 		if ("page" in action && action.page !== "/" && !pages.has(action.page)) {
@@ -260,11 +255,7 @@ export async function collect(
 		) {
 			return new Response(null, { status: 400 });
 		}
-	}
-
-	const send = sender(token, waitUntil);
-	if ("action" in data) {
-		const { event, ...properties } = data.action;
+		const { event, ...properties } = action;
 		send(event, { ...properties, locale: data.locale });
 	} else if (data.event === "command_finished") {
 		const { event, exception, ...properties } = data;

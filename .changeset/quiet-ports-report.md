@@ -2,4 +2,6 @@
 "@crustjs/cli": patch
 ---
 
-Report anonymous usage for `crust build`, `combine` and `publish` by default, including the first run, CI, pipelines and JSON mode. The first interactive run outside CI shows a notice. Outside CI, the CLI and `create-crust` share a local marker to count active installations once per UTC month without sending an installation ID. Use `crust telemetry disable`, `CRUST_TELEMETRY=0` or `DO_NOT_TRACK=1` to opt out. This does not instrument CLIs built with Crust.
+`crust build`, `combine` and `publish` now send [anonymous telemetry](https://crustjs.com/docs/telemetry) by default from the first run, including CI, pipelines and JSON mode. Set `CRUST_TELEMETRY=0` or `DO_NOT_TRACK=1` before running, or use `crust telemetry disable` to opt out of both `crust` and `create-crust`. The first interactive run outside CI shows a notice.
+
+Reports include the host platform and runtime, command outcome, timings, build settings, output size, publish mode and failure stage. Unexpected Crust faults can include a diagnostic code, error type and location in Crust, but not error messages, paths, source text or stack traces. Outside CI, both tools share a monthly activity count without sending an installation ID. CLIs you build with Crust do not send this telemetry.

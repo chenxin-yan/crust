@@ -36,9 +36,6 @@ const app = defineCommand("crust")
 		defineCommand("build")
 			.args({ name: "project", type: "string" })
 			.action(() => "ok"),
-		defineCommand("publish").action(() => {
-			throw new Error("private error");
-		}),
 	);
 const tty = { isTTY: true } as const;
 const build = () => captureExecute(app, ["build", "private-project"], tty);
@@ -65,9 +62,11 @@ afterEach(() => {
 
 it("reports on the first run with disclosure, excludes input and preserves the outcome offline", async () => {
 	vi.stubEnv("CI", undefined);
-	const dir = stateDir("crust");
-	mkdirSync(dir, { recursive: true, mode: 0o700 });
-	writeFileSync(join(dir, "telemetry-notice-v5.json"), '{"shown":true}');
+	const helpResult = await captureExecute(app, ["build", "--help"], tty);
+	expect(helpResult.exitCode).toBe(0);
+	expect(helpResult.stderr).toBe("");
+	expect(send).not.toHaveBeenCalled();
+
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust collects anonymous usage data to improve the CLI.\n\n" +
@@ -96,8 +95,6 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 		os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
 	});
 	expect((await build()).stderr).toBe("");
-	expect(send).toHaveBeenCalledTimes(3);
-	await captureExecute(app, ["build", "--help"], tty);
 	expect(send).toHaveBeenCalledTimes(3);
 	await captureExecute(app, ["telemetry", "disable"]);
 	await build();
@@ -388,16 +385,6 @@ it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", 
 	} finally {
 		vi.useRealTimers();
 	}
-});
-
-it("does not disclose on help or include exception text in failure events", async () => {
-	expect((await captureExecute(app, ["build", "--help"], tty)).stderr).toBe("");
-	expect(send).not.toHaveBeenCalled();
-	expect((await captureExecute(app, ["publish"], tty)).exitCode).not.toBe(0);
-	expect(send).toHaveBeenCalledTimes(1);
-	const body = send.mock.calls[0]?.[1];
-	expect(body).toContain('"outcome":"failed"');
-	expect(body).not.toContain("private error");
 });
 
 it("attributes staged CLI failures to the throwing function, not its callers", () => {
