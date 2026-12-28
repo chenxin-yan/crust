@@ -73,6 +73,27 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	expect(send).toHaveBeenCalledTimes(1);
 });
 
+it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", async () => {
+	await build(); // Show the notice first.
+	const started = Promise.withResolvers<AbortSignal>();
+	send.mockImplementationOnce((_url, _body, signal) => {
+		started.resolve(signal);
+		return new Promise<void>(() => {});
+	});
+	vi.useFakeTimers();
+	try {
+		const result = build();
+		const signal = await started.promise;
+		await vi.advanceTimersByTimeAsync(249);
+		expect(signal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(signal.reason).toMatchObject({ name: "TimeoutError" });
+		expect((await result).exitCode).toBe(0);
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it("does not disclose on help or include exception text in failure events", async () => {
 	expect((await captureExecute(app, ["build", "--help"], tty)).stderr).toBe("");
 	await build();

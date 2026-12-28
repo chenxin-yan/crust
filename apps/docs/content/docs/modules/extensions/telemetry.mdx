@@ -17,8 +17,6 @@ With `ACME_TELEMETRY=1`, `acme deploy` passes this event to `send` after the com
 
 This Extension is root-only (`{ scope: "root" }`), has no transport of its own, and has no default mode: your `send` function delivers the event, and you choose `"opt-in"` or `"opt-out"`. The Extension prints nothing outside its own command. Tell users what you collect and how to turn it off.
 
-In this example, set both `ACME_TELEMETRY=1` and `ACME_TELEMETRY_PREVIEW=1` to preview the event on an interactive terminal instead of sending it. The preview is application code, not a built-in setting.
-
 ## Options
 
 <auto-type-table
@@ -127,6 +125,10 @@ The second argument to `send(event, ctx)` is a `TelemetrySendContext` from `crus
 />
 
 `ctx.decidedBy` is `"env"`, `"saved"` or `"default"`. A blocking setting such as `DO_NOT_TRACK=1` prevents the call entirely. `ctx.interactive` is false under `run()`, redirected streams and renderers that disable interaction, such as `--json`. Crust doesn't filter on interactivity or CI: return early in `send` to skip those runs.
+
+For example, to preview events locally instead of delivering them, supply this callback:
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#preview</include>
 
 After `timeoutMs` (default 1000), Crust stops waiting and aborts `ctx.signal`. This deadline covers the callback, not the command or preference lookup. Pass the signal to your transport. Pending work such as a stalled TLS handshake in Node’s `fetch` can keep the process alive even after the promise rejects. Delivery failures don't change the command's outcome or exit code.
 

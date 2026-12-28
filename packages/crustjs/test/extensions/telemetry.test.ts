@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -20,6 +21,7 @@ import { readSavedSetting, settingStore } from "../../src/extensions/telemetry-s
 import { telemetry } from "../../src/extensions/telemetry.ts";
 import type { TelemetryEvent, TelemetryOptions } from "../../src/extensions/telemetry.ts";
 import { run, defineCommand } from "../../src/index.ts";
+import { executeInProcess } from "../../src/testing/capture.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import type { CapturedExecute } from "../../src/testing/index.ts";
 import { defined } from "../support/helpers.ts";
@@ -135,6 +137,22 @@ describe("telemetry", () => {
 				stderr: "interactive=false ci=true\n",
 			});
 			expect((await run(app, [])).stderr).toBe("interactive=false ci=true\n");
+		});
+
+		it.each(["stdout", "stderr"])("is noninteractive with only %s redirected", async (pipe) => {
+			const send = recorder();
+			const app = defineCommand("acme")
+				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
+				.action(() => {});
+			await executeInProcess(app, {
+				argv: [],
+				io: {
+					stdin: Object.assign(Readable.from([]), { isTTY: true }),
+					stdout: { isTTY: pipe !== "stdout", write() {} },
+					stderr: { isTTY: pipe !== "stderr", write() {} },
+				},
+			});
+			expect(send.mock.calls[0]?.[1].interactive).toBe(false);
 		});
 
 		it("measures from setup to postRun", async () => {
@@ -311,37 +329,6 @@ describe("telemetry", () => {
 			}
 			expect(throwing).toHaveBeenCalledTimes(2);
 			expect(rejecting).toHaveBeenCalledTimes(2);
-		});
-
-		it("applies timeoutMs to both the signal and the wait for an uncooperative sender", async () => {
-			vi.stubEnv(ENV, "1");
-			const started = Promise.withResolvers<AbortSignal>();
-			const app = defineCommand("acme")
-				.extend(
-					telemetry({
-						env: ENV,
-						enabled: "opt-in",
-						timeoutMs: 250,
-						send: (_event, { signal }) => {
-							started.resolve(signal);
-							return new Promise<void>(() => {});
-						},
-					}),
-				)
-				.action(() => "ok");
-
-			vi.useFakeTimers();
-			try {
-				const result = captureExecute(app, []);
-				const signal = await started.promise;
-				await vi.advanceTimersByTimeAsync(249);
-				expect(signal.aborted).toBe(false);
-				await vi.advanceTimersByTimeAsync(1);
-				expect(signal.reason).toMatchObject({ name: "TimeoutError" });
-				expect((await result).exitCode).toBe(0);
-			} finally {
-				vi.useRealTimers();
-			}
 		});
 
 		it("aborts send's signal and stops waiting after 1 s; a send that ignores it and rejects later stays handled", async () => {
