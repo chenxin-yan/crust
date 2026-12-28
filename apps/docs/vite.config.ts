@@ -1,3 +1,5 @@
+import { spawnSync } from "node:child_process";
+
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -12,8 +14,20 @@ import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
+// A docs deploy can change independently of the CLI release. Never send an
+// arbitrary environment value or a local filesystem path as a build label.
+const revision = spawnSync("git", ["rev-parse", "HEAD"], {
+	cwd: import.meta.dirname,
+	encoding: "utf8",
+	timeout: 3000,
+}).stdout?.trim();
+const docsRelease = revision && /^[a-f0-9]{40}$/.test(revision) ? revision : null;
+
 export default defineConfig(({ mode }) => ({
-	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
+	define: {
+		CRUST_MODULES: JSON.stringify(MODULE_PAGES),
+		CRUST_DOCS_RELEASE: JSON.stringify(docsRelease),
+	},
 	test: {
 		tags: testTags,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists

@@ -33,15 +33,21 @@ export function track(action: DocsEvent) {
 	}).catch(() => undefined);
 }
 
+const reported = new Set<string>();
+
 async function sendFault(error: unknown) {
 	try {
-		if (typeof window === "undefined" || !canTrack()) {
+		if (typeof window === "undefined" || !canTrack() || !CRUST_DOCS_RELEASE) {
 			return;
 		}
 		const exception = await identifyFault(error);
-		const version = CRUST_MODULES.find((pkg) => pkg.slug === "crust")?.version;
-		if (exception && version) {
-			track({ event: "docs_fault", version, surface: "browser", exception });
+		if (exception) {
+			const key = exception.code + ":" + exception.type;
+			if (reported.has(key)) {
+				return;
+			}
+			reported.add(key);
+			track({ event: "docs_fault", release: CRUST_DOCS_RELEASE, surface: "browser", exception });
 		}
 	} catch {
 		// Neither error inspection nor delivery can start a second failure.

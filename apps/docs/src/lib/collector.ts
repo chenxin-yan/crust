@@ -27,7 +27,10 @@ const page = z.string().max(150);
 const docs = z.union([
 	z.strictObject({
 		event: z.literal("docs_fault"),
-		version,
+		release: z
+			.string()
+			.regex(/^[0-9a-f]{40}$/)
+			.refine((value) => value === CRUST_DOCS_RELEASE),
 		surface: z.literal("browser"),
 		exception: docsFault,
 	}),
@@ -276,7 +279,7 @@ export async function collect(
 	if ("action" in data) {
 		const { action, locale: language } = data;
 		if (action.event === "docs_fault") {
-			send("$exception", exceptionProperties(action.exception, action.surface, action.version));
+			send("$exception", exceptionProperties(action.exception, action.surface, action.release));
 		} else {
 			const { event, ...properties } = action;
 			send(event, { ...properties, locale: language });
@@ -318,7 +321,7 @@ export async function reportServerFault(
 	) {
 		return;
 	}
-	const release = CRUST_MODULES.find((pkg) => pkg.slug === "crust")?.version;
+	const release = CRUST_DOCS_RELEASE;
 	const exception = await identifyFault(error);
 	if (
 		release &&
@@ -335,6 +338,7 @@ function sender(token: string, waitUntil: (task: Promise<unknown>) => void) {
 		waitUntil(
 			fetch("https://us.i.posthog.com/i/v0/e/", {
 				method: "POST",
+				// This Worker compatibility date does not support redirect: "error".
 				redirect: "manual",
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({
@@ -369,9 +373,7 @@ function exceptionProperties(
 		surface,
 		release,
 		error_code: code,
-		$exception_fingerprint:
-			`crust:${surface}:${code}:${type}` +
-			("line" in fault ? `:${fault.line}:${fault.column}` : ""),
+		$exception_fingerprint: `crust:${surface}:${code}:${type}`,
 		$exception_list: [
 			{
 				type,

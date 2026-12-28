@@ -69,7 +69,22 @@ const serverLoader = createServerFn({
 	method: "GET",
 })
 	.validator((input: { lang?: string; slugs: Array<string> }) => input)
-	.handler(({ data }) => ownSite("docs_loader", import.meta.url, loadDocument)(data));
+	.handler(async ({ data }) => {
+		try {
+			return await ownSite("docs_loader", import.meta.url, loadDocument)(data);
+		} catch (error) {
+			// Server functions serialize errors before request middleware sees them.
+			try {
+				if (error instanceof Error) {
+					const { reportRequestFault } = await import("@/lib/server-fault.server");
+					reportRequestFault(error);
+				}
+			} catch {
+				// Reporting must never replace the original failure.
+			}
+			throw error;
+		}
+	});
 
 async function loadDocument({ lang, slugs }: { lang?: string; slugs: Array<string> }) {
 	const locale = lang ?? i18n.defaultLanguage;

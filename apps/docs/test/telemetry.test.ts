@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import { failureCategories } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
-import { track } from "../src/lib/analytics";
+import { listenForFaults, reportBrowserFault, track } from "../src/lib/analytics";
 import { collect, reportServerFault } from "../src/lib/collector";
 import { identifyFault, missingPage, ownSite } from "../src/lib/faults";
 
@@ -342,7 +342,11 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		expect((await receive(data)).status).toBe(400);
 	}
 	await receive(failure);
-	await receive({ ...failure, version: "0.15.2" });
+	await receive({
+		...failure,
+		version: "0.15.2",
+		exception: { ...exception, line: 18, column: 92 },
+	});
 	expect(send).toHaveBeenCalledTimes(4);
 	const events = send.mock.calls.map(([, init]) =>
 		z
@@ -418,6 +422,38 @@ it("checks ownership of the first browser frame before reporting its position", 
 		line: 2,
 		column: 3,
 	});
+});
+
+it("deduplicates captured and unhandled browser errors without overriding normal behavior", async () => {
+	const target = new EventTarget();
+	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
+	vi.stubGlobal("window", target);
+	vi.stubGlobal("location", new URL(origin + "/docs?private"));
+	vi.stubGlobal("navigator", {});
+	vi.stubGlobal("fetch", send);
+	const stop = listenForFaults();
+	const error = missingPage("secret");
+	reportBrowserFault(error);
+	expect(
+		target.dispatchEvent(Object.assign(new Event("error", { cancelable: true }), { error })),
+	).toBe(true);
+	const reject = () =>
+		target.dispatchEvent(
+			Object.assign(new Event("unhandledrejection"), { reason: missingPage("secret") }),
+		);
+	reject();
+	await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+	vi.stubGlobal("navigator", { globalPrivacyControl: true });
+	reject();
+	stop();
+	vi.stubGlobal("navigator", {});
+	reject();
+	await Promise.resolve();
+	expect(send).toHaveBeenCalledTimes(1);
+	for (const [, options] of send.mock.calls) {
+		expect(options?.body).toContain("docs_fault");
+		expect(options?.body).not.toMatch(/secret|private/);
+	}
 });
 
 it("keeps server reporting out of the collector and respects privacy signals", async () => {

@@ -1,3 +1,5 @@
+import { firstFrame, containsFrame } from "../../../../packages/crust/src/owned-frame.ts";
+
 // Site labels are code-owned constants, never stack strings or page names.
 export const docsSites = [
 	"docs_home",
@@ -8,6 +10,7 @@ export const docsSites = [
 	"docs_results",
 	"docs_markdown",
 	"docs_index",
+	"docs_render_markdown",
 	"docs_loader",
 ] as const;
 type DocsSite = (typeof docsSites)[number];
@@ -23,6 +26,7 @@ export type Fault =
 const owners = new Map<DocsSite, { file: string; owner: CallableFunction }>();
 const tagged = new WeakSet();
 const seen = new WeakSet();
+const checkedPositions = new Set<string>();
 
 export function ownSite<T extends CallableFunction>(code: DocsSite, file: string, owner: T): T {
 	// Workers may omit import.meta.url. Bind to the registration frame in
@@ -55,92 +59,57 @@ export async function identifyFault(error: unknown): Promise<Fault | undefined> 
 	if (tagged.has(error)) {
 		return { code: "docs_missing_page", type: "Error" };
 	}
-	if (
-		!("message" in error && "stack" in error && "name" in error) ||
-		typeof error.message !== "string" ||
-		typeof error.stack !== "string"
-	) {
+	const frame = firstFrame(error);
+	if (!frame) {
 		return undefined;
 	}
-	const type =
-		Object.getPrototypeOf(error) === TypeError.prototype
-			? "TypeError"
-			: Object.getPrototypeOf(error) === ReferenceError.prototype
-				? "ReferenceError"
-				: Object.getPrototypeOf(error) === RangeError.prototype
-					? "RangeError"
-					: undefined;
-	if (!type || "code" in error || "cause" in error || error.name !== type) {
+	const { file, name, type, line, column } = frame;
+	const candidates = [...owners].filter(([, site]) => site.file === file);
+	if (!candidates.length) {
 		return undefined;
 	}
-	const header = `${type}: ${error.message}\n`;
-	if (!error.stack?.startsWith(header)) {
-		return undefined;
-	}
-	const frame = error.stack.slice(header.length).split("\n", 1)[0]?.trim();
-	const match = /^at (?:async )?(?:([^ (]+) \()?(.+):(\d+):(\d+)\)?$/.exec(frame ?? "");
-	if (!match) {
-		return undefined;
-	}
-	const [, name, file, line, column] = match;
-	for (const [code, site] of owners) {
-		if (site.file !== file) {
-			continue;
-		}
-		if (file.includes("?") || file.includes("#")) {
+	if (typeof window === "undefined") {
+		// Worker source isn't available at runtime. Match only the exact
+		// unminified handler name in the module that registered it.
+		if (
+			!name ||
+			!["serveDocsText", "serveSearchIndex", "loadDocument", "renderMarkdown"].includes(name)
+		) {
 			return undefined;
 		}
-		const row = Number(line);
-		const col = Number(column);
-		if (!Number.isSafeInteger(row) || !Number.isSafeInteger(col) || row < 1 || col < 1) {
-			return undefined;
-		}
-		if (typeof window === "undefined") {
-			// Worker frames have no readable source. Require a named, registered
-			// handler and its own module, not a minified or anonymous frame.
-			if (
-				!name ||
-				site.owner.name !== name ||
-				!["serveDocsText", "serveSearchIndex", "loadDocument"].includes(name)
-			) {
-				continue;
-			}
-		} else {
-			// Only re-read a known public production module, never a URL supplied
-			// by the error. Mixed chunks include dependencies with similar names.
-			const url = new URL(site.file);
-			if (url.origin !== "https://crustjs.com" || !url.pathname.startsWith("/assets/")) {
-				return undefined;
-			}
-			const response = await fetch(site.file, {
-				credentials: "omit",
-				redirect: "error",
-				referrerPolicy: "no-referrer",
-				cache: "force-cache",
-				signal: AbortSignal.timeout(1500),
-			});
-			if (!response.ok) {
-				return undefined;
-			}
-			const source = await response.text();
-			const lines = source.split("\n");
-			const current = lines[row - 1];
-			if (!current || col > current.length) {
-				return undefined;
-			}
-			const offset = lines.slice(0, row - 1).reduce((n, s) => n + s.length + 1, 0) + col - 1;
-			const body = Function.prototype.toString.call(site.owner);
-			const start = source.indexOf(body);
-			if (
-				start < 0 ||
-				offset < start ||
-				offset >= start + body.length ||
-				source.lastIndexOf(body) !== start
-			) {
-				continue;
-			}
-		}
-		return { code, type, line: row, column: col };
+		const matches = candidates.filter(([, site]) => site.owner.name === name);
+		const match = matches[0];
+		return matches.length === 1 && match ? { code: match[0], type, line, column } : undefined;
 	}
-	return undefined;
+	const site = candidates[0]?.[1];
+	if (!site) {
+		return undefined;
+	}
+	// Never fetch a URL from the error. Check only the registered script.
+	const url = new URL(site.file);
+	if (url.origin !== "https://crustjs.com" || !url.pathname.startsWith("/assets/")) {
+		return undefined;
+	}
+	// Bound source lookups per page even if an error loop creates fresh Error objects.
+	const key = `${file}:${line}:${column}:${type}`;
+	if (checkedPositions.has(key) || checkedPositions.size >= 32) {
+		return undefined;
+	}
+	checkedPositions.add(key);
+	const response = await fetch(site.file, {
+		credentials: "omit",
+		redirect: "error",
+		referrerPolicy: "no-referrer",
+		cache: "force-cache",
+		signal: AbortSignal.timeout(1500),
+	});
+	if (!response.ok) {
+		return undefined;
+	}
+	const source = await response.text();
+	const matches = candidates.filter(([, candidate]) =>
+		containsFrame(source, candidate.owner, frame),
+	);
+	const match = matches[0];
+	return matches.length === 1 && match ? { code: match[0], type, line, column } : undefined;
 }

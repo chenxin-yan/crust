@@ -52,6 +52,12 @@ export function serveSearchIndex(locale: string) {
 	}).staticGET();
 }
 
+async function renderMarkdown(page: ReturnType<typeof source.getPages>[number]) {
+	return `# ${page.data.title} (${absoluteUrl(page.url)})
+
+${await page.data.getText("processed")}`;
+}
+
 /** Serves `/llms.txt`, `/llms-full.txt` and each page's Markdown at `<page url>.md`. */
 export const docsLlms = llms(source, {
 	// Sidebar roots are navigation sections, not separately routed llms-full.txt downloads.
@@ -61,9 +67,7 @@ export const docsLlms = llms(source, {
 		return node.type === "root" || !node.type ? `${siteConfig.name} ${name}` : name;
 	},
 	renderUrl: (node) => absoluteUrl(node.url),
-	renderPage: async (page) => `# ${page.data.title} (${absoluteUrl(page.url)})
-
-${await page.data.getText("processed")}`,
+	renderPage: ownSite("docs_render_markdown", import.meta.url, renderMarkdown),
 });
 
 export async function serveDocsText(request: Request) {
