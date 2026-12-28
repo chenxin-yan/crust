@@ -1,4 +1,4 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
@@ -6,15 +6,18 @@ import { useEffect, useRef } from "react";
 
 import { Sky, Terraces } from "@/components/landing/Horizon";
 import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
+import { usePageAnalytics } from "@/lib/analytics";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
 	Brand,
 	redirectToPreferredLocale,
 	roadmapUrl,
+	routeLocale,
 	useLocale,
+	WebsitePrivacyLink,
 } from "@/lib/layout.shared";
-import { i18n, localizedPath } from "@/lib/locales";
+import { localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -34,17 +37,7 @@ export const SCAFFOLD_COMMANDS = {
 export const Route = createFileRoute("/{-$lang}/")({
 	component: Home,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
-	loader: ({ params: { lang } }) => {
-		if (lang === undefined) {
-			return i18n.defaultLanguage;
-		}
-		const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
-		if (!locale) {
-			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
-			throw notFound();
-		}
-		return locale;
-	},
+	loader: ({ params }) => routeLocale(params.lang),
 	head: ({ loaderData: locale }) => {
 		if (!locale) {
 			return {};
@@ -89,7 +82,7 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 					<T>Build CLIs agents can use.</T>
 				</h1>
 				<p>{homeMessages[locale].description}</p>
-				<CopyButton text="npm create crust@latest" />
+				<CopyButton text="npm create crust@latest" placement="hero" />
 			</div>
 			<div className="beacon-scene">
 				<Sky />
@@ -102,6 +95,7 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 }
 
 function Home() {
+	usePageAnalytics("/");
 	const guide = useRef<HTMLDivElement>(null);
 	const locale = useLocale();
 	const options = baseOptions(locale);
@@ -191,7 +185,7 @@ function Home() {
 							</TabsList>
 							{Object.entries(SCAFFOLD_COMMANDS).map(([manager, command]) => (
 								<TabsContent key={manager} value={manager}>
-									<CopyButton text={command} />
+									<CopyButton text={command} placement="tabs" />
 								</TabsContent>
 							))}
 						</Tabs>
@@ -205,6 +199,7 @@ function Home() {
 							<a href={roadmapUrl}>{uiMessages[locale].roadmap}</a>
 							<a href={siteConfig.discordUrl}>Discord</a>
 							<a href={siteConfig.githubUrl}>GitHub</a>
+							<WebsitePrivacyLink />
 						</nav>
 					</div>
 				</footer>

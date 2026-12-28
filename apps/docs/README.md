@@ -1,74 +1,47 @@
-# Crust Docs
+# Crust docs
 
-Documentation site for the Crust CLI framework, built with [Fumadocs](https://fumadocs.vercel.app) + TanStack Start.
+From the repository root:
 
-```bash
-pnpm run dev
+```sh
+pnpm -C apps/docs dev
 ```
 
-## Page structure
+**Keep `GT_API_KEY` out of the dev server environment.** The translation plugin exposes it to the browser during development.
 
-| Page                                       | Start with                                     | Then cover                                                |
-| ------------------------------------------ | ---------------------------------------------- | --------------------------------------------------------- |
-| Module (including the Extensions overview) | Purpose, `## Install`, `## Quick example`      | Main operations, options, failures, advanced uses         |
-| Individual Extension                       | `## Usage`: import, registration, CLI result   | `## Options` if configurable, behavior, errors and limits |
-| Core API                                   | Public signature or type name and what it does | Example where helpful, inputs, result, failure cases      |
-| Guide                                      | The reader's goal                              | Steps in task order. Link to the reference for options.   |
+## Writing docs
 
-Index pages help readers choose. Omit sections that don't apply. Keep shared rules in one place and preserve linked heading IDs.
+Edit English sources only. Update the folder’s `meta.json` and incoming links when moving pages. Preserve linked heading IDs.
 
-- Show the smallest working example and its result. Label partial transcripts.
-- Use sentence case and one idea per paragraph. Use bullets for independent rules and tables for comparisons.
-- Put prerequisites and safety warnings before the step they affect. Keep recovery instructions visible outside collapsed property tables.
+- **Guides:** start with the reader’s goal. Give steps in order and link to the reference for options.
+- **Modules:** start with purpose, installation and a working example. For Extensions, show registration and CLI output.
+- **API references:** show the public signature, inputs, result and failure cases. Use `<auto-type-table path="…" name="…" />` for object shapes. Explain behavior and computed defaults the types can’t express.
 
-## Source-derived references
+Register module pages in [the package registry](src/lib/packages.ts). Omit descriptions from module frontmatter. Keep package descriptions in `package.json` and match them verbatim in [README summaries](../../scripts/package-descriptions.test.ts).
 
-- Use `<auto-type-table path="…" name="…" />` for object shapes, pointing from the MDX page to the owning declaration. Do not commit generator caches.
-- Property tables can omit readonly modifiers, unions, overloads and generic constraints. Label signature sketches as summaries and link owning source files for exact contracts. Source links track `main`; installed declarations describe released versions.
-- Keep behavior, computed defaults and rationale authored; `@default` is documentation, not runtime verification. Label curated export summaries as curated.
-- A package's `package.json` `description` is its only description. Package READMEs and the root README table repeat it verbatim, checked by `scripts/package-descriptions.test.ts`. Only list installable packages there.
-- Register module pages by their URL slug in `src/lib/packages.ts`: package manifests go in `PACKAGES` (`core` → `crustjs`, `crust` → `@crustjs/cli`); a `crustjs/<slug>` subpath gets a description in `MODULES` and shares the framework version. Omit the frontmatter `description` on these pages. The registry feeds page descriptions and `<PackageTable group="…" />` on the modules overview (`package-pages.ts`).
-- Keep complete, high-risk examples in `examples/` and embed them with `<include lang="ts">…</include>` so the docs TypeScript project checks them. Embed part of a file with `file.ts#name` and `//#region name` / `//#endregion` markers. Partial sketches can remain MDX fences.
-- Keep installable skills self-contained. When a skill needs the same code as a docs example, register the region in `shared` in `test/authoring.test.ts`. The test checks the copy against the example and compiles each skill's TypeScript blocks independently.
-- When you add, remove or reorder a page, update its folder's `meta.json` and the cross-links to it.
-
-## Translations
-
-English stays at `/` and `/docs`. Japanese, Spanish and Simplified Chinese use `/ja`, `/es` and `/zh-Hans`. Edit only the unsuffixed MDX, sidebar metadata, English JSX and `src/messages/en/`. CI rejects changes to localized MDX, non-English message files, `src/_gt/` and `gt-lock.json` outside the automated release PR. Package descriptions still come from the module registry. Fumadocs falls back to English for new pages until their translations land.
-
-The GT TanStack Start integration uses `<T>` for JSX and `useGT()` for attributes and conditional text in the landing hero. The Vite plugin loads the translated `src/_gt/[locale].json` files. English renders directly from the source. Run `pnpm exec gt validate` from `apps/docs` to check inline source messages offline. The existing `{-$lang}` routes handle URL prefixes, so the router integration disables GT's automatic rewrite. Fumadocs uses GT's locale and switch handler for its language menu.
-
-Keep the CI key out of the dev server environment: GT's Vite plugin exposes `GT_API_KEY` to the browser during development.
-
-Prerendered English pages stay unprefixed. For live HTML requests to `/` or `/docs/...` without a locale, GT checks the locale cookie and then `Accept-Language`. If it selects another supported language, the server issues a temporary, non-cacheable redirect to its prefixed URL before loading the page. Explicit locale paths and Markdown downloads do not negotiate.
-
-The [release workflow](../../.github/workflows/release.yml) runs General Translation (GT) when Changesets creates or refreshes the release PR on `main`. Docs-only changes update a pending release or wait for the next one. Only release preparation needs `GT_PROJECT_ID` and `GT_API_KEY` and spends GT credits. It restores literal CLI examples, checks translated headings and removes translations of deleted pages and message files.
-
-### Before merging a release PR
-
-1. Wait for the **Release** run covering the latest English changes on `main` to finish. Check that the release branch contains those changes. If GT failed, fix the source or GT issue and rerun the failed job. Do not merge the previous release commit while a refresh is pending or failed.
-2. Review the generated files alongside the package versions. On the latest release PR commit, select [**Approve workflows to run**](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow#triggering-a-workflow) if prompted. Wait for **CI passed**, including **Docs build**, on that commit. The earlier checks on English copies do not validate the generated translations.
-
-Make corrections in English or GT, not on the release branch. For GT-only corrections, set the Actions repository variable `CRUST_GT_FORCE_DOWNLOAD` to `true` before refreshing the release PR. Leave it set until that release merges, then remove it. This downloads corrected translations even when the English source matches `gt-lock.json`; it does not force retranslation.
-
-### Checking English changes
-
-Run `pnpm run translate --dry-run` from `apps/docs` to preview inputs without uploading. The English catalog is generated from sidebar labels and package descriptions; do not edit `src/messages/en/catalog.json`.
-
-Local checks use the checked-in translations. A new English message key can cause missing-key errors in `src/lib/i18n.ts`, and old localized MDX can reference deleted examples or types. To check the English source in isolation, run the **Check English sources before translation** step from [CI](../../.github/workflows/ci.yml) in `apps/docs` in a **disposable checkout** before the validation commands below. It overwrites translated files. Release PR and pre-publish checks use the generated translations instead.
-
-## Search
-
-The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. A missing index would force the Worker to build it on demand, which can exceed Cloudflare’s resource limits. The build fails if any index is missing or empty.
+Put complete TypeScript examples in [examples/](examples/) and embed them with `<include lang="ts">…</include>`. Register examples shared with standalone skills in [the authoring test](test/authoring.test.ts).
 
 ## Validation
-
-The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.
-
-Run these checks from the repository root. `pnpm check` includes the docs type check and `gt validate`. The type check runs `wrangler types` first. To refresh `worker-configuration.d.ts` for your editor without running the checks, use `pnpm -C apps/docs cf-typegen`.
 
 ```sh
 pnpm check
 pnpm -C apps/docs test --run
 pnpm -C apps/docs build
 ```
+
+Use full Git history for sitemap dates. For stale Worker types in your editor, run `pnpm -C apps/docs run cf-typegen`. Don’t edit generated declarations.
+
+## Translations and releases
+
+The [release workflow](../../.github/workflows/release.yml) generates translations. Fix the English source or General Translation (GT), not the release branch. For GT-only corrections, set `CRUST_GT_FORCE_DOWNLOAD=true` in Actions before refreshing the release PR and remove it after merge.
+
+Wait for the latest release refresh and **CI passed**, including **Docs build**, before merging. Local checks use checked-in translations. To check English alone, follow **Check English sources before translation** in [CI](../../.github/workflows/ci.yml) **in a disposable checkout**. It overwrites translations.
+
+## Telemetry
+
+See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](src/lib/collector.ts).
+
+**First rollout:** deploy the collector and notices from the reviewed release checkout before publishing the CLIs. The normal release workflow deploys docs afterward.
+
+Deploying with `POSTHOG_PROJECT_TOKEN` set enables forwarding. Use a project token, never a personal key. Remove the secret to stop forwarding.
+
+Before deployment, verify IP discard, retention, access and rate limits. Keep automatic source retrieval off. Test with delivery intercepted. Get approval before uploading source maps or enabling notifications.

@@ -13,6 +13,7 @@ const app = defineCommand("acme")
 					method: "POST",
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify(event),
+					redirect: "error",
 					signal,
 				});
 			},
@@ -21,6 +22,14 @@ const app = defineCommand("acme")
 	.add(defineCommand("deploy").action(() => {}));
 
 await execute(app);
+//#endregion
+
+//#region preview
+export const preview: TelemetryOptions["send"] = async (event, ctx) => {
+	if (ctx.interactive) {
+		ctx.stderr(JSON.stringify(event));
+	}
+};
 //#endregion
 
 export function renamed(send: TelemetryOptions["send"]) {

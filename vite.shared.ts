@@ -32,6 +32,19 @@ export const runtimeInput = [
 	{ pattern: "mise.toml", base: "workspace" },
 ] satisfies Array<{ auto: boolean } | { pattern: string; base: "workspace" }>;
 
+// Vite replays cached stderr. Never store a local telemetry preview or replay
+// it after opt-out. Uncached commands inherit the full environment.
+export function stageCache(...inputs: Array<string>) {
+	if (process.env.CRUST_TELEMETRY_DEBUG === "1") {
+		return false;
+	}
+	return {
+		untrackedEnv: ["CRUST_TELEMETRY", "DO_NOT_TRACK", "XDG_CONFIG_HOME", "XDG_STATE_HOME"],
+		input: [...runtimeInput, ...inputs, "!.crust/**"],
+		output: [".crust/**"],
+	};
+}
+
 /** Type check and test after the workspace packages they import are built. */
 export const toolingTasks = {
 	"check:types:task": {
@@ -74,9 +87,10 @@ export const libraryTasks = {
 /**
  * Environment of the tests that build and run Crust CLIs. A Node package runs with a V8 code cache
  * in the user's cache directory; `NODE_DISABLE_COMPILE_CACHE` keeps those runs out of it. A test
- * that starts a CLI with an environment of its own passes this variable on.
+ * that starts a CLI with an environment of its own passes this variable on. Opt out of
+ * usage reporting here too: tests can run without the repository's mise environment.
  */
-export const testEnv = { NODE_DISABLE_COMPILE_CACHE: "1" };
+export const testEnv = { NODE_DISABLE_COMPILE_CACHE: "1", CRUST_TELEMETRY: "0" };
 
 /**
  * Test tags, declared by every project so a tagged file runs from the root (`pnpm test`) and
