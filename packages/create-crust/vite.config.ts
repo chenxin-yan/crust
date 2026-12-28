@@ -1,13 +1,6 @@
 import { configDefaults, defineConfig } from "vite-plus";
 
-import {
-	runtimeInput,
-	stageEnv,
-	testEnv,
-	testTags,
-	toolingTasks,
-	upstreamBuild,
-} from "../../vite.shared.ts";
+import { stageCache, testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 
 // `crust build` stages this CLI; there is no library to pack, so no `build:task`.
 export default defineConfig({
@@ -23,11 +16,7 @@ export default defineConfig({
 			"stage:task": {
 				command: "crust build",
 				dependsOn: [upstreamBuild],
-				cache: {
-					untrackedEnv: stageEnv,
-					input: [...runtimeInput, "!.crust/**"],
-					output: [".crust/**"],
-				},
+				cache: stageCache(),
 			},
 			// The tests run the staged create-crust; installed-tools.smoke.test.ts installs the staged crust.
 			"test:task": {

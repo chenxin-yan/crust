@@ -32,15 +32,18 @@ export const runtimeInput = [
 	{ pattern: "mise.toml", base: "workspace" },
 ] satisfies Array<{ auto: boolean } | { pattern: string; base: "workspace" }>;
 
-// Cached stages run the CLI with a clean environment. Keep the caller's
-// opt-out, preview and preference paths without changing the artifact key.
-export const stageEnv = [
-	"CRUST_TELEMETRY",
-	"DO_NOT_TRACK",
-	"CRUST_TELEMETRY_DEBUG",
-	"XDG_CONFIG_HOME",
-	"XDG_STATE_HOME",
-];
+// Vite replays cached stderr. Never store a local telemetry preview or replay
+// it after opt-out. Uncached commands inherit the full environment.
+export function stageCache(...inputs: Array<string>) {
+	if (process.env.CRUST_TELEMETRY_DEBUG === "1") {
+		return false;
+	}
+	return {
+		untrackedEnv: ["CRUST_TELEMETRY", "DO_NOT_TRACK", "XDG_CONFIG_HOME", "XDG_STATE_HOME"],
+		input: [...runtimeInput, ...inputs, "!.crust/**"],
+		output: [".crust/**"],
+	};
+}
 
 /** Type check and test after the workspace packages they import are built. */
 export const toolingTasks = {

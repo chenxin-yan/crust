@@ -1,13 +1,6 @@
 import { defineConfig } from "vite-plus";
 
-import {
-	libraryTasks,
-	pack,
-	runtimeInput,
-	stageEnv,
-	testEnv,
-	testTags,
-} from "../../vite.shared.ts";
+import { libraryTasks, pack, stageCache, testEnv, testTags } from "../../vite.shared.ts";
 
 // The programmatic `build()` library. The `crust` executable itself is staged
 // by `crust build` (`stage:task` below), which ships this `dist/` via
@@ -48,11 +41,7 @@ export default defineConfig({
 			"stage:task": {
 				command: "node src/cli.ts build",
 				dependsOn: ["build:task"],
-				cache: {
-					untrackedEnv: stageEnv,
-					input: [...runtimeInput, "dist/**", "!.crust/**"],
-					output: [".crust/**"],
-				},
+				cache: stageCache("dist/**"),
 			},
 			// The integration tests exercise the staged CLI and its library exports.
 			"test:task": {
