@@ -78,6 +78,20 @@ describe("telemetry", () => {
 		rmSync(configHome, { recursive: true, force: true });
 	});
 
+	it("shares a suite's setting without reserving a command on its companion", async () => {
+		const send = recorder();
+		const owner = deployApp(send);
+		const companion = defineCommand("init")
+			.extend(telemetry({ env: ENV, enabled: "opt-out", managedBy: "acme", send }))
+			.add(defineCommand("telemetry").action(() => {}));
+		await run(owner, ["telemetry", "disable"]);
+		await run(companion, ["telemetry"]);
+		expect(send).not.toHaveBeenCalled();
+		await run(owner, ["telemetry", "enable"]);
+		await run(companion, ["telemetry"]);
+		expect(send).toHaveBeenCalledOnce();
+	});
+
 	const savedFile = () => join(configHome, "acme", "telemetry.json");
 	function writeSaved(content: string) {
 		mkdirSync(dirname(savedFile()), { recursive: true });

@@ -28,7 +28,9 @@ Rename the built-in command with `commandName`; every message updates to match:
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 
-The command is always installed at the root (a single name, not a path) and cannot be disabled. Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
+The command is installed at the root (a single name, not a path). Pass a string literal to keep the command tree type-checked; a dynamic `string` widens it.
+
+For a companion CLI, set `managedBy: "acme"` instead of `commandName`. It reads the preference saved by `acme telemetry` and adds no command of its own. Use the same `env` and `enabled` settings on both CLIs.
 
 ## Behavior
 

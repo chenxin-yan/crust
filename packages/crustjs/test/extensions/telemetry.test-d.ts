@@ -79,6 +79,23 @@ async function _telemetryDefaultCommand() {
 	);
 }
 
+async function _companion() {
+	const app = host().extend(
+		telemetry({ env: "ACME_TELEMETRY", enabled: "opt-out", managedBy: "suite", send }),
+	);
+	await runApp(app, ["deploy"]);
+	// @ts-expect-error The companion doesn't add a preference command.
+	await runApp(app, ["telemetry"]);
+	// @ts-expect-error Either install a command or use a companion's preference.
+	telemetry({
+		env: "ACME_TELEMETRY",
+		enabled: "opt-out",
+		managedBy: "suite",
+		commandName: "privacy",
+		send,
+	});
+}
+
 // A literal `commandName` renames it without opening the tree.
 function _telemetryLiteralCommand() {
 	const app = host().extend(
