@@ -715,8 +715,7 @@ function startupReport(tables) {
 }
 
 // A row for each bundle, and for the packages `crust build` stages: every file one ships for the
-// command, which is a launcher and a bundle, and with bytecode the bundle in both forms and its
-// bytecode.
+// command, which is a launcher and a bundle, and with bytecode its bytecode.
 function size() {
 	// `compare` leaves the plain bundle to the package size report, which measures it per package.
 	const rows = (comparing ? [] : libraries).map((library) => {

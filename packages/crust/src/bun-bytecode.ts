@@ -2,6 +2,7 @@ import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promi
 import { basename, dirname, join } from "node:path";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
+import { parse } from "acorn";
 
 import { runBuildProcess } from "./bundle.ts";
 import {
@@ -9,22 +10,80 @@ import {
 	readImportMetaFromLauncher,
 	scriptErrorReason,
 } from "./code-cache.ts";
-import { evaluateWithRunner } from "./compilers.ts";
+import { readBunBuiltins } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 
-/**
- * Where each launcher leaves its `import.meta` for the ESM form, which has its own: a `Map` under
- * the form's URL, which the form reads and deletes at its first statement. Not a function the form
- * exports, as the bytecode form does: JSC parses a function's body when it parses the module and
- * again when the function first runs, which cost the ESM form of a 30-command CLI 1.6 M
- * instructions per run (Bun 1.4.4, 61.76 against 60.13).
- */
-const LAUNCHER_META = 'globalThis[Symbol.for("crust.importMeta")]';
+type WrappedBundle = {
+	/** A CommonJS module that exports the bundle as a function. */
+	source: string;
+	/** The launcher's static imports. */
+	imports: string;
+	/** What the launcher calls the function with. */
+	args: string;
+};
 
 /**
- * Keep the bytecode source byte-for-byte intact after compilation. Both forms read
- * import.meta from the launcher and resolve external imports from bin/. Fall back to
- * ESM when the Bun version or revision differs or the bytecode module fails to load.
+ * The bundle Bun wrote at `bundlePath` as a function its launcher calls, or why it cannot be one
+ * ({@link compileAsFunctionBody}). The function takes the launcher's `import.meta` and the bindings
+ * of the bundle's static imports of Bun's built-ins, which the launcher imports: only a real import
+ * gives a built-in's default export and namespace, and fails before any code runs when an export is
+ * missing. An import of a package stays where it is and fails to compile, since its bindings can
+ * change after the launcher has read them.
+ */
+async function wrapBundle(
+	bundlePath: string,
+	runner: BuildRunner,
+): Promise<WrappedBundle | { reason: string }> {
+	const read = readImportMetaFromLauncher(await readFile(bundlePath, "utf8"));
+	if ("reason" in read) {
+		return read;
+	}
+	const output = read.code.replace(/^#![^\n]*\n/, "");
+	if (!output.startsWith("// @bun\n")) {
+		return { reason: "Bun did not mark the bundle as Bun code (// @bun)" };
+	}
+	let body = output.slice("// @bun\n".length);
+	const imports: Array<string> = [];
+	const names: Array<string> = [];
+	// Bun writes no static import without this keyword; acorn decides whether it is one.
+	if (body.includes("import")) {
+		const declarations = parse(body, { ecmaVersion: "latest", sourceType: "module" }).body.filter(
+			(node) => node.type === "ImportDeclaration",
+		);
+		const specifiers = new Set(declarations.map(({ source }) => String(source.value)));
+		const builtins =
+			specifiers.size === 0
+				? specifiers
+				: await readBunBuiltins(runner, dirname(bundlePath), [...specifiers]);
+		// Last first, so the positions of the ones before stay right.
+		for (const { source, specifiers: bindings, start, end } of declarations.toReversed()) {
+			if (builtins.has(String(source.value))) {
+				imports.unshift(body.slice(start, end));
+				names.unshift(...bindings.map(({ local }) => local.name));
+				body = body.slice(0, start) + body.slice(end);
+			}
+		}
+	}
+	// The bindings of a built-in change only through this call.
+	if (names.length > 0 && output.includes("syncBuiltinESMExports")) {
+		return { reason: "it updates the built-ins it imports with syncBuiltinESMExports" };
+	}
+	try {
+		compileAsFunctionBody(body);
+	} catch (error) {
+		return { reason: scriptErrorReason(body, error) };
+	}
+	return {
+		source: `"use strict";\nmodule.exports = async function (${[read.name, ...names].join(", ")}) {\n${body}\n};\n`,
+		imports: imports.map((line) => `${line}\n`).join(""),
+		args: ["import.meta", ...names].join(", "),
+	};
+}
+
+/**
+ * Compiles the bundle to bytecode as a function that takes the launcher's `import.meta`
+ * ({@link wrapBundle}). Bun checks the bytecode against its own version and the source on each load
+ * and compiles the source when they do not match, so any other Bun runs the same file.
  */
 export async function installBytecodeLauncher(
 	outfile: string,
@@ -34,45 +93,21 @@ export async function installBytecodeLauncher(
 	buildLauncher: (launcherEntry: string) => Promise<void>,
 ): Promise<string | undefined> {
 	const binDir = dirname(outfile);
-	const stem = basename(outfile, ".js");
-	// No command name starts with `_`, so these cannot replace another command's bundle.
-	const bytecodeName = `_${stem}.bytecode.js`;
-	const esmName = `_${stem}.esm.js`;
-	const shipped = [bytecodeName, `${bytecodeName}.jsc`, esmName].map((name) => join(binDir, name));
+	// No command name starts with `_`, so this cannot replace another command's bundle.
+	const bytecodeName = `_${basename(outfile, ".js")}.bytecode.js`;
+	const shipped = [bytecodeName, `${bytecodeName}.jsc`].map((name) => join(binDir, name));
 	const workDir = await mkdtemp(join(binDir, ".crust-bytecode-"));
 	// Also clears what an earlier build of this bundle installed, for any return but success.
 	let installed = false;
 	try {
-		// In the directory the bytecode build runs in, where a version manager picks the same Bun.
-		const identity = (
-			await evaluateWithRunner(runner, 'Bun.version + "+" + Bun.revision', { cwd: workDir }).catch(
-				() => undefined,
-			)
-		)?.value;
-		if (identity === undefined || !/^\d+\.\d+\.\d+\S*\+[0-9a-f]+$/.test(identity)) {
-			return `could not read the version of the Bun that compiles it (${runner.command})`;
-		}
 		const bundlePath = join(workDir, basename(outfile));
 		await buildBundle(bundlePath);
-		const read = readImportMetaFromLauncher(await readFile(bundlePath, "utf8"));
-		if ("reason" in read) {
-			return read.reason;
-		}
-		const output = read.code.replace(/^#![^\n]*\n/, "");
-		if (!output.startsWith("// @bun\n")) {
-			return "Bun did not mark the bundle as Bun code (// @bun)";
-		}
-		const body = output.slice("// @bun\n".length);
-		try {
-			compileAsFunctionBody(body);
-		} catch (error) {
-			return scriptErrorReason(body, error);
+		const wrapped = await wrapBundle(bundlePath, runner);
+		if ("reason" in wrapped) {
+			return wrapped.reason;
 		}
 		const wrapper = join(workDir, "wrapper.js");
-		await writeFile(
-			wrapper,
-			`"use strict";\nmodule.exports = async function (${read.name}) {\n${body}\n};\n`,
-		);
+		await writeFile(wrapper, wrapped.source);
 		const outdir = join(workDir, "out");
 		const metafile = join(workDir, "meta.json");
 		try {
@@ -124,13 +159,8 @@ export async function installBytecodeLauncher(
 		for (const name of outputs) {
 			await rename(join(outdir, name), join(binDir, name));
 		}
-		const notLaunched = `${esmName} runs only through its launcher: run or import ${basename(outfile)} instead`;
-		await writeFile(
-			join(binDir, esmName),
-			`// @bun\nconst ${read.name}=${LAUNCHER_META}?.get(import.meta.url);if(${read.name}===undefined)throw new Error(${JSON.stringify(notLaunched)});${LAUNCHER_META}.delete(import.meta.url);${body}`,
-		);
 		const launcherEntry = join(workDir, "launcher.js");
-		await writeFile(launcherEntry, launcherSource(identity, bytecodeName, esmName));
+		await writeFile(launcherEntry, launcherSource(bytecodeName, wrapped));
 		await buildLauncher(launcherEntry);
 		installed = true;
 		return undefined;
@@ -143,26 +173,9 @@ export async function installBytecodeLauncher(
 }
 
 /**
- * The bin of a Bun package with bytecode. A loading failure of the bytecode build (only its
- * `module.exports` assignment runs) sends the run to the ESM form, never an error of the app.
- * Specifiers are computed so that bundling the launcher leaves both forms out.
+ * The bin of a Bun package with bytecode. The specifier is computed so that bundling the launcher
+ * leaves the bytecode file out.
  */
-function launcherSource(identity: string, bytecodeName: string, esmName: string): string {
-	return `const meta = import.meta;
-let run;
-if (\`\${Bun.version}+\${Bun.revision}\` === ${JSON.stringify(identity)}) {
-	try {
-		run = meta.require(meta.dir + ${JSON.stringify(`/${bytecodeName}`)});
-	} catch {}
-}
-if (typeof run === "function") {
-	await run(meta);
-} else {
-	// With the launcher's query, so each instance of it imports its own instance of the form; relative,
-	// since Bun drops the query of a file URL it imports.
-	const form = ${JSON.stringify(`./${esmName}`)} + new URL(meta.url).search;
-	(${LAUNCHER_META} ??= new Map()).set(new URL(form, meta.url).href, meta);
-	await import(form);
-}
-`;
+function launcherSource(bytecodeName: string, { imports, args }: WrappedBundle): string {
+	return `${imports}await import.meta.require(import.meta.dir + ${JSON.stringify(`/${bytecodeName}`)})(${args});\n`;
 }

@@ -165,9 +165,9 @@ Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.h
 
 ### Bun package bytecode
 
-Use `--bytecode` (or `bytecode: true` in `build()`) to precompile a Bun runtime package. Ship all files beside `bin/<command>.js`, including the bytecode and fallback bundle.
+Use `--bytecode` (or `bytecode: true` in `build()`) to precompile a Bun runtime package. Ship all files beside `bin/<command>.js`, including the bundle and its `.jsc` bytecode.
 
-The launcher loads bytecode when the user's Bun version and revision match the compiler that built it, and falls back to the ESM bundle otherwise. Bundles that cannot run inside a wrapper function (such as those with static external or built-in imports) stay as plain bundles; the `Bundle` line reports why.
+Only the Bun version that built the package uses its bytecode. Any other Bun runs the same bundle from source, at about the speed of a build without `--bytecode`. Bundles that cannot run inside a wrapper function (such as those with static imports of external packages) stay as plain bundles; the `Bundle` line reports why.
 
 ### Node.js binaries
 
