@@ -45,7 +45,7 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	}
 	stderr(
 		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
-			"Opt out: crust telemetry disable or set CRUST_TELEMETRY=0\n" +
+			"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
 			"Learn more: https://crustjs.com/docs/telemetry",
 	);
 	await notice.write({ shown: true });
