@@ -34,8 +34,9 @@ export function buildPageMeta({
 	const resolvedTitle = title ? `${title} | ${home.siteName}` : home.title;
 	const resolvedDescription = description ?? home.description;
 	const resolvedCanonical = absoluteUrl(canonical);
-	const image = absoluteUrl("/social.png");
-	// The same English artwork is shared by every locale.
+	// Keep the main artwork within a square crop for Open Graph. X has a dedicated wide card.
+	const openGraphImage = absoluteUrl("/social.png?v=compact");
+	const wideImage = absoluteUrl("/social-split.png");
 	const imageAlt = "Crust: Build CLIs agents can use. A smiling slice of toast beside a terminal.";
 	const meta: HeadMeta = [
 		{ title: resolvedTitle },
@@ -46,7 +47,7 @@ export function buildPageMeta({
 		{ property: "og:site_name", content: home.siteName },
 		{ property: "og:title", content: resolvedTitle },
 		{ property: "og:description", content: resolvedDescription },
-		{ property: "og:image", content: image },
+		{ property: "og:image", content: openGraphImage },
 		{ property: "og:image:type", content: "image/png" },
 		{ property: "og:image:width", content: "1200" },
 		{ property: "og:image:height", content: "630" },
@@ -55,7 +56,7 @@ export function buildPageMeta({
 		{ name: "twitter:card", content: "summary_large_image" },
 		{ name: "twitter:title", content: resolvedTitle },
 		{ name: "twitter:description", content: resolvedDescription },
-		{ name: "twitter:image", content: image },
+		{ name: "twitter:image", content: wideImage },
 		{ name: "twitter:image:alt", content: imageAlt },
 	];
 	const links = [

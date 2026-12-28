@@ -6,7 +6,7 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
-import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
 import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
@@ -16,6 +16,7 @@ export default defineConfig(({ mode }) => ({
 	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
 	test: {
 		tags: testTags,
+		env: testEnv,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists
 		// the pages of a collection from the content directory. Vitest's module cache keys each module on
 		// its own file, so a cached page outlives a plugin change and a cached collection misses new pages.
@@ -86,12 +87,12 @@ export default defineConfig(({ mode }) => ({
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
 				command: "vp build && bun check-links.mjs",
-				dependsOn: [upstreamBuild],
+				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
 			"dev:task": {
 				command: "vp dev",
-				dependsOn: [upstreamBuild],
+				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
 		},

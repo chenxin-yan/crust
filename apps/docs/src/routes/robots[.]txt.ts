@@ -9,12 +9,7 @@ export const Route = createFileRoute("/robots.txt")({
 				const lines = [
 					"User-agent: *",
 					"Allow: /",
-					"",
-					"# Disallow internal API and LLM mirror endpoints",
 					"Disallow: /api/",
-					"Disallow: /llms.txt",
-					"Disallow: /llms-full.txt",
-					"Disallow: /*.md",
 					"",
 					`Sitemap: ${absoluteUrl("/sitemap.xml")}`,
 				];

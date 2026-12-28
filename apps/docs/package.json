@@ -11,7 +11,7 @@
     "test": "vp run test:task",
     "translate": "node translation-sync.ts",
     "deploy": "pnpm run build && wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts && tsc -b src/worker --force"
   },
   "dependencies": {
     "@tanstack/react-router": "1.171.0",
@@ -28,7 +28,8 @@
     "react-dom": "^19.3.1",
     "shiki": "^4.6.1",
     "three": "0.187.0",
-    "vite": "catalog:"
+    "vite": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.3",
@@ -55,13 +56,13 @@
     "crustjs": "workspace:*",
     "effect": "catalog:",
     "gt": "12.0.0",
+    "happy-dom": "^21.0.4",
     "remark-mdx": "3.1.1",
     "tailwindcss": "^4.3.5",
     "tui": "^0.5.3",
     "typescript": "catalog:",
     "vfile": "6.0.3",
     "vite-plus": "catalog:",
-    "wrangler": "^4.176.0",
-    "zod": "catalog:"
+    "wrangler": "^4.176.0"
   }
 }

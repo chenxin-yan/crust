@@ -2,6 +2,7 @@ import { T, useGT } from "gt-tanstack-start";
 import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
 import { siteConfig } from "@/lib/seo";
@@ -11,7 +12,7 @@ import { features } from "./features";
 import builds from "./toast-builds.json";
 import { ToastAvatar } from "./ToastAvatar";
 
-export function CopyButton({ text }: { text: string }) {
+export function CopyButton({ text, placement }: { text: string; placement: "hero" | "tabs" }) {
 	const t = useGT();
 	const [status, setStatus] = useState<"copied" | "error">();
 	useEffect(() => {
@@ -25,6 +26,10 @@ export function CopyButton({ text }: { text: string }) {
 		try {
 			await navigator.clipboard.writeText(text);
 			setStatus("copied");
+			const manager = text.split(" ", 1)[0];
+			if (manager === "npm" || manager === "pnpm" || manager === "yarn" || manager === "bun") {
+				track({ event: "install_copy", manager, placement });
+			}
 		} catch {
 			setStatus("error");
 		}
@@ -329,7 +334,12 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 							<ToastAvatar {...order} mask={mask} />
 						</button>
 						<div hidden className="star-invite">
-							<a href={siteConfig.githubUrl} target="_blank" rel="noopener noreferrer">
+							<a
+								data-star-invite
+								href={siteConfig.githubUrl}
+								target="_blank"
+								rel="noopener noreferrer"
+							>
 								<Star size={18} fill="currentColor" aria-hidden="true" />
 								<span>
 									<T>Star me on GitHub!</T>

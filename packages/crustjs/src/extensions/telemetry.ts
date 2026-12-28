@@ -1,5 +1,5 @@
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
-import { isCI } from "@crustjs/utils/terminal";
+import { getTerminalIO, isCI } from "@crustjs/utils/terminal";
 
 import { defineExtension } from "../api/extension.ts";
 import type {
@@ -16,7 +16,7 @@ import type {
 } from "../command/crust.ts";
 import type { CommandShape } from "../command/typed-run.ts";
 import { declareResult } from "../parsing/schema.ts";
-import type { NoKeys } from "../types.ts";
+import type { NoKeys, OutputStream } from "../types.ts";
 
 const TELEMETRY = "crust:telemetry";
 
@@ -32,7 +32,19 @@ export interface TelemetryEvent {
 	readonly ci: boolean;
 }
 
-export interface TelemetryOptions {
+/** Delivery controls for this invocation. Not part of the usage event. */
+export interface TelemetrySendContext {
+	/** Aborted with a `TimeoutError` at the delivery deadline, independent of command cancellation. */
+	readonly signal: AbortSignal;
+	/** All three invocation streams are terminals and the renderer permits interaction. Independent of `event.ci`. */
+	readonly interactive: boolean;
+	/** The invocation's standard error stream, for notices or local previews. */
+	readonly stderr: OutputStream;
+	/** Which setting permitted delivery: the app's variable, the saved choice or the opt-out default. */
+	readonly decidedBy: "env" | "saved" | "default";
+}
+
+interface DeliveryOptions {
 	/**
 	 * Environment variable through which the user turns telemetry on or off for the runs where it
 	 * is set, such as `"ACME_TELEMETRY"`: `0` or `false` (any letter case) turns it off, any other
@@ -46,25 +58,37 @@ export interface TelemetryOptions {
 	 */
 	enabled: "opt-in" | "opt-out";
 	/**
-	 * Name of the contributed command that shows the state and saves the user's choice
-	 * (`status`, `enable`, `disable`). A literal name keeps the host's command tree type-checked;
-	 * a dynamic `string` opens it.
-	 * @default "telemetry"
+	 * Milliseconds to wait for `send` before aborting its signal and continuing.
+	 * @default 1000
 	 */
-	commandName?: string | undefined;
-	/**
-	 * Delivers one event. Waited for at most 1 second, when `signal` aborts with a `TimeoutError`;
-	 * pass `signal` to the request so it ends too, or it keeps the process alive. Failures are ignored.
-	 */
-	send: (event: TelemetryEvent, options: { readonly signal: AbortSignal }) => Promise<void>;
+	timeoutMs?: number | undefined;
+	/** Delivers or filters one event. Honor the signal to release pending work. Failures are ignored. */
+	send: (event: TelemetryEvent, ctx: TelemetrySendContext) => Promise<void>;
 }
+
+export type TelemetryOptions = DeliveryOptions &
+	(
+		| {
+				/**
+				 * Name of the preference command. A literal keeps the host's command tree type-checked.
+				 * @default "telemetry"
+				 */
+				commandName?: string | undefined;
+				managedBy?: never;
+		  }
+		| {
+				/** Read the preference saved by this other root command instead of installing a local management command. */
+				managedBy: string;
+				commandName?: never;
+		  }
+	);
 
 /** What the `telemetry` command prints under `--json` and returns as its result. */
 export interface TelemetryStatus {
-	/** Whether an invocation settling now, with this environment, would send its event. */
+	/** Whether the settings allow Crust to call `send`, before application filtering. */
 	readonly sending: boolean;
 	/** The first setting that decides: `DO_NOT_TRACK`, the app's variable, the saved choice, or `enabled`. */
-	readonly decidedBy: "do-not-track" | "env" | "saved" | "default";
+	readonly decidedBy: "do-not-track" | TelemetrySendContext["decidedBy"];
 	/** The saved choice; `"unreadable"` when the file cannot be read, absent when nothing is saved. */
 	readonly saved?: SavedSetting;
 	/** `"on"` under `"opt-out"`, `"off"` under `"opt-in"`. */
@@ -76,7 +100,7 @@ export type SavedSetting = "on" | "off" | "unreadable";
 const STATUS_JSON_SCHEMA = {
 	type: "object",
 	properties: {
-		sending: { type: "boolean", description: "Whether this run would send events" },
+		sending: { type: "boolean", description: "Whether the settings allow telemetry" },
 		decidedBy: {
 			type: "string",
 			enum: ["do-not-track", "env", "saved", "default"],
@@ -133,18 +157,21 @@ type TelemetryCommands<Command extends string> = string extends Command
  * command tree, an absent one is `telemetry`, and a possibly absent one stays open.
  */
 interface TelemetryExtension {
+	(
+		options: TelemetryOptions & { managedBy: string },
+	): NamedRootExtension<typeof TELEMETRY, readonly []>;
 	<const Command extends string>(
 		options: TelemetryOptions & { commandName: Command },
 	): NamedRootExtension<typeof TELEMETRY, TelemetryCommands<Command>>;
 	(
-		options: TelemetryOptions & { commandName?: undefined },
+		options: TelemetryOptions & { commandName?: undefined; managedBy?: never },
 	): NamedRootExtension<typeof TELEMETRY, readonly [TelemetryCommandDefinition]>;
 	// Omitted `Commands` is the open command namespace.
 	(options: TelemetryOptions): NamedRootExtension<typeof TELEMETRY>;
 	readonly id: typeof TELEMETRY;
 }
 
-const SEND_TIMEOUT_MS = 1000;
+const DEFAULT_TIMEOUT_MS = 1000;
 
 /** Per invocation: `performance.now()` when this Extension's `setup` ran. */
 const startedAt = /* @__PURE__ */ new WeakMap<ExtensionContext, number>();
@@ -157,7 +184,10 @@ const startedAt = /* @__PURE__ */ new WeakMap<ExtensionContext, number>();
 async function decide(
 	options: TelemetryOptions,
 	readSaved: () => Promise<SavedSetting | undefined>,
-): Promise<Pick<TelemetryStatus, "sending" | "decidedBy">> {
+): Promise<
+	| { sending: false; decidedBy: "do-not-track" }
+	| { sending: boolean; decidedBy: TelemetrySendContext["decidedBy"] }
+> {
 	const doNotTrack = process.env.DO_NOT_TRACK;
 	if (doNotTrack && doNotTrack !== "0") {
 		return { sending: false, decidedBy: "do-not-track" };
@@ -209,12 +239,12 @@ function telemetryCommand(options: TelemetryOptions, name: string) {
 			.action(report(change))
 			.print(formatStatus(change));
 	return defineCommand(name, {
-		description: "Show whether usage telemetry is sent, and why (shorthand for `status`)",
+		description: "Show whether usage telemetry is enabled, and why (shorthand for `status`)",
 	})
 		.add(
 			subcommand(
 				"status",
-				"Show whether usage telemetry is sent and which setting decides it",
+				"Show whether usage telemetry is enabled and which setting decides it",
 				undefined,
 			),
 			subcommand("enable", "Save a preference to send usage telemetry", "on"),
@@ -230,7 +260,7 @@ const telemetryFactory: ExtensionFactory<
 	NoKeys,
 	[],
 	NoKeys,
-	readonly [TelemetryCommandDefinition<string>],
+	readonly [] | readonly [TelemetryCommandDefinition<string>],
 	never,
 	NoKeys,
 	NoKeys,
@@ -239,8 +269,11 @@ const telemetryFactory: ExtensionFactory<
 > = /* @__PURE__ */ (() =>
 	defineExtension(TELEMETRY, { scope: "root" }).factory((extension, options) => {
 		const commandName = options.commandName ?? DEFAULT_TELEMETRY_COMMAND;
-		return extension
-			.add(telemetryCommand(options, commandName))
+		const host =
+			options.managedBy === undefined
+				? extension.add(telemetryCommand(options, commandName))
+				: extension;
+		return host
 			.setup((ctx) => {
 				startedAt.set(ctx, performance.now());
 			})
@@ -248,13 +281,13 @@ const telemetryFactory: ExtensionFactory<
 				// Before the decision: reading the saved preference is not the command's time.
 				const endedAt = performance.now();
 				// The control command never reports itself: not a status check, an opt-out, its help, or its failures.
-				if (ctx.commandPath[1] === commandName) {
+				if (options.managedBy === undefined && ctx.commandPath[1] === commandName) {
 					return;
 				}
-				const { sending } = await decide(options, async () => {
+				const { sending, decidedBy } = await decide(options, async () => {
 					// Loaded only when neither variable decides, keeping it out of every CLI's startup.
 					const { readSavedSetting, settingStore } = await import("./telemetry-setting.ts");
-					return readSavedSetting(settingStore(ctx.commandPath[0]));
+					return readSavedSetting(settingStore(options.managedBy ?? ctx.commandPath[0]));
 				});
 				if (!sending) {
 					return;
@@ -271,10 +304,22 @@ const telemetryFactory: ExtensionFactory<
 				const timer = setTimeout(() => {
 					deadline.abort(new DOMException("Telemetry send timed out.", "TimeoutError"));
 					timeout.resolve();
-				}, SEND_TIMEOUT_MS);
+				}, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
 				try {
 					// The race stops the wait even when `send` ignores the signal.
-					await Promise.race([options.send(event, { signal: deadline.signal }), timeout.promise]);
+					await Promise.race([
+						options.send(event, {
+							signal: deadline.signal,
+							interactive:
+								ctx.stdin.isTTY &&
+								ctx.stdout.isTTY &&
+								ctx.stderr.isTTY &&
+								getTerminalIO()?.interactive !== false,
+							stderr: ctx.stderr,
+							decidedBy,
+						}),
+						timeout.promise,
+					]);
 				} catch {
 					// Telemetry never changes the invocation's outcome.
 				} finally {
@@ -286,10 +331,10 @@ const telemetryFactory: ExtensionFactory<
 /**
  * Sends one usage event per invocation through the app's `send`, after the invocation settles.
  * Reports the outcome this Extension's `postRun` sees; an unknown command or flag fails before setup and sends nothing.
- * Contributes a `telemetry` command (`status`, `enable`, `disable`) through which the user saves a preference
+ * Unless `managedBy` names another CLI, contributes a `telemetry` command (`status`, `enable`, `disable`) to save a preference
  * for this machine; that command's own invocations never send an event.
  *
  * @see https://crustjs.com/docs/modules/extensions/telemetry
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory names its command `options.commandName ?? "telemetry"`, as the literal and default overloads state; the dynamic-name overload leaves the commands open.
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- an overloaded declaration is checked only for overlap with its implementation, so a wrong overload compiles there as it does here; the factory omits its command for managed companions and otherwise names it `options.commandName ?? "telemetry"`; the dynamic-name overload leaves the commands open.
 export const telemetry = telemetryFactory as TelemetryExtension;

@@ -1,8 +1,8 @@
-import { redirect } from "@tanstack/react-router";
+import { notFound, redirect } from "@tanstack/react-router";
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { getRequestUrl } from "@tanstack/react-start/server";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { getLocale, useLocale as useGTLocale } from "gt-tanstack-start";
+import { getLocale, T, useLocale as useGTLocale } from "gt-tanstack-start";
 
 import { uiMessages } from "./i18n";
 import { i18n, localizedPath } from "./locales";
@@ -51,6 +51,26 @@ export function redirectToPreferredLocale({
 			headers: { "Cache-Control": "private, no-store" },
 		});
 	}
+}
+
+export function routeLocale(lang: string | undefined): Locale {
+	if (lang === undefined) {
+		return i18n.defaultLanguage;
+	}
+	const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
+	if (!locale) {
+		// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
+		throw notFound();
+	}
+	return locale;
+}
+
+export function WebsitePrivacyLink() {
+	return (
+		<a href={localizedPath("/privacy", useLocale())}>
+			<T>Website privacy</T>
+		</a>
+	);
 }
 
 export function Brand() {

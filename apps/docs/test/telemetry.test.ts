@@ -1,0 +1,445 @@
+import { BUN_TARGET_NAMES } from "@crustjs/cli/metadata";
+import { defineCommand } from "crustjs";
+import { captureExecute } from "crustjs/testing";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { z } from "zod";
+
+import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
+import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
+import { track } from "../src/lib/analytics";
+import { collect } from "../src/lib/collector";
+
+const origin = "https://crustjs.com";
+const pages = new Set(["/docs"]);
+const feedback = { locale: "ja", action: { event: "docs_feedback", helpful: true, page: "/docs" } };
+const command = {
+	event: "command_finished",
+	ci: false,
+	version: "0.15.1",
+	command: "build",
+	os: "darwin",
+	arch: "arm64",
+	host_runtime: "node",
+	host_runtime_version: "26.15.1",
+	duration_ms: 1842,
+	outcome: "completed",
+};
+
+const mode = {
+	runtime: "node",
+	artifact: "binary",
+	targets: ["linux-x64"],
+	runtime_source: "inferred",
+	entry_count: 2,
+	typecheck: true,
+	validate: true,
+	bytecode: false,
+	aot: false,
+	code_cache_applied: "none",
+};
+const waitUntil = vi.fn();
+
+function receive(
+	data: unknown,
+	token = "test",
+	success = true,
+	headers: Record<string, string> = {},
+) {
+	const body = typeof data === "string" ? data : JSON.stringify(data);
+	const request = new Request(origin + "/api/telemetry", {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			"cf-connecting-ip": "192.0.2.1",
+			cookie: "user=secret",
+			...headers,
+		},
+		body,
+	});
+	return collect(request, { token, allow: async () => success, waitUntil }, pages);
+}
+
+function forwardedEvent([, init]: Parameters<typeof fetch>) {
+	return z
+		.strictObject({
+			api_key: z.string(),
+			distinct_id: z.uuid(),
+			event: z.string(),
+			properties: z.record(z.string(), z.unknown()),
+		})
+		.parse(JSON.parse(z.string().parse(init?.body)));
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	await receive(feedback);
+	await receive({ ...command, ...mode });
+	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
+	for (const [url, init] of send.mock.calls) {
+		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
+		expect(init?.redirect).toBe("manual");
+		expect(init?.headers).toEqual({ "content-type": "application/json" });
+	}
+	const events = send.mock.calls.map(forwardedEvent);
+	const privacy = { $process_person_profile: false, $geoip_disable: true };
+	expect(events).toEqual([
+		{
+			api_key: "test",
+			distinct_id: expect.any(String),
+			event: "docs_feedback",
+			properties: { ...privacy, helpful: true, locale: "ja", page: "/docs" },
+		},
+		{
+			api_key: "test",
+			distinct_id: expect.any(String),
+			event: "command_finished",
+			properties: {
+				...privacy,
+				version: "0.15.1",
+				command: "build",
+				ci: false,
+				os: "darwin",
+				arch: "arm64",
+				host_runtime: "node",
+				host_runtime_version: "26.15.1",
+				...mode,
+				duration_ms: 1842,
+				outcome: "completed",
+			},
+		},
+	]);
+	expect(events[0].distinct_id).not.toBe(events[1].distinct_id);
+});
+
+it("accepts cancellations before planning and distinguishes install copies and the star link", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const invite = {
+		event: "outbound_click",
+		page: "/",
+		destination: "github",
+		placement: "star_invite",
+	};
+	const copy = { event: "install_copy", manager: "npm" };
+	const actions = [invite, { ...copy, placement: "hero" }, { ...copy, placement: "tabs" }];
+	await receive({ ...command, outcome: "cancelled" });
+	for (const action of actions) {
+		await receive({ locale: "en", action });
+	}
+	expect(send).toHaveBeenCalledTimes(4);
+	expect(send.mock.calls[0]?.[1]?.body).toContain('"outcome":"cancelled"');
+	for (const [index, action] of actions.entries()) {
+		expect(send.mock.calls[index + 1]?.[1]?.body).toContain(`"placement":"${action.placement}"`);
+	}
+});
+
+const selection = {
+	event: "search_completed",
+	result_count: 1,
+	selected: true,
+	selected_page: "/docs",
+	selected_position: 1,
+};
+
+it.each(["package", "binary"] as const)(
+	"accepts the CLI's actual %s preview after a cache fallback",
+	async (artifact) => {
+		const cli = defineCommand("crust")
+			.extend(usageTelemetry("0.15.1"))
+			.add(
+				defineCommand("build").action(({ signal }) => {
+					const observation = measureCommand(signal);
+					observation.mode = {
+						runtime: "node",
+						source: "from package.json",
+						artifact,
+						targets: artifact === "binary" ? ["linux-x64", "win-x64"] : undefined,
+						entryCount: 1,
+						typecheck: true,
+						validate: true,
+						bytecode: false,
+						aot: false,
+						codeCache: artifact === "package",
+					};
+					observation.cachedTargets = 1;
+					observation.times = { typecheck: 1.4, validation: 2.5, compile: 3.6 };
+					observation.outputBytes = 45;
+				}),
+			);
+		const { stderr } = await captureExecute(cli, ["build"], {
+			isTTY: true,
+			env: { CI: "1", CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1" },
+		});
+		expect(stderr).toContain(
+			artifact === "binary" ? '"code_cache_applied":"some"' : '"code_cache_applied":"none"',
+		);
+		const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+		vi.stubGlobal("fetch", send);
+		expect(JSON.parse(stderr)).toMatchObject({
+			typecheck_duration_ms: 1,
+			validation_duration_ms: 3,
+			compile_duration_ms: 4,
+			output_size_bytes: 45,
+		});
+		expect((await receive(stderr)).status).toBe(204);
+		expect(send).toHaveBeenCalledOnce();
+	},
+);
+
+it("fits the largest build target set, publish metadata and single search outcomes", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const full = {
+		...command,
+		...mode,
+		version: "9999.9999.9999",
+		host_runtime_version: "9999.9999.9999",
+		duration_ms: Number.MAX_SAFE_INTEGER,
+		typecheck_duration_ms: Number.MAX_SAFE_INTEGER,
+		validation_duration_ms: Number.MAX_SAFE_INTEGER,
+		compile_duration_ms: Number.MAX_SAFE_INTEGER,
+		output_size_bytes: Number.MAX_SAFE_INTEGER,
+		entry_count: Number.MAX_SAFE_INTEGER,
+		runtime: "bun",
+		targets: BUN_TARGET_NAMES,
+		bytecode: true,
+		bytecode_applied: "all",
+		code_cache_applied: undefined,
+	};
+	for (const data of [
+		full,
+		{ ...command, command: "publish", dry_run: true, runtime: "node", artifact: "package" },
+		{ locale: "en", action: selection },
+		{ locale: "es", action: { event: "search_completed", result_count: 0, selected: false } },
+		{ locale: "ja", action: { event: "ai_open", service: "claude", page: "/docs" } },
+		{ locale: "en", action: { event: "markdown_copy_click", page: "/docs" } },
+	]) {
+		expect((await receive(data)).status).toBe(204);
+	}
+	expect(send).toHaveBeenCalledTimes(6);
+});
+
+it("accepts known failure stages and predefined feedback, never diagnostics or free text", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const failure = { ...command, outcome: "failed", failure_stage: "plan" };
+	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
+	const stages = {
+		command: "build",
+		plan: "build",
+		toolchain: "build",
+		typecheck: "build",
+		validation: "build",
+		compile: "build",
+		stage: "build",
+		combine: "combine",
+		publish: "publish",
+		registry: "publish",
+	} satisfies Record<NonNullable<BuildMeasurements["stage"]>, string>;
+	for (const [stage, name] of Object.entries(stages)) {
+		const result = await receive({ ...failure, command: name, failure_stage: stage });
+		expect(result.status).toBe(204);
+	}
+	expect((await receive({ locale: "en", action })).status).toBe(204);
+	for (const data of [
+		{ ...command, outcome: "failed" },
+		{ ...failure, failure_category: "configuration" },
+		{ ...failure, command: "combine", failure_stage: "registry" },
+		{ ...failure, failure_stage: "private name" },
+		{ ...failure, outcome: "cancelled" },
+		{ ...failure, message: "private exception" },
+		{ ...failure, ...mode, code_cache_applied: undefined, output_size_bytes: 45 },
+		{ ...command, ...mode, compile_duration_ms: -1 },
+		{ locale: "en", action: { ...action, reason: "my notes" } },
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	expect(send).toHaveBeenCalledTimes(Object.keys(stages).length + 1);
+});
+
+it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	for (const data of [
+		{ ...command, argv: ["secret"] },
+		{ ...command, host_runtime_version: "24.0.0-private" },
+		{ ...command, ...mode, targets: ["custom"] },
+		{ ...command, ...mode, targets: ["bun-linux-x64"] },
+		{ ...command, ...mode, targets: ["linux-x64", "linux-x64"] },
+		{ ...command, ...mode, targets: [], artifact: "package" },
+		{ ...command, ...mode, entry_count: 0 },
+		{
+			...command,
+			...mode,
+			outcome: "failed",
+			failure_stage: "compile",
+			code_cache_applied: "all",
+		},
+		{ ...command, ...mode, bytecode: true },
+		{ ...command, ...mode, dry_run: true },
+		{ locale: "en", action: { ...selection, selected_position: 2 } },
+		{ locale: "en", action: { ...selection, selected: false } },
+		{ locale: "en", action: { ...selection, selected_page: "/docs?q=test" } },
+		{ locale: "en", action: { event: "ai_open", service: "unknown", page: "/docs" } },
+		{ ...command, os: "linux-x64" },
+		{ ...command, duration: "1-5s" },
+		{ ...command, duration_ms: "123" },
+		{ ...command, duration_ms: -1 },
+		{ ...command, duration_ms: 0.5 },
+		{ ...command, artifact: "binary" },
+		{ ...command, runtime: "node" },
+		{ ...command, runtime: "bun", artifact: "private-path" },
+		{ ...command, command: "publish", runtime: "bun", artifact: "package" },
+		{ locale: "en", action: { event: "install_copy", manager: "bun", placement: "private" } },
+		{
+			locale: "en",
+			action: { event: "outbound_click", page: "/", destination: "npm", placement: "star_invite" },
+		},
+		{ ...command, version: "0.1.2-private" },
+		{ ...command, command: "telemetry" },
+		{ ...feedback, action: { ...feedback.action, event: "unknown" } },
+		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
+		{
+			...feedback,
+			action: { event: "search_completed", result_count: 0, selected: false, query: "secret" },
+		},
+		JSON.stringify(feedback) + " ".repeat(1024),
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	expect((await receive(command, "")).status).toBe(204);
+	expect((await receive(feedback, "test", false)).status).toBe(429);
+	expect(send).not.toHaveBeenCalled();
+});
+
+it.each(["Sec-GPC", "DNT"])(
+	"honors %s before rate limiting even without a browser property",
+	async (header) => {
+		const send = vi.fn();
+		vi.stubGlobal("fetch", send);
+		expect((await receive(feedback, "test", false, { [header]: "1" })).status).toBe(204);
+		expect((await receive(feedback, "test", false, { [header]: "0" })).status).toBe(429);
+		expect(send).not.toHaveBeenCalled();
+	},
+);
+
+it("groups verified faults across releases with unrelated IDs and no caller-supplied text", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const exception = { code: "plan_build", type: "TypeError", line: 12, column: 4 };
+	const failure = {
+		...command,
+		outcome: "failed",
+		failure_stage: "plan",
+		exception,
+	};
+	for (const data of [
+		{ ...failure, exception: { ...exception, stack: "/private" } },
+		{ ...failure, exception: { ...exception, code: "secret" } },
+		{ ...failure, exception: { ...exception, type: "InputError" } },
+		{ ...command, exception },
+		{ ...failure, command: "publish", failure_stage: "publish" },
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	await receive(failure);
+	await receive({
+		...failure,
+		version: "0.15.2",
+		exception: { ...exception, line: 18, column: 92 },
+	});
+	expect(send).toHaveBeenCalledTimes(4);
+	const events = send.mock.calls.map(forwardedEvent);
+	expect(new Set(events.map((e) => e.distinct_id)).size).toBe(4);
+	expect(events.map((e) => e.event)).toEqual([
+		"command_finished",
+		"$exception",
+		"command_finished",
+		"$exception",
+	]);
+	expect(events[0]?.properties).not.toHaveProperty("exception");
+	expect(events[1]?.properties).toEqual({
+		$process_person_profile: false,
+		$geoip_disable: true,
+		release: "0.15.1",
+		error_code: "plan_build",
+		$exception_fingerprint: "crust:cli:plan_build:TypeError",
+		$exception_list: [
+			{
+				type: "TypeError",
+				value: "plan_build",
+				mechanism: { synthetic: false },
+				stacktrace: {
+					type: "raw",
+					frames: [
+						{
+							platform: "custom",
+							lang: "javascript",
+							in_app: true,
+							resolved: true,
+							module: "crust",
+							function: "plan_build",
+							lineno: 12,
+							colno: 4,
+						},
+					],
+				},
+			},
+		],
+	});
+	expect(events[1]?.properties.$exception_fingerprint).toBe(
+		events[3]?.properties.$exception_fingerprint,
+	);
+});
+
+it("keeps adoption counts unlinked and rejects identifying fields", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const active = { event: "monthly_active_installation" };
+	const created = { event: "project_created", version: "0.15.1", ci: true };
+	for (const invalid of [
+		{ ...active, month: "2026-01" },
+		{ ...active, id: "private" },
+		{ ...created, name: "private" },
+		{ ...created, ci: undefined },
+		{ ...command, ci: "GitHub" },
+	]) {
+		expect((await receive(invalid)).status).toBe(400);
+	}
+	expect((await receive(active)).status).toBe(204);
+	expect((await receive(created)).status).toBe(204);
+	expect(send).toHaveBeenCalledTimes(2);
+	const events = send.mock.calls.map(forwardedEvent);
+	const privacy = { $geoip_disable: true, $process_person_profile: false };
+	expect(events[0]?.properties).toEqual(privacy);
+	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
+	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
+});
+
+it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {
+	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
+	vi.stubGlobal("fetch", send);
+	vi.stubGlobal("location", new URL(origin + "/es/docs?key=secret"));
+	vi.stubGlobal("navigator", {});
+	const search = { event: "search_completed", result_count: 0, selected: false } as const;
+	track(search);
+	expect(send).toHaveBeenCalledWith(
+		"/api/telemetry",
+		expect.objectContaining({
+			credentials: "omit",
+			referrerPolicy: "no-referrer",
+			body: JSON.stringify({ locale: "es", action: search }),
+		}),
+	);
+	vi.stubGlobal("navigator", { doNotTrack: "1" });
+	track(search);
+	vi.stubGlobal("navigator", { globalPrivacyControl: true });
+	track(search);
+	vi.stubGlobal("navigator", {});
+	vi.stubGlobal("location", new URL("https://preview.example/"));
+	track(search);
+	expect(send).toHaveBeenCalledTimes(1);
+});

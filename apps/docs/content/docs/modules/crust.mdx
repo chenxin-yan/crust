@@ -37,6 +37,7 @@ The build stages the npm launcher in `.crust/root/bin/` and the executable in th
 - [`crust combine`](#crust-combine-stages) merges binary builds from separate runners into one stage without publishing.
 - [`crust publish`](/docs/guide/build-and-distribution#publish-with-crust-publish) publishes the staged npm packages. Release downloads, Homebrew, and other [custom channels](/docs/guide/build-and-distribution#custom-distribution) use the built binaries directly.
 - `crust completion <shell>` prints a [tab-completion script](/docs/modules/completion#quick-shell-setup), and `crust skills install` links the [skill](/docs/modules/skills) that teaches a coding agent these commands. The package also ships man pages.
+- `crust telemetry` shows your [telemetry setting](#telemetry).
 - `--json` sends progress to stderr. Commands that return a result print it as [one line of JSON](/docs/modules/extensions/json#behavior) on stdout. `crust build --json` prints `{ "stageDir", "artifacts", "reports" }` (`reports` is omitted with `--no-validate`), the value [`build()`](#programmatic-api) resolves to.
 
 ### `crust build` options
@@ -328,3 +329,29 @@ Checked before anything is staged, for `--define` and the `define` build option 
 - `--no-validate` skips all build hooks, so no artifact directories are staged and the manifest has no `build` field.
 
 Entry modules run during preparation and are not sandboxed; files they write elsewhere are not reported.
+
+## Telemetry
+
+`crust` and `create-crust` send anonymous usage data to improve performance and reliability. Telemetry is on by default from the first run, including in CI, pipelines and JSON mode. The first interactive run outside CI shows a notice.
+
+### How to opt out
+
+Set `CRUST_TELEMETRY=0` before running either tool, or save an opt-out across projects:
+
+```sh
+npx @crustjs/cli telemetry disable
+```
+
+Run `npx @crustjs/cli telemetry` to check your setting. Use `enable` instead of `disable` to opt back in. `CRUST_TELEMETRY=1` overrides a saved opt-out. `DO_NOT_TRACK=1` always disables telemetry.
+
+### What the CLI reports
+
+- **Build, combine and publish:** command, version, platform, runtime, CI status, build settings, performance, output size and outcome. Failures include the stage. For unexpected errors in Crust itself, we can also report a diagnostic code, error type and location in Crust’s code.
+- **Project creation:** successful scaffolds, with only the tool version and CI status.
+- **Monthly activity:** outside CI, both tools share a local month marker to count active installations once per UTC month without sending an installation ID.
+
+We keep events for one year without persistent user IDs. We use IP addresses for rate limiting but don’t store them with events. Reports exclude raw arguments, paths, project names, source code, environment values, error messages and full stack traces.
+
+Set `CRUST_TELEMETRY_DEBUG=1` to preview events on stderr instead of sending them. Previews respect opt-outs and leave the monthly marker unchanged.
+
+Help, version and telemetry commands don’t report usage. Neither the programmatic `build()` API nor CLIs you build with Crust send us telemetry.
