@@ -16,17 +16,19 @@ import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 // A docs deploy can change independently of the CLI release. Never send an
 // arbitrary environment value or a local filesystem path as a build label.
-const revision = spawnSync("git", ["rev-parse", "HEAD"], {
-	cwd: import.meta.dirname,
-	encoding: "utf8",
-	timeout: 3000,
-}).stdout?.trim();
-const docsRelease = revision && /^[a-f0-9]{40}$/.test(revision) ? revision : null;
+function docsRelease() {
+	const revision = spawnSync("git", ["rev-parse", "HEAD"], {
+		cwd: import.meta.dirname,
+		encoding: "utf8",
+		timeout: 3000,
+	}).stdout?.trim();
+	return revision && /^[a-f0-9]{40}$/.test(revision) ? revision : null;
+}
 
 export default defineConfig(({ mode }) => ({
 	define: {
 		CRUST_MODULES: JSON.stringify(MODULE_PAGES),
-		CRUST_DOCS_RELEASE: JSON.stringify(docsRelease),
+		CRUST_DOCS_RELEASE: JSON.stringify(mode === "test" ? "a".repeat(40) : docsRelease()),
 	},
 	test: {
 		tags: testTags,

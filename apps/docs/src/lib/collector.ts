@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { telemetryBindings } from "@/worker/bindings.server";
 
 import { failureCategories } from "../../../../packages/crust/src/measurements.ts";
-import { docsSites, identifyFault } from "./faults";
+import { docsSites, identifyFault, workerHandlers } from "./faults";
 import { i18n } from "./locales";
 
 const nativeType = z.enum(["ReferenceError", "TypeError", "RangeError"]);
@@ -19,7 +19,11 @@ const cliFault = z.strictObject({
 });
 const docsFault = z.union([
 	z.strictObject({ code: z.literal("docs_missing_page"), type: z.literal("Error") }),
-	z.strictObject({ code: z.enum(docsSites), type: nativeType, ...position }),
+	z.strictObject({
+		code: z.enum(docsSites).refine((code) => !workerHandlers[code]),
+		type: nativeType,
+		...position,
+	}),
 ]);
 const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
 const locale = z.enum(i18n.languages);

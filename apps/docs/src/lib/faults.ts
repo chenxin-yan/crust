@@ -13,6 +13,11 @@ export const docsSites = [
 	"docs_loader",
 ] as const;
 type DocsSite = (typeof docsSites)[number];
+export const workerHandlers: Partial<Record<DocsSite, string>> = {
+	docs_loader: "loadDocument",
+	docs_markdown: "serveDocsText",
+	docs_render_markdown: "renderMarkdown",
+};
 export type Fault =
 	| {
 			code: DocsSite;
@@ -70,10 +75,12 @@ export async function identifyFault(error: unknown): Promise<Fault | undefined> 
 	if (typeof window === "undefined") {
 		// Worker source isn't available at runtime. Match only the exact
 		// unminified handler name in the module that registered it.
-		if (!name || !["serveDocsText", "loadDocument", "renderMarkdown"].includes(name)) {
+		if (!name) {
 			return undefined;
 		}
-		const matches = candidates.filter(([, site]) => site.owner.name === name);
+		const matches = candidates.filter(
+			([code, site]) => workerHandlers[code] === name && site.owner.name === name,
+		);
 		const match = matches[0];
 		return matches.length === 1 && match ? { code: match[0], type, line, column } : undefined;
 	}

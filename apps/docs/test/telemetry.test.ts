@@ -424,6 +424,27 @@ it("checks ownership of the first browser frame before reporting its position", 
 	});
 });
 
+it("skips browser and Worker fault reports when the build revision is unavailable", async () => {
+	vi.stubGlobal("CRUST_DOCS_RELEASE", null);
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	await reportServerFault(
+		new Request(origin),
+		missingPage("secret"),
+		{
+			POSTHOG_PROJECT_TOKEN: "test",
+			TELEMETRY_LIMIT: { limit: async () => ({ success: true }) },
+		},
+		waitUntil,
+	);
+	vi.stubGlobal("window", {});
+	vi.stubGlobal("location", new URL(origin));
+	vi.stubGlobal("navigator", {});
+	reportBrowserFault(missingPage("secret"));
+	await Promise.resolve();
+	expect(send).not.toHaveBeenCalled();
+});
+
 it("deduplicates captured and unhandled browser errors without overriding normal behavior", async () => {
 	const target = new EventTarget();
 	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
@@ -471,6 +492,10 @@ it("accepts only the current browser build and does not accept server reports fr
 	expect((await receive({ locale: "en", action: { ...action, surface: "server" } })).status).toBe(
 		400,
 	);
+	for (const code of ["docs_loader", "docs_markdown", "docs_render_markdown"]) {
+		const exception = { ...action.exception, code };
+		expect((await receive({ locale: "en", action: { ...action, exception } })).status).toBe(400);
+	}
 	expect((await receive({ locale: "en", action })).status).toBe(204);
 	expect(send).toHaveBeenCalledOnce();
 	expect(send.mock.calls[0]?.[1]?.body).toContain(`"release":"${CRUST_DOCS_RELEASE}"`);

@@ -18,6 +18,7 @@ import {
 import { getLayoutTabs, isLayoutTabActive } from "fumadocs-ui/layouts/shared";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
+import { z } from "zod";
 
 import { CommunityLinks } from "@/components/community-links";
 import { Feedback } from "@/components/feedback";
@@ -68,7 +69,7 @@ const PageContent = /* @__PURE__ */ ownSite("docs_content", import.meta.url, Con
 const serverLoader = createServerFn({
 	method: "GET",
 })
-	.validator((input: { lang?: string; slugs: Array<string> }) => input)
+	.validator(z.object({ lang: z.string().optional(), slugs: z.array(z.string()) }))
 	.handler(async ({ data }) => {
 		try {
 			return await ownSite("docs_loader", import.meta.url, loadDocument)(data);
@@ -86,7 +87,7 @@ const serverLoader = createServerFn({
 		}
 	});
 
-async function loadDocument({ lang, slugs }: { lang?: string; slugs: Array<string> }) {
+async function loadDocument({ lang, slugs }: { lang?: string | undefined; slugs: Array<string> }) {
 	const locale = lang ?? i18n.defaultLanguage;
 	const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
 	if (!page) {
