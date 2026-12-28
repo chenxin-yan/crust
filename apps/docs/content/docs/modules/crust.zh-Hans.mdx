@@ -37,6 +37,7 @@ npx crust build --artifact binary --target host
 - [`crust combine`](#crust-combine-stages) 会将来自不同运行器的二进制构建合并为一份暂存内容，但不会发布。
 - [`crust publish`](/zh-Hans/docs/guide/build-and-distribution#publish-with-crust-publish) 会发布已暂存的 npm 包。Release 下载、Homebrew 以及其他[自定义渠道](/zh-Hans/docs/guide/build-and-distribution#custom-distribution)则直接使用构建好的二进制文件。
 - `crust completion <shell>` 会输出 [Tab 补全脚本](/zh-Hans/docs/modules/completion#quick-shell-setup)，`crust skills install` 则会链接一个 [skill](/zh-Hans/docs/modules/skills)，让编程智能体学会使用这些命令。该包还附带 man 手册页。
+- `crust telemetry` 会显示你当前的[遥测配置项](#telemetry)。
 - `--json` 会将进度信息输出到 stderr。有返回结果的命令会以[单行 JSON](/zh-Hans/docs/modules/extensions/json#behavior) 的形式将结果输出到 stdout。`crust build --json` 会输出 `{ "stageDir", "artifacts", "reports" }` (使用 `--no-validate` 时省略 `reports`) ，即 [`build()`](#programmatic-api) 解析后得到的值。
 
 ### `crust build` 选项 [#crust-build-options]
@@ -327,3 +328,29 @@ Crust 不会保留 `publishConfig.bin`、`publishConfig.directory` 和 `publishC
 - `--no-validate` 会跳过所有构建钩子，因此不会暂存任何构建产物目录，清单中也不会有 `build` 字段。
 
 入口模块在准备阶段运行，且不在沙箱中执行；它们写入其他位置的文件不会出现在报告中。
+
+## 遥测 [#telemetry]
+
+`crust` 和 `create-crust` 会发送匿名使用数据，用于提升性能和可靠性。遥测从首次运行起即默认开启，在 CI、管道和 JSON 模式下也不例外。在 CI 之外首次以交互方式运行时，会显示一条提示。
+
+### 如何退出 [#how-to-opt-out]
+
+运行任一工具前设置 `CRUST_TELEMETRY=0`，或保存一项对所有项目生效的退出设置：
+
+```sh
+npx @crustjs/cli telemetry disable
+```
+
+运行 `npx @crustjs/cli telemetry` 即可查看当前的配置项。如需重新加入，请将 `disable` 换成 `enable`。`CRUST_TELEMETRY=1` 会覆盖已保存的退出设置，而 `DO_NOT_TRACK=1` 则始终会禁用遥测。
+
+### CLI 会上报哪些内容 [#what-the-cli-reports]
+
+- **构建、合并与发布：** 命令、版本、平台、运行时、CI 状态、构建设置、性能、输出大小和结果。失败时会包含失败所在的暂存内容。如果 Crust 自身出现意外错误，我们还可能上报诊断代码、错误类型以及错误在 Crust 代码中的位置。
+- **项目创建：** 仅在成功搭建项目骨架时上报，且只包含工具版本和 CI 状态。
+- **月度活跃情况：** 在非 CI 环境下，两个工具共用一个本地月份标记，每个 UTC 月份内每个活跃安装只计数一次，且不会发送安装 ID。
+
+事件最多保留一年，且不使用持久化的用户 ID。我们会使用 IP 地址进行速率限制，但不会将其与事件一同存储。上报内容不包括原始参数、路径、项目名称、源代码、环境变量值、错误消息以及完整的堆栈跟踪。
+
+设置 `CRUST_TELEMETRY_DEBUG=1` 后，事件会输出到 stderr 供你预览，而不会实际发送。预览同样遵循你的退出设置，也不会改动月度标记。
+
+帮助、版本和遥测命令不会上报使用情况。无论是编程式的 `build()` API，还是你用 Crust 构建的 CLI，都不会向我们发送遥测数据。

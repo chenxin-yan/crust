@@ -15,7 +15,7 @@ description: 每次调用时，通过你自己的 send 函数发送一条使用�
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-此扩展仅限根级使用 (`{ scope: "root" }`) ，既没有自带的传输层，也没有默认模式：事件由你的 `send` 函数负责发送，`"opt-in"` 还是 `"opt-out"` 也由你来决定。除非运行它的命令，否则它不会输出任何内容，因此请在你自己的文档中向用户说明遥测功能及其关闭方法。
+此扩展仅限根级使用 (`{ scope: "root" }`) ，既没有自带的传输层，也没有默认模式：事件由你的 `send` 函数负责发送，`"opt-in"` 还是 `"opt-out"` 也由你来决定。除了它自身的命令之外，此扩展不会输出任何内容。请告知用户你会收集哪些数据，以及如何关闭该功能。
 
 ## 选项 [#options]
 
@@ -28,7 +28,9 @@ description: 每次调用时，通过你自己的 send 函数发送一条使用�
 
 <include lang="ts">../../../../examples/modules/extensions/telemetry.ts#command</include>
 
-该命令始终安装在根级别 (单个名称，而非路径) ，且无法禁用。传入字符串字面量可让命令树保持类型检查；传入动态的 `string` 则会使其类型被放宽。
+该命令安装在根级别 (单个名称，而非路径) 。传入字符串字面量可让命令树保持类型检查；传入动态的 `string` 则会使其类型被放宽。
+
+如果是配套 CLI，请设置 `managedBy: "acme"`，而不是 `commandName`。这样它会读取 `acme telemetry` 保存的偏好设置，自身不会添加任何命令。两个 CLI 上的 `env` 和 `enabled` 设置需保持一致。
 
 ## 行为 [#behavior]
 
@@ -64,8 +66,8 @@ $ acme telemetry --json
 
 | 字段        | 值                                                                                          |
 | ----------- | ------------------------------------------------------------------------------------------- |
-| `sending`   | 本次运行是否会发送事件                                                                      |
-| `decidedBy` | 按以下顺序第一个起决定作用的设置：`"do-not-track"`、`"env"`、`"saved"` 或 `"default"`       |
+| `sending`   | 在应用自身过滤之前，各项配置项是否允许调用 `send`                                           |
+| `decidedBy` | 按以下顺序第一个起决定作用的配置项：`"do-not-track"`、`"env"`、`"saved"` 或 `"default"`     |
 | `saved`     | 已保存的值 `"on"` 或 `"off"`，文件无法读取时为 `"unreadable"`；未保存任何内容时不存在该字段 |
 | `default`   | `"opt-out"` 模式下为 `"on"`，`"opt-in"` 模式下为 `"off"`                                    |
 
@@ -90,7 +92,7 @@ $ acme telemetry --json
 
 ### 偏好设置的存储位置 [#where-the-preference-is-kept]
 
-偏好设置保存在以根命令命名的[配置目录](/zh-Hans/docs/modules/store#storage-paths)下的 `telemetry.json` 文件中 (Linux 和 macOS 上为 `$XDG_CONFIG_HOME/acme/telemetry.json`，默认为 `~/.config/acme/telemetry.json`；Windows 上为 `%APPDATA%\acme\telemetry.json`) ，内容为 `{"telemetry":"on"}` 或 `{"telemetry":"off"}`。
+偏好设置保存在以根命令 (若设置了 `managedBy`，则以 `managedBy` 的值) 命名的[配置目录](/zh-Hans/docs/modules/store#storage-paths)下的 `telemetry.json` 文件中 (Linux 和 macOS 上为 `$XDG_CONFIG_HOME/acme/telemetry.json`，默认为 `~/.config/acme/telemetry.json`；Windows 上为 `%APPDATA%\acme\telemetry.json`) ，内容为 `{"telemetry":"on"}` 或 `{"telemetry":"off"}`。
 
 如果文件无法读取或无效，且没有环境变量决定是否发送，则不会发送数据，但命令不会因此失败。`status` 会报告 `"unreadable"`，`enable` 或 `disable` 会重写该文件。如果文件中的 `"telemetry"` 未设置为 `"on"` 或 `"off"`，则视为无效；多余的键均会被忽略，并在下次写入时被移除。
 
@@ -105,6 +107,8 @@ $ acme telemetry --json
 
 该事件绝不会包含参数或标志的值：`command` 只包含你定义的命令名称，绝不包含用户输入。
 
+`durationMs` 包含先前的 `postRun` 钩子所耗费的时间。在同一作用域内，这些钩子按注册顺序逆序运行。若要排除某个较慢扩展的 `postRun` 耗时，请在该扩展之后注册 `telemetry()`。
+
 ### 结果涵盖的范围 [#what-the-outcome-covers]
 
 - `completed`：Command Action 执行完毕，或没有 action 的叶子命令已完成。
@@ -115,7 +119,20 @@ $ acme telemetry --json
 
 ### 投递 [#delivery]
 
-Crust 最多等待 `send` 1 秒，超时后会以 `TimeoutError` 中止其 `signal`。请将 `signal` 传给 `fetch` 或你使用的传输层，以便超时后停止正在进行的工作。投递失败绝不会影响命令的执行结果或退出码。
+`send(event, ctx)` 的第二个参数是来自 `crustjs/extensions` 的 `TelemetrySendContext`。这些字段不会出现在 `JSON.stringify(event)` 的结果中。
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/telemetry.ts"
+  name="TelemetrySendContext"
+/>
+
+`ctx.decidedBy` 的取值为 `"env"`、`"saved"` 或 `"default"`。如果设置了 `DO_NOT_TRACK=1` 这类阻止性配置项，则根本不会发起调用。在 `run()` 下、流被重定向时，以及使用禁用交互的渲染器 (例如 `--json`) 时，`ctx.interactive` 为 false。Crust 不会根据是否可交互或是否处于 CI 环境进行过滤：如需跳过这些运行，请在 `send` 中提前返回。
+
+例如，若要在本地预览事件而不实际投递，可以提供以下回调：
+
+<include lang="ts">../../../../examples/modules/extensions/telemetry.ts#preview</include>
+
+超过 `timeoutMs` (默认值为 1000) 后，Crust 会停止等待并中止 `ctx.signal`。该时限只涵盖回调本身，不包括命令执行或偏好查询。请将该信号传给你的传输层。即使 promise 已被拒绝，尚未完成的工作 (例如 Node 的 `fetch` 中卡住的 TLS 握手) 仍可能导致进程无法退出。投递失败不会影响命令的结果或退出码。
 
 ## 避免拖慢命令 [#not-slowing-commands-down]
 

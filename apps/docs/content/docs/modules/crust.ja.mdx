@@ -37,6 +37,7 @@ npx crust build --artifact binary --target host
 - [`crust combine`](#crust-combine-stages) は、別々のランナーで作成したバイナリビルドを、公開せずに 1 つのステージにまとめます。
 - [`crust publish`](/ja/docs/guide/build-and-distribution#publish-with-crust-publish) は、ステージングされた npm パッケージを公開します。リリースのダウンロード、Homebrew、その他の[カスタムチャネル](/ja/docs/guide/build-and-distribution#custom-distribution)では、ビルド済みのバイナリをそのまま使用します。
 - `crust completion <shell>` は[タブ補完スクリプト](/ja/docs/modules/completion#quick-shell-setup)を出力し、`crust skills install` はこれらのコマンドの使い方をコーディングエージェントに教える[スキル](/ja/docs/modules/skills)をリンクします。パッケージには man ページも同梱されています。
+- `crust telemetry` は現在の[テレメトリー設定](#telemetry)を表示します。
 - `--json` を付けると、進行状況は stderr に送られます。結果を返すコマンドは、その結果を[1 行の JSON](/ja/docs/modules/extensions/json#behavior) として stdout に出力します。`crust build --json` は `{ "stageDir", "artifacts", "reports" }` を出力します (`--no-validate` 指定時は `reports` が省略されます) 。これは [`build()`](#programmatic-api) が解決する値と同じです。
 
 ### `crust build` のオプション [#crust-build-options]
@@ -326,3 +327,29 @@ CLI と一緒にライブラリも配布する場合:
 - `--no-validate` を指定するとすべてのビルドフックがスキップされるため、成果物のディレクトリは配置されず、マニフェストにも `build` フィールドは含まれません。
 
 エントリモジュールは準備中に実行され、サンドボックス化されていません。エントリモジュールがそれ以外の場所に書き出したファイルはレポートされません。
+
+## テレメトリー [#telemetry]
+
+`crust` と `create-crust` は、パフォーマンスと信頼性の向上を目的として、匿名の使用状況データを送信します。テレメトリーは初回実行時からデフォルトで有効になっており、CI、パイプライン、JSON モードでも同様です。CI 以外の環境で初めて対話的に実行すると、通知が表示されます。
+
+### オプトアウトの方法 [#how-to-opt-out]
+
+いずれかのツールを実行する前に `CRUST_TELEMETRY=0` を設定するか、すべてのプロジェクトに適用されるオプトアウト設定を保存してください。
+
+```sh
+npx @crustjs/cli telemetry disable
+```
+
+`npx @crustjs/cli telemetry` を実行すると、現在の設定を確認できます。再度オプトインするには、`disable` の代わりに `enable` を使用してください。`CRUST_TELEMETRY=1` を指定すると、保存済みのオプトアウトがオーバーライドされます。`DO_NOT_TRACK=1` を指定した場合、テレメトリーは常に無効になります。
+
+### CLI が送信する情報 [#what-the-cli-reports]
+
+- **ビルド、結合、公開:** コマンド、バージョン、プラットフォーム、ランタイム、CI の状態、ビルド設定、パフォーマンス、出力サイズ、結果。失敗した場合は、失敗したステージも含まれます。Crust 自体で予期しないエラーが発生した場合は、診断コード、エラーの種類、Crust のコード内の発生箇所も送信することがあります。
+- **プロジェクトの作成:** ひな形の生成に成功した場合のみ、ツールのバージョンと CI の状態だけを送信します。
+- **月間アクティビティ:** CI 以外の環境では、両ツールがローカルの月マーカーを共有し、インストール ID を送信せずに、アクティブなインストールを UTC の月ごとに 1 回だけカウントします。
+
+イベントは永続的なユーザー ID を付けずに 1 年間保管します。IP アドレスはレート制限に使用しますが、イベントと一緒に保存することはありません。送信内容には、引数そのもの、パス、プロジェクト名、ソースコード、環境変数の値、エラーメッセージ、スタックトレース全体は含まれません。
+
+`CRUST_TELEMETRY_DEBUG=1` を設定すると、イベントを送信せずに stderr でプレビューできます。プレビューはオプトアウトの設定に従い、月マーカーも変更しません。
+
+ヘルプ、バージョン、テレメトリーの各コマンドは使用状況を送信しません。プログラムから呼び出す `build()` API も、Crust でビルドした CLI も、テレメトリーを送信することはありません。
