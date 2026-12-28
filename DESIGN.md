@@ -8,11 +8,16 @@ Use this guide for the landing page, documentation and shared brand assets. It d
 
 - Pair the [Corner Bite icon](apps/docs/public/crust.svg) with the [custom Crust lettering](apps/docs/public/crust-wordmark.svg). Reuse [Brand](apps/docs/src/lib/layout.shared.tsx) in site navigation and the footer. The lettering is artwork, not a font. Keep “Crust” as the accessible name, and use ordinary text in prose and metadata.
 - Center the 22 × 22 icon and 66 × 16 lettering vertically with a 5 px gap. Scale the 93 × 22 mark in whole multiples for exports. Use the icon alone for favicons, app icons and other square surfaces.
-- If either source changes, refresh the transparent [light](assets/crust-logo.png) and [dark](assets/crust-logo-dark.png) README images and the [1200 × 630 social preview](apps/docs/public/social.png). Use the foreground color for the letters on the site and README.
-- For the social card, keep the wordmark, headline, terminal prompt and toast inside the central 630 × 630 square. Extend the background, not the message, to the edges. Check a 300 px wide preview and a 96 px square crop. Keep the [image description](apps/docs/src/lib/seo.ts) in sync with the artwork.
-- Use the wide card for both Open Graph and X. Don't depend on clients to pick an alternate crop. Refresh the [1200 × 1200 square](apps/docs/public/social-square.png) without the slogan for manual uploads and the [1280 × 640 repository image](assets/crust-social-github.png) for GitHub. Pushing the file does not change the repository's **Settings → Social preview**.
+- If either source changes, refresh the transparent [light](assets/crust-logo.png) and [dark](assets/crust-logo-dark.png) README images and the social cards below. Use the foreground color for the letters on the site and README.
 - Use **Ink & Apricot** in light, dark and system modes. [Shared CSS](apps/docs/src/styles/app.css) owns the values. Use `--color-fd-background` and `--color-fd-foreground` for reading, `--color-fd-card` and `--color-fd-border` to group content, `--color-fd-primary` for actions and `--color-fd-accent` for selection. Pair color with text, shape or an explicit state.
 - Keep Fumadocs navigation, search, locale and theme controls recognizable. Use the shared layout options rather than building parallel controls. Keep text links distinguishable in prose; landing navigation does not need underlines.
+
+## Social previews
+
+- **X and GitHub:** Use [Split, 1280 × 640](apps/docs/public/social-split.png). Put the wordmark and headline on the left, the terminal and toast on the right. Upload the same file under GitHub **Settings → Social preview**. A push does not change that setting.
+- **Open Graph:** Use [Compact, 1200 × 630](apps/docs/public/social.png). Keep the wordmark, headline, prompt and toast in the central 630 × 630 square. Check both a 300 px wide preview and a 96 px center crop.
+- **Manual square uploads:** Use the [1200 × 1200 artwork](apps/docs/public/social-square.png) without the slogan. Don't rely on clients to select a second Open Graph image.
+- When the artwork changes, give it a fresh URL in [the page metadata](apps/docs/src/lib/seo.ts) to avoid stale image caches. Keep the image descriptions and dimensions accurate.
 
 ## Typography
 
