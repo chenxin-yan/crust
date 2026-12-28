@@ -36,6 +36,9 @@ const fixtures = [
 		wideContexts: false,
 		wideExtensions: true,
 	},
+	// Checking one path used to cost an instantiation per command, so a call for each was quadratic.
+	{ name: "100 commands, run() each", size: 100, runEach: true },
+	{ name: "200 commands, run() each", size: 200, runEach: true },
 	{ name: "100 scoped commands", size: 100, scoped: true },
 	{ name: "200 scoped commands", size: 200, scoped: true },
 	{ name: "OpenAPI" },
@@ -129,7 +132,7 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 		notes: [
 			`TypeScript ${head.typescriptVersion} · \`--checkers 1\`. Each ratio compares check time as the command count doubles.`,
 			...(base.syntax === "methods"
-				? ["Base uses `app.run()` and `app.at()` for the same six typed calls."]
+				? ["Base uses `app.run()` and `app.at()` for the same typed calls."]
 				: base.syntax === "recipes"
 					? ["Base uses `new Crust()` and command recipes for the same workload."]
 					: []),
@@ -154,10 +157,10 @@ const valueContext = (name: string, value: number) =>
  * Each command has three chained flags and two chained args. Context count is
  * max(3, ceil(size / 10)); every tenth command also owns one nested subcommand.
  * The app adds commands one `.add()` at a time, or all in one call when `wideAdd`
- * is set, then makes five literal typed `run(app, path, { args, flags })` calls
- * and one `at(app, path)` call. `wideContexts` adds 60 Contexts passed in one call each
- * to the app's `.provide()`, a command's `.use()`, and an Extension's `.provide()`
- * that a second app `.extend()`s. `wideExtensions` adds 60 Extensions, each with a flag,
+ * is set, then makes `calls` literal typed `run(app, path, { args, flags })` calls spread
+ * over the commands and one `at(app, path)` call. `wideContexts` adds 60 Contexts passed
+ * in one call each to the app's `.provide()`, a command's `.use()`, and an Extension's
+ * `.provide()` that a second app `.extend()`s. `wideExtensions` adds 60 Extensions, each with a flag,
  * a provided Context and a command, that another app passes to one `.extend()` call.
  */
 export function generateConsumerSource(
@@ -166,6 +169,7 @@ export function generateConsumerSource(
 	wideContexts = false,
 	wideExtensions = false,
 	syntax: Syntax = "direct",
+	calls = 5,
 ): string {
 	if (!Number.isInteger(size) || size < 1) {
 		throw new Error("size must be a positive integer");
@@ -280,8 +284,8 @@ export function generateConsumerSource(
 		}
 	}
 	lines.push("\t.action(() => {});", "");
-	for (let call = 0; call < 5; call++) {
-		const index = Math.floor((call * size) / 5);
+	for (let call = 0; call < calls; call++) {
+		const index = Math.floor((call * size) / calls);
 		lines.push(
 			`void ${methods ? "app.run(" : "run(app, "}["command-${index}"], { args: { "source-${index}": "src" }, flags: { "command-${index}-force": true } });`,
 		);
@@ -426,6 +430,9 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 			} else if ("scoped" in fixture) {
 				// Older builders cannot express subtree Extensions. Use identical source on both sides.
 				writeFileSync(consumer, generateScopedConsumerSource(fixture.size));
+			} else if ("runEach" in fixture) {
+				const { size } = fixture;
+				writeFileSync(consumer, generateConsumerSource(size, false, false, false, syntax, size));
 			} else {
 				const { size, wideAdd, wideContexts, wideExtensions } = fixture;
 				writeFileSync(
