@@ -1,6 +1,6 @@
 import { ansi } from "./ansi.ts";
 import { graphemes } from "./graphemes.ts";
-import { widePattern } from "./wide.generated.ts";
+import { packedWide } from "./wide.generated.ts";
 
 const nonPrintableAscii = /[^\u0020-\u007e]/;
 // The `\p{…}` patterns are built on first use, which printable ASCII never reaches: V8 checks a
@@ -23,6 +23,17 @@ function isZeroWidth(code: number): boolean {
 	);
 }
 
+/** The generated table as a character class. */
+function wideClass(): string {
+	let code = 0;
+	const advance = (distance: string) => {
+		code += Number.parseInt(distance, 36);
+		return String.fromCodePoint(code);
+	};
+	const ranges = packedWide.split(" ").map((range) => range.split("-").map(advance).join("-"));
+	return `[${ranges.join("")}]`;
+}
+
 /** Measure terminal columns, ignoring ANSI escapes. */
 export function stringWidth(input: string): number {
 	// Printable ASCII, raw or once ANSI is stripped, has one column per code unit;
@@ -34,7 +45,7 @@ export function stringWidth(input: string): number {
 	if (!nonPrintableAscii.test(plain)) {
 		return plain.length;
 	}
-	wide ??= new RegExp(widePattern, "u");
+	wide ??= new RegExp(wideClass(), "u");
 	emoji ??= new RegExp(String.raw`\p{Emoji_Presentation}|\p{Emoji}\uFE0F`, "u");
 	let width = 0;
 	for (const { segment } of graphemes(plain)) {
