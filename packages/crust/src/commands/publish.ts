@@ -1,5 +1,7 @@
 import { defineCommand } from "crustjs";
 
+import { measureCommand } from "../telemetry.ts";
+
 export const publishCommand = defineCommand("publish", {
 	description: "Publish the npm packages staged in .crust/ by crust build",
 })
@@ -18,7 +20,9 @@ export const publishCommand = defineCommand("publish", {
 			description: "Override the registry passed to npm publish",
 		},
 	})
-	.action(async ({ flags, stdout, stderr }) => {
+	.action(async ({ flags, stdout, stderr, signal }) => {
+		const measurements = measureCommand(signal);
+		measurements.dryRun = flags["dry-run"];
 		// Loaded on use, so `crust --help` does not load the publish code.
 		const { lockProject } = await import("../build.ts");
 		const { CRUST_DIR } = await import("../distribute.ts");
@@ -45,6 +49,7 @@ export const publishCommand = defineCommand("publish", {
 		try {
 			const stageDir = process.getBuiltinModule("node:path").resolve(cwd, CRUST_DIR);
 			const manifest = readPublishManifest(stageDir);
+			measurements.publish = { runtime: manifest.runtime, artifact: manifest.artifact };
 			assertStageMatchesProject(cwd, manifest);
 
 			await publishStagedPackages(

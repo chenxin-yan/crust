@@ -3,19 +3,73 @@ import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
+import type { BuildMeasurements } from "./build.ts";
 import type { BuildRuntime } from "./targets.ts";
 import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
 
-// The action and the sender share the invocation signal. Never retain the
-// plan itself: it also contains paths, project metadata and build constants.
-const builds = new WeakMap<AbortSignal, { runtime: BuildRuntime; artifact: ArtifactKind }>();
+interface Measurements extends BuildMeasurements {
+	dryRun?: boolean;
+	publish?: { runtime: BuildRuntime; artifact: ArtifactKind };
+}
 
-export function recordBuildMode(
-	signal: AbortSignal,
-	runtime: BuildRuntime,
-	artifact: ArtifactKind,
-) {
-	builds.set(signal, { runtime, artifact });
+// The action and the sender share the invocation signal, not the delivery deadline.
+const observations = new WeakMap<AbortSignal, Measurements>();
+
+export function measureCommand(signal: AbortSignal): Measurements {
+	const measurements: Measurements = {};
+	observations.set(signal, measurements);
+	return measurements;
+}
+
+function coverage(count: number, total: number) {
+	return count === 0 ? "none" : count === total ? "all" : "some";
+}
+
+function buildFields(measurements: Measurements, completed: boolean) {
+	const { mode, cachedTargets, optimizedEntries = 0 } = measurements;
+	if (!mode) {
+		return undefined;
+	}
+	const runtimeSource = {
+		"from package.json": "explicit",
+		"inferred from @types/node": "inferred",
+		default: "default",
+	}[mode.source];
+	const launcherCoverage = coverage(optimizedEntries, mode.entryCount);
+	const packageBuild = mode.artifact === "package";
+	return {
+		runtime: mode.runtime,
+		artifact: mode.artifact,
+		runtime_source: runtimeSource,
+		targets: mode.targets,
+		entry_count: mode.entryCount,
+		typecheck: mode.typecheck,
+		validate: mode.validate,
+		bytecode: mode.bytecode,
+		aot: mode.aot,
+		// The codeCache option applies to packages, not Node executables.
+		code_cache: packageBuild && mode.runtime === "node" ? mode.codeCache : undefined,
+		bytecode_applied:
+			completed && mode.bytecode ? (packageBuild ? launcherCoverage : "all") : undefined,
+		code_cache_applied:
+			completed && mode.runtime === "node"
+				? mode.targets
+					? coverage(cachedTargets ?? 0, mode.targets.length)
+					: launcherCoverage
+				: undefined,
+	};
+}
+
+function hostFields() {
+	const { platform, arch, versions } = process;
+	const runtime = versions.bun === undefined ? "node" : "bun";
+	const version = versions.bun ?? versions.node;
+	return {
+		os: platform === "darwin" || platform === "linux" || platform === "win32" ? platform : "other",
+		arch: ["arm64", "x64", "arm", "ia32", "riscv64"].includes(arch) ? arch : "other",
+		host_runtime: runtime,
+		host_runtime_version: /^\d{1,4}\.\d{1,4}\.\d{1,4}(?=$|[-+])/.exec(version)?.[0],
+	};
 }
 
 export function usageTelemetry(version: string) {
@@ -34,7 +88,7 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	const notice = createStore({
 		dirPath: stateDir("crust"),
 		// Use a new marker when the fields change, without invalidating older CLIs' notices.
-		name: "telemetry-notice-v2",
+		name: "telemetry-notice-v3",
 		access: "private",
 		fields: { shown: { type: "boolean", required: true } },
 	});
@@ -66,17 +120,23 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	}
 	// ctx.signal controls delivery, not cancellation of the command.
 	const invocation = getTerminalSignal();
-	const mode = command === "build" && invocation ? builds.get(invocation) : undefined;
-	const os = process.platform;
+	const measurements = invocation ? observations.get(invocation) : undefined;
+	const outcome = invocation?.aborted ? "cancelled" : event.outcome;
 	const body = JSON.stringify({
 		event: "command_finished",
 		command,
 		version,
-		outcome: invocation?.aborted ? "cancelled" : event.outcome,
+		outcome,
 		duration_ms: event.durationMs,
-		os: os === "darwin" || os === "linux" || os === "win32" ? os : "other",
-		runtime: mode?.runtime,
-		artifact: mode?.artifact,
+		...hostFields(),
+		...(command === "build" && measurements
+			? buildFields(measurements, outcome === "completed")
+			: undefined),
+		dry_run: measurements?.dryRun,
+		...(measurements?.publish && {
+			runtime: measurements.publish.runtime,
+			artifact: measurements.publish.artifact,
+		}),
 	});
 	if (process.env.CRUST_TELEMETRY_DEBUG === "1") {
 		ctx.stderr(body);

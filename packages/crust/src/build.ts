@@ -892,6 +892,7 @@ async function selectCompilers(
 	plan: BuildPlan,
 	io: LineIO,
 	runner: BuildRunner,
+	measurements?: BuildMeasurements,
 ): Promise<SelectedCompilers> {
 	const forEntry = (command?: string): BuildPlan => ({
 		...plan,
@@ -903,13 +904,19 @@ async function selectCompilers(
 				runDistributeBuild(
 					plan,
 					{
-						execute: (entry, outfile) =>
-							buildPackageBundle(
+						execute: async (entry, outfile) => {
+							const output = await buildPackageBundle(
 								entry,
 								outfile,
 								forEntry(prepared?.artifactOwners.get(entry)),
 								runner,
-							),
+							);
+							// Only a successful cache/bytecode launcher has sidecar files.
+							if (measurements && output?.beside?.length) {
+								measurements.optimizedEntries = (measurements.optimizedEntries ?? 0) + 1;
+							}
+							return output;
+						},
 					},
 					io,
 					prepared?.reports,
@@ -921,6 +928,11 @@ async function selectCompilers(
 		const compiler = await resolveNodeBinaryCompiler(plan.userPackageJson, plan.cwd);
 		// Downloads and unpacks each target's Node now, so a missing tar/xz/unzip keeps the stage.
 		const useCodeCache = await provisionNodeExeTargets(plan.targets, plan.cwd, compiler);
+		if (measurements) {
+			measurements.cachedTargets = plan.targets.filter(
+				(target) => useCodeCache[target] === true,
+			).length;
+		}
 		return {
 			compiler: `${compilerName(compiler)}${dim(` · code cache ${formatCodeCache(useCodeCache)}`)}`,
 			stage: async (prepared) => {
@@ -1221,15 +1233,46 @@ export function build(options: BuildOptions = {}): Promise<BuildResult> {
 	return runBuild(options);
 }
 
-/** The CLI can observe the resolved mode even if a later build step fails. */
+/** CLI-only observations. Never retain the plan, command names, or compiler output. */
+export interface BuildMeasurements {
+	mode?: {
+		runtime: BuildRuntime;
+		artifact: ArtifactKind;
+		source: RuntimeSource;
+		targets: ReadonlyArray<BunTarget | NodeTarget> | undefined;
+		entryCount: number;
+		typecheck: boolean;
+		validate: boolean;
+		bytecode: boolean;
+		aot: boolean;
+		codeCache: boolean;
+	};
+	optimizedEntries?: number;
+	cachedTargets?: number;
+}
+
 export async function runBuild(
 	options: BuildOptions,
-	onPlan?: (runtime: BuildRuntime, artifact: ArtifactKind) => void,
+	measurements?: BuildMeasurements,
 ): Promise<BuildResult> {
 	const cwd = resolve(options.cwd ?? process.cwd());
 	return withStage(cwd, async (staging, commit) => {
 		const planned = planBuild(options, cwd);
-		onPlan?.(planned.runtime, planned.artifact);
+		const typecheck = options.typecheck ?? true;
+		if (measurements) {
+			measurements.mode = {
+				runtime: planned.runtime,
+				artifact: planned.artifact,
+				source: planned.runtimeSource,
+				targets: planned.artifact === "binary" ? planned.targets : undefined,
+				entryCount: planned.entries.length,
+				typecheck,
+				validate: planned.validate,
+				bytecode: planned.bytecode,
+				aot: planned.aot,
+				codeCache: planned.codeCache,
+			};
+		}
 		const stageDir = planned.stageDir;
 		const plan: BuildPlan = { ...planned, stageDir: staging, outDir: join(staging, "artifacts") };
 		// Paths are reported where they end up once `staging` replaces .crust/. A function
@@ -1269,7 +1312,7 @@ export async function runBuild(
 		}
 		const runner = resolveBunBuildRunner();
 		const tscArgs = options.tscArgs ?? [];
-		if (options.typecheck ?? true) {
+		if (typecheck) {
 			const started = performance.now();
 			const checked = await typecheckProject(cwd, runner, io, tscArgs);
 			io.stdout(stepLine("Type check", checked, formatDuration(performance.now() - started)));
@@ -1279,7 +1322,7 @@ export async function runBuild(
 			);
 		}
 		const selecting = performance.now();
-		const compilers = await selectCompilers(plan, io, runner);
+		const compilers = await selectCompilers(plan, io, runner, measurements);
 		if (compilers.compiler !== undefined) {
 			io.stdout(
 				stepLine("Compiler", compilers.compiler, formatDuration(performance.now() - selecting)),

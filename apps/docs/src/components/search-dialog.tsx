@@ -15,13 +15,26 @@ import { useEffect, useRef } from "react";
 
 import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
-import { searchIndexPath } from "@/lib/locales";
+import { localizedPath, searchIndexPath } from "@/lib/locales";
 
-function reportResults({ items }: SearchResult) {
-	const count = items.filter((item) => item.type === "page").length;
+function reportResults({ items }: SearchResult, selection?: string) {
+	const pages = items.flatMap((item) => (item.type === "page" ? [item.url] : []));
+	if (!selection) {
+		track({ event: "search_completed", result_count: pages.length, selected: false });
+		return;
+	}
+	// Heading, text and table matches all belong to the same page rank.
+	const path = selection.split(/[?#]/, 1)[0];
+	const index = pages.indexOf(path);
+	if (index < 0) {
+		return;
+	}
 	track({
 		event: "search_completed",
-		results: count === 0 ? "none" : count === 1 ? "one" : "many",
+		result_count: pages.length,
+		selected: true,
+		selected_position: index + 1,
+		selected_page: localizedPath(path, "en"),
 	});
 }
 
@@ -51,13 +64,12 @@ export default function DocsSearchDialog(props: SharedProps) {
 				active.current = true;
 				search.onSearchChange(query);
 			}}
-			onSelect={() => {
+			onSelect={(item) => {
 				// The visible list may still belong to the previous query.
 				active.current = false;
-				if (data) {
-					reportResults(data);
+				if (data && item.type !== "action") {
+					reportResults(data, item.url);
 				}
-				track({ event: "search_result_selected" });
 			}}
 		>
 			<SearchDialogOverlay />

@@ -1,3 +1,4 @@
+import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
 import { z } from "zod";
 
 import type { telemetryBindings } from "@/worker/bindings.server";
@@ -6,7 +7,7 @@ import { i18n } from "./locales";
 
 const locale = z.enum(i18n.languages);
 const page = z.string().max(150);
-const docs = z.discriminatedUnion("event", [
+const docs = z.union([
 	z.strictObject({
 		event: z.literal("install_copy"),
 		manager: z.enum(["npm", "pnpm", "yarn", "bun"]),
@@ -26,32 +27,82 @@ const docs = z.discriminatedUnion("event", [
 		),
 	z.strictObject({ event: z.literal("code_copy"), page }),
 	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
+	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
+	z.strictObject({
+		event: z.literal("ai_open"),
+		page,
+		service: z.enum(["chatgpt", "claude", "cursor", "scira"]),
+	}),
 	z.strictObject({
 		event: z.literal("search_completed"),
-		results: z.enum(["none", "one", "many"]),
+		selected: z.literal(false),
+		result_count: z.int().nonnegative(),
 	}),
-	z.strictObject({ event: z.literal("search_result_selected") }),
+	z
+		.strictObject({
+			event: z.literal("search_completed"),
+			result_count: z.int().positive(),
+			selected: z.literal(true),
+			selected_page: page,
+			selected_position: z.int().positive(),
+		})
+		.refine((s) => s.selected_position <= s.result_count),
 ]);
 export type DocsEvent = z.infer<typeof docs>;
 
+const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
+const runtime = z.enum(["bun", "node"]);
+const artifact = z.enum(["package", "binary"]);
+const coverage = z.enum(["none", "some", "all"]);
 const command = z.strictObject({
 	event: z.literal("command_finished"),
 	command: z.enum(["build", "combine", "publish"]),
-	version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
+	version,
+	arch: z.enum(["x64", "arm64", "arm", "ia32", "riscv64", "other"]),
+	host_runtime: runtime,
+	host_runtime_version: version.optional(),
 	outcome: z.enum(["completed", "failed", "cancelled"]),
 	duration_ms: z.int().nonnegative(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
+const publish = command.extend({ command: z.literal("publish"), dry_run: z.boolean() });
+const build = command
+	.extend({
+		command: z.literal("build"),
+		runtime,
+		artifact,
+		runtime_source: z.enum(["explicit", "inferred", "default"]),
+		entry_count: z.int().positive(),
+		typecheck: z.boolean(),
+		validate: z.boolean(),
+		bytecode: z.boolean(),
+		aot: z.boolean(),
+		code_cache: z.boolean().optional(),
+		bytecode_applied: coverage.optional(),
+		code_cache_applied: coverage.optional(),
+		targets: z
+			.array(z.enum([...BUN_TARGET_NAMES, ...NODE_TARGET_NAMES]))
+			.nonempty()
+			.optional(),
+	})
+	.refine((v) => {
+		if (v.artifact === "package") {
+			return !v.targets;
+		}
+		const names: ReadonlyArray<string> = v.runtime === "bun" ? BUN_TARGET_NAMES : NODE_TARGET_NAMES;
+		return (
+			v.targets &&
+			new Set(v.targets).size === v.targets.length &&
+			v.targets.every((t) => names.includes(t))
+		);
+	});
 const payload = z.union([
 	z.strictObject({ locale, action: docs }),
 	command,
-	// Only a resolved build has a mode. Never accept just one of the fields.
-	command.extend({
-		command: z.literal("build"),
-		runtime: z.enum(["bun", "node"]),
-		artifact: z.enum(["package", "binary"]),
-	}),
+	publish,
+	publish.extend({ runtime, artifact }),
+	build,
 ]);
 
 // Bound the actual input, including requests with no Content-Length.
@@ -60,7 +111,7 @@ async function readEvent(request: Request) {
 	if (!reader) {
 		return null;
 	}
-	const bytes = new Uint8Array(512);
+	const bytes = new Uint8Array(1024);
 	let size = 0;
 	for (;;) {
 		const chunk = await reader.read();
@@ -103,13 +154,17 @@ export async function collect(
 	if (!data) {
 		return new Response(null, { status: 400 });
 	}
-	if (
-		"action" in data &&
-		"page" in data.action &&
-		data.action.page !== "/" &&
-		!pages.has(data.action.page)
-	) {
-		return new Response(null, { status: 400 });
+	if ("action" in data) {
+		const { action } = data;
+		if ("page" in action && action.page !== "/" && !pages.has(action.page)) {
+			return new Response(null, { status: 400 });
+		}
+		if (
+			action.event === "search_completed" &&
+			(action.result_count > pages.size || (action.selected && !pages.has(action.selected_page)))
+		) {
+			return new Response(null, { status: 400 });
+		}
 	}
 
 	const { event, ...properties } =
