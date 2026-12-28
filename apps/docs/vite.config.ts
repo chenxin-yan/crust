@@ -8,35 +8,9 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 
 import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
+import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
-import { siteConfig } from "./src/lib/seo.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
-
-// Resolve once for both server and browser. Offline or rate-limited builds still work.
-async function githubStars(): Promise<number | null> {
-	try {
-		const repo = new URL(siteConfig.githubUrl).pathname;
-		const response = await fetch("https://api.github.com/repos" + repo, {
-			signal: AbortSignal.timeout(2000),
-		});
-		if (response.ok) {
-			const data: unknown = await response.json();
-			if (
-				data &&
-				typeof data === "object" &&
-				"stargazers_count" in data &&
-				typeof data.stargazers_count === "number" &&
-				Number.isSafeInteger(data.stargazers_count) &&
-				data.stargazers_count >= 0
-			) {
-				return data.stargazers_count;
-			}
-		}
-	} catch {
-		// A star count is optional, not a prerequisite for serving the docs.
-	}
-	return null;
-}
 
 export default defineConfig(({ mode }) => ({
 	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },

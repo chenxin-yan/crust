@@ -15,6 +15,7 @@ import { assert, expect, it, onTestFinished, vi } from "vite-plus/test";
 import gt from "../gt.config.json";
 import { MODULE_PAGES } from "../package-pages";
 import docsConfig from "../source.config";
+import { serveGithubStars } from "../src/lib/github-stars";
 import { uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { localeFromPath } from "../src/lib/locales";
@@ -79,6 +80,36 @@ const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
 const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl, buildPageMeta } = await import("../src/lib/seo");
+
+it("shares the GitHub star count across visits and backs off on invalid counts", async () => {
+	const entries = new Map<string, Response>();
+	const cache = {
+		match: async (key: string) => entries.get(key)?.clone(),
+		put: async (key: string, response: Response) => {
+			entries.set(key, response);
+		},
+	};
+	const github = vi
+		.fn()
+		.mockResolvedValueOnce(Response.json({ stargazers_count: 0 }))
+		.mockResolvedValueOnce(Response.json({ stargazers_count: -1 }));
+	onTestFinished(() => {
+		vi.unstubAllGlobals();
+	});
+	vi.stubGlobal("caches", { open: async () => cache });
+	vi.stubGlobal("fetch", github);
+
+	const first = await serveGithubStars();
+	expect(first.headers.get("Cache-Control")).toBe("public, max-age=300");
+	expect(await first.json()).toBe(0);
+	expect(await (await serveGithubStars()).json()).toBe(0);
+	expect(github).toHaveBeenCalledTimes(1);
+
+	entries.clear();
+	const unavailable = await serveGithubStars();
+	expect(unavailable.headers.get("Cache-Control")).toBe("public, max-age=60");
+	expect(await unavailable.json()).toBeNull();
+});
 
 it("shares the same wide PNG on Open Graph and X, with its actual dimensions", async () => {
 	const { meta } = buildPageMeta({ canonical: "/docs" });

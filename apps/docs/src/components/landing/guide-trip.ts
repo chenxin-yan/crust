@@ -67,6 +67,26 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		invite.style.top = bottom - invite.offsetHeight + "px";
 		invite.style.setProperty("--tip", limit(x - left, 20, invite.offsetWidth - 20) + "px");
 	};
+	let requestedStars = false;
+	const refreshStars = async () => {
+		try {
+			const response = await fetch("/api/github-stars", { signal });
+			const stars: unknown = response.ok ? await response.json() : null;
+			if (typeof stars !== "number" || !Number.isSafeInteger(stars) || stars < 0) {
+				return;
+			}
+			const count = invite.querySelector("strong");
+			if (count) {
+				count.textContent = stars.toLocaleString(document.documentElement.lang);
+				count.hidden = false;
+				if (!invite.hidden) {
+					positionInvite();
+				}
+			}
+		} catch {
+			// Keep the build-time count if the request fails or the scene unmounts.
+		}
+	};
 	const idle = () => {
 		// Scrolling moves the platform. Keep a focused invitation attached to the toast.
 		if (playing && invite.contains(document.activeElement)) {
@@ -80,6 +100,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		timer = window.setTimeout(() => {
 			invite.hidden = false;
 			positionInvite();
+			if (!requestedStars) {
+				requestedStars = true;
+				void refreshStars();
+			}
 			hideLater();
 		}, 2000);
 	};
