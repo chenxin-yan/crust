@@ -533,6 +533,7 @@ describe("help", () => {
 	it("drops an Extension section's own colors under NO_COLOR", async () => {
 		vi.stubEnv("FORCE_COLOR", undefined);
 		vi.stubEnv("NO_COLOR", "1");
+		vi.stubEnv("TERM", "xterm");
 		const snapshot = await snapshotApp(
 			defineCommand("app").extend(
 				defineExtension("docs").sections(() => [
