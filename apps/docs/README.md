@@ -65,7 +65,7 @@ The build prerenders one Fumadocs index per language at `/api/search/<locale>.js
 
 The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.
 
-Run these checks from the repository root. `pnpm check` includes the docs type check and `gt validate`.
+Run these checks from the repository root. `pnpm check` includes the docs type check and `gt validate`. The type check runs `wrangler types` first. To refresh `worker-configuration.d.ts` for your editor without running the checks, use `pnpm -C apps/docs cf-typegen`.
 
 ```sh
 pnpm check

@@ -272,9 +272,9 @@
 		font: 600 14px/1.15 var(--font-mono);
 	}
 	.guide-sprite .star-invite:has(a:is(:hover, :focus-visible)) {
+		--bubble-edge: var(--link);
 		color: var(--link);
 		background: var(--mark);
-		border-color: var(--link);
 	}
 
 	/* Keep the edge inside the moving layer, including during compositing. */
@@ -479,8 +479,9 @@
 	}
 	.guide-bubble,
 	.star-invite {
+		--bubble-edge: var(--line);
 		background: var(--panel);
-		border: 1px solid var(--line);
+		border: 1px solid var(--bubble-edge);
 		border-radius: 13px;
 		box-shadow: 0 2px var(--line);
 	}
@@ -517,7 +518,7 @@
 			25% 4px,
 			0 4px
 		);
-		background: var(--line);
+		background: var(--bubble-edge);
 	}
 	.guide-sprite {
 		aspect-ratio: 64/60;

@@ -3,6 +3,31 @@ type Point = { x: number; y: number };
 type Grab = Point & { id: number; last: number; moved: boolean };
 const limit = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 
+export function createStarRefresh(
+	locale: string,
+	signal: AbortSignal,
+	update: (count: string) => void,
+) {
+	let requested = false;
+	return async () => {
+		if (requested) {
+			return;
+		}
+		requested = true;
+		let stars: unknown;
+		try {
+			const response = await fetch("/api/github-stars", { signal });
+			stars = response.ok ? await response.json() : null;
+		} catch {
+			// Keep the build-time count if the request fails or the scene unmounts.
+			return;
+		}
+		if (typeof stars === "number" && Number.isSafeInteger(stars) && stars >= 0) {
+			update(stars.toLocaleString(locale));
+		}
+	};
+}
+
 export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: AbortSignal) {
 	const actor = guide.querySelector<HTMLButtonElement>(".travel-toast");
 	const stage = guide.closest<HTMLElement>(".toast-stage");
@@ -67,6 +92,16 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		invite.style.top = bottom - invite.offsetHeight + "px";
 		invite.style.setProperty("--tip", limit(x - left, 20, invite.offsetWidth - 20) + "px");
 	};
+	const refreshStars = createStarRefresh(document.documentElement.lang, signal, (value) => {
+		const count = invite.querySelector("strong");
+		if (count) {
+			count.textContent = value;
+			count.hidden = false;
+			if (!invite.hidden) {
+				positionInvite();
+			}
+		}
+	});
 	const idle = () => {
 		// Scrolling moves the platform. Keep a focused invitation attached to the toast.
 		if (playing && invite.contains(document.activeElement)) {
@@ -80,6 +115,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		timer = window.setTimeout(() => {
 			invite.hidden = false;
 			positionInvite();
+			void refreshStars();
 			hideLater();
 		}, 2000);
 	};

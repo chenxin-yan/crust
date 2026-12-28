@@ -334,9 +334,9 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 								<span>
 									<T>Star me on GitHub!</T>
 								</span>
-								{CRUST_GITHUB_STARS !== null && (
-									<strong>{CRUST_GITHUB_STARS.toLocaleString(locale)}</strong>
-								)}
+								<strong hidden={CRUST_GITHUB_STARS === null}>
+									{CRUST_GITHUB_STARS?.toLocaleString(locale)}
+								</strong>
 							</a>
 							<button type="button" aria-label={t`Dismiss star invitation`}>
 								<X size={15} aria-hidden="true" />
