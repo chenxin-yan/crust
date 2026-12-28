@@ -12,8 +12,8 @@ importers:
         specifier: 0.12.1
         version: 0.12.1
       '@oclif/core':
-        specifier: 5.1.18
-        version: 5.1.18
+        specifier: 5.1.20
+        version: 5.1.20
       '@optique/core':
         specifier: 1.4.0
         version: 1.4.0
@@ -48,8 +48,8 @@ importers:
         specifier: 0.37.3
         version: 0.37.3
       incur:
-        specifier: 0.12.1
-        version: 0.12.1
+        specifier: 0.13.0
+        version: 0.13.0
       sade:
         specifier: 1.8.1
         version: 1.8.1
@@ -89,8 +89,8 @@ packages:
     resolution: {integrity: sha512-rgR9yxSaAJ+bcsi/XroT/S2AfPiIWloXAnrdfYSCms9ivVju0ishu/wW0J21Ho6+ZOR1r7RyeRbjiRuF87ix5Q==}
     engines: {node: '>=20'}
 
-  '@oclif/core@5.1.18':
-    resolution: {integrity: sha512-+xOC24L+EkmOD6dag7+8YVwg3gBZMLwGfy5AvUB8u3tCyAy1y4oeg0xRczAHbNHeLdGLhmQNnDX5oBP6a7UHKg==}
+  '@oclif/core@5.1.20':
+    resolution: {integrity: sha512-rNDBHedPqEQv4ywaj9lCOURroG+VN7gduvVpXNADECYPpXMkYPSj23wF7WN2Fto8mbrAXm0s//hYbIMI3so7tg==}
     engines: {node: '>=22.0.0'}
 
   '@optique/core@1.4.0':
@@ -380,8 +380,8 @@ packages:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
     engines: {node: '>=8'}
 
-  incur@0.12.1:
-    resolution: {integrity: sha512-y5atxNsiBf2nSBbz2GLtdcn0KZ9fOXQjhepCy+/IAvYpPc6e55ZaQdpWpI9Do2sYUczsAq+RQ8+8NJFrIlT4JA==}
+  incur@0.13.0:
+    resolution: {integrity: sha512-dWW7LdDDtsgPyxjtAXUE+gzVrS8Ml3KdXNg+xiwRsnu9bEgU45GmfmrDqb3IJN6Ktc2twxtFtU6Syb2321uL/g==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -547,7 +547,7 @@ snapshots:
       '@modelcontextprotocol/core': 2.4.0
       zod: 4.6.7
 
-  '@oclif/core@5.1.18':
+  '@oclif/core@5.1.20':
     dependencies:
       ansi-escapes: 4.3.2
       ansis: 3.17.0
@@ -743,7 +743,7 @@ snapshots:
 
   has-flag@4.0.0: {}
 
-  incur@0.12.1:
+  incur@0.13.0:
     dependencies:
       '@cfworker/json-schema': 4.1.8
       '@modelcontextprotocol/server': 2.4.0
