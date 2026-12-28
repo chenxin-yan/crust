@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 
 import { Sky, Terraces } from "@/components/landing/Horizon";
 import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
+import { usePageAnalytics } from "@/lib/analytics";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
@@ -13,6 +14,7 @@ import {
 	redirectToPreferredLocale,
 	roadmapUrl,
 	useLocale,
+	WebsitePrivacyLink,
 } from "@/lib/layout.shared";
 import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
@@ -102,6 +104,7 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 }
 
 function Home() {
+	usePageAnalytics("/");
 	const guide = useRef<HTMLDivElement>(null);
 	const locale = useLocale();
 	const options = baseOptions(locale);
@@ -205,6 +208,7 @@ function Home() {
 							<a href={roadmapUrl}>{uiMessages[locale].roadmap}</a>
 							<a href={siteConfig.discordUrl}>Discord</a>
 							<a href={siteConfig.githubUrl}>GitHub</a>
+							<WebsitePrivacyLink />
 						</nav>
 					</div>
 				</footer>

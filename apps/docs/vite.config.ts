@@ -86,12 +86,12 @@ export default defineConfig(({ mode }) => ({
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
 				command: "vp build && bun check-links.mjs",
-				dependsOn: [upstreamBuild],
+				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
 			"dev:task": {
 				command: "vp dev",
-				dependsOn: [upstreamBuild],
+				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
 		},

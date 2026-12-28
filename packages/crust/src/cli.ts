@@ -10,6 +10,7 @@ import pkg from "../package.json" with { type: "json" };
 import { buildCommand } from "./commands/build.ts";
 import { combineCommand } from "./commands/combine.ts";
 import { publishCommand } from "./commands/publish.ts";
+import { usageTelemetry } from "./telemetry.ts";
 
 const { description, name, version: currentVersion } = pkg;
 
@@ -19,6 +20,7 @@ const crustApp = defineCommand("crust", { description })
 		updateNotifier({ currentVersion, packageName: name }),
 		didYouMean(),
 		json(),
+		usageTelemetry(currentVersion),
 		completion({ version: currentVersion }),
 		man(),
 		skills(),

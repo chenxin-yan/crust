@@ -2,7 +2,7 @@ import { redirect } from "@tanstack/react-router";
 import { createServerOnlyFn } from "@tanstack/react-start";
 import { getRequestUrl } from "@tanstack/react-start/server";
 import type { BaseLayoutProps } from "fumadocs-ui/layouts/shared";
-import { getLocale, useLocale as useGTLocale } from "gt-tanstack-start";
+import { getLocale, T, useLocale as useGTLocale } from "gt-tanstack-start";
 
 import { uiMessages } from "./i18n";
 import { i18n, localizedPath } from "./locales";
@@ -51,6 +51,14 @@ export function redirectToPreferredLocale({
 			headers: { "Cache-Control": "private, no-store" },
 		});
 	}
+}
+
+export function WebsitePrivacyLink() {
+	return (
+		<a href={localizedPath("/docs/website-privacy", useLocale())}>
+			<T>Website privacy</T>
+		</a>
+	);
 }
 
 export function Brand() {

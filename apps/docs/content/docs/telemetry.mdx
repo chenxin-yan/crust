@@ -1,0 +1,28 @@
+---
+title: Crust CLI telemetry
+description: What the Crust CLI reports and how to turn it off.
+---
+
+Telemetry is on by default. The first interactive `crust build`, `crust combine` or `crust publish` run shows a notice without sending telemetry.
+
+## Turn off CLI telemetry
+
+From a project with `@crustjs/cli` installed, run:
+
+```sh
+npx crust telemetry disable
+```
+
+This applies across projects. Run `npx crust telemetry` to check your setting or `npx crust telemetry enable` to turn it back on.
+
+For one run, set `CRUST_TELEMETRY=0`. Setting it to `1` overrides a saved opt-out. `DO_NOT_TRACK=1` takes precedence over both.
+
+## What the CLI reports
+
+Each subsequent eligible run reports the **command name**, **CLI version**, **outcome** (completed or failed, including cancellations) and **duration range** (under 1 second, 1–5 seconds, 5–30 seconds or 30 seconds and up).
+
+We use these events to compare usage and reliability across releases. We use IP addresses to limit request volume but don’t store them with events. We keep events for one year without persistent user IDs. They exclude arguments, flag values, paths, project files, environment values and error messages.
+
+The CLI skips CI, redirected input or output, `--json`, help and version requests. Telemetry does not apply to `create-crust`, the programmatic `build()` API or CLIs you build with Crust.
+
+To preview an event instead of sending it, set `CRUST_TELEMETRY_DEBUG=1`. The command still runs. Opting out also disables the preview.

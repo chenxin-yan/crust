@@ -60,6 +60,7 @@
 	},
 	"dependencies": {
 		"@crustjs/format": "workspace:*",
+		"@crustjs/store": "workspace:*",
 		"@crustjs/style": "workspace:*",
 		"@crustjs/utils": "workspace:*",
 		"acorn": "^8.19.2",
