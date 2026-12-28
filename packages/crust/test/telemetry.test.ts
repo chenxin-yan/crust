@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 
 import { stateDir } from "@crustjs/store";
+import { parseJsonText } from "@crustjs/utils/json";
 import { defineCommand, execute } from "crustjs";
 import { help, json } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
@@ -14,6 +15,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { buildCommand } from "../src/commands/build.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
 import { usageTelemetry } from "../src/telemetry.ts";
+import { defined } from "./support/helpers.ts";
 
 vi.mock("../src/telemetry-request.ts");
 
@@ -53,22 +55,26 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, "telemetry-notice.json"), '{"shown":true}');
 	const notice = (await build()).stderr;
-	expect(notice).toContain("Opt out: crust telemetry disable or set CRUST_TELEMETRY=0");
-	expect(notice).toContain("Learn more: https://crustjs.com/docs/telemetry");
+	expect(notice).toBe(
+		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
+			"Opt out: crust telemetry disable or set CRUST_TELEMETRY=0\n" +
+			"Learn more: https://crustjs.com/docs/telemetry\n",
+	);
 	expect(send).not.toHaveBeenCalled();
 	expect((await build()).exitCode).toBe(0);
 	expect(send).toHaveBeenCalledExactlyOnceWith(
 		"https://crustjs.com/api/telemetry",
-		JSON.stringify({
-			event: "command_finished",
-			command: "build",
-			version: "0.15.1",
-			outcome: "completed",
-			duration: "<1s",
-			os: process.platform,
-		}),
+		expect.any(String),
 		expect.any(AbortSignal),
 	);
+	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toEqual({
+		event: "command_finished",
+		command: "build",
+		version: "0.15.1",
+		outcome: "completed",
+		duration_ms: expect.any(Number),
+		os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
+	});
 	await captureExecute(app, ["build", "--help"], tty);
 	expect(send).toHaveBeenCalledTimes(1);
 	await captureExecute(app, ["telemetry", "disable"]);
@@ -206,6 +212,7 @@ it("does not use automated runs as notice, and debug prints without sending", as
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
 	const preview = await captureExecute(app, ["build", "--", "--json"], tty);
 	expect(preview.stderr).toContain("command_finished");
+	expect(preview.stderr).toMatch(/"duration_ms":\d+[,}]/);
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
 	expect((await build()).stderr).toContain("crust telemetry disable");
 	expect(send).not.toHaveBeenCalled();

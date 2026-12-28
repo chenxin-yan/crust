@@ -12,7 +12,7 @@ const command = {
 	version: "0.15.1",
 	command: "build",
 	os: "darwin",
-	duration: "<1s",
+	duration_ms: 1842,
 	outcome: "completed",
 };
 
@@ -71,7 +71,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 				os: "darwin",
 				runtime: "node",
 				artifact: "binary",
-				duration: "<1s",
+				duration_ms: 1842,
 				outcome: "completed",
 			},
 		},
@@ -107,6 +107,10 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 	for (const data of [
 		{ ...command, argv: ["secret"] },
 		{ ...command, os: "linux-x64" },
+		{ ...command, duration: "1-5s" },
+		{ ...command, duration_ms: "123" },
+		{ ...command, duration_ms: -1 },
+		{ ...command, duration_ms: 0.5 },
 		{ ...command, artifact: "binary" },
 		{ ...command, runtime: "node" },
 		{ ...command, runtime: "bun", artifact: "private-path" },

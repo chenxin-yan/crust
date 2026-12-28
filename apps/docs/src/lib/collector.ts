@@ -39,7 +39,7 @@ const command = z.strictObject({
 	command: z.enum(["build", "combine", "publish"]),
 	version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/),
 	outcome: z.enum(["completed", "failed", "cancelled"]),
-	duration: z.enum(["<1s", "1-5s", "5-30s", "30s+"]),
+	duration_ms: z.int().nonnegative(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 

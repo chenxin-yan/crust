@@ -27,22 +27,20 @@ export function usageTelemetry(version: string) {
 	});
 }
 
-// Bump when the fields we report change. The original marker had only "shown".
-const NOTICE_REVISION = 2;
-
 // Keep the marker separate from the user's preference. Losing state must
 // repeat the disclosure, never turn a saved opt-out back on.
 async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	const { createStore, stateDir } = await import("@crustjs/store");
 	const notice = createStore({
 		dirPath: stateDir("crust"),
-		name: "telemetry-notice",
+		// Use a new marker when the fields change, without invalidating older CLIs' notices.
+		name: "telemetry-notice-v2",
 		access: "private",
-		fields: { revision: { type: "number", required: true } },
+		fields: { shown: { type: "boolean", required: true } },
 	});
 	const saved = await notice.safeRead();
 	signal.throwIfAborted();
-	if (saved.status === "valid" && saved.config.revision === NOTICE_REVISION) {
+	if (saved.status === "valid" && saved.config.shown) {
 		return true;
 	}
 	stderr(
@@ -50,18 +48,8 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 			"Opt out: crust telemetry disable or set CRUST_TELEMETRY=0\n" +
 			"Learn more: https://crustjs.com/docs/telemetry",
 	);
-	await notice.write({ revision: NOTICE_REVISION });
+	await notice.write({ shown: true });
 	return false;
-}
-
-function durationBucket(ms: number) {
-	if (ms < 1000) {
-		return "<1s";
-	}
-	if (ms < 5000) {
-		return "1-5s";
-	}
-	return ms < 30_000 ? "5-30s" : "30s+";
 }
 
 // The telemetry extension checks the preference before calling this sender
@@ -85,7 +73,7 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 		command,
 		version,
 		outcome: invocation?.aborted ? "cancelled" : event.outcome,
-		duration: durationBucket(event.durationMs),
+		duration_ms: event.durationMs,
 		os: os === "darwin" || os === "linux" || os === "win32" ? os : "other",
 		runtime: mode?.runtime,
 		artifact: mode?.artifact,
