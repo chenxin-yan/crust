@@ -99,7 +99,8 @@ it("shares the GitHub star count across visits and backs off on invalid counts",
 	vi.stubGlobal("caches", { open: async () => cache });
 	vi.stubGlobal("fetch", github);
 
-	const first = await serveGithubStars();
+	const [first, concurrent] = await Promise.all([serveGithubStars(), serveGithubStars()]);
+	expect(await concurrent.json()).toBe(0);
 	expect(first.headers.get("Cache-Control")).toBe("public, max-age=300");
 	expect(await first.json()).toBe(0);
 	expect(await (await serveGithubStars()).json()).toBe(0);

@@ -26,19 +26,34 @@ export async function githubStars(): Promise<number | null> {
 	return null;
 }
 
+const key = absoluteUrl("/api/github-stars");
+// An error from another isolate must not replace a successful refresh.
+const backoffKey = key + "?unavailable";
+
+function starResponse(stars: number | null) {
+	return Response.json(stars, {
+		headers: { "Cache-Control": stars === null ? "public, max-age=60" : "public, max-age=300" },
+	});
+}
+
+async function refresh(cache: Cache) {
+	const stars = await githubStars();
+	await cache.put(stars === null ? backoffKey : key, starResponse(stars));
+	return stars;
+}
+
+// Requests on the same Worker isolate can share a count, but not a response body.
+let pending: Promise<number | null> | undefined;
+
 export async function serveGithubStars() {
 	const cache = await caches.open("github-stars");
-	const key = absoluteUrl("/api/github-stars");
-	const cached = await cache.match(key);
+	const cached = (await cache.match(key)) ?? (await cache.match(backoffKey));
 	if (cached) {
 		return cached;
 	}
 
-	const stars = await githubStars();
-	// Back off briefly on GitHub errors instead of retrying on every visit.
-	const response = Response.json(stars, {
-		headers: { "Cache-Control": stars === null ? "public, max-age=60" : "public, max-age=300" },
+	pending ??= refresh(cache).finally(() => {
+		pending = undefined;
 	});
-	await cache.put(key, response.clone());
-	return response;
+	return starResponse(await pending);
 }
