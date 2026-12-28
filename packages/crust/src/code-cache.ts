@@ -23,42 +23,40 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
-// A negative filter only: Acorn still decides every rewrite and ambiguous case.
-function needsSyntaxTree(code: string, rewriteDynamicImport: boolean): boolean {
-	// The import keyword cannot be escaped. Identifiers and quoted keys can be.
-	if (
-		code.includes("import") ||
-		code.includes("__crustImportMeta") ||
-		code.includes(String.raw`\u{`)
-	) {
-		return true;
-	}
-	for (const [escape] of code.matchAll(/\\(?:u00|x)[\da-fA-F]{2}/g)) {
-		if (/[a-z_]/i.test(String.fromCharCode(Number.parseInt(escape.slice(-2), 16)))) {
-			return true;
-		}
-	}
-	if (!rewriteDynamicImport) {
-		return false;
-	}
-	// Quoted keys can contain identity escapes and line continuations.
-	if (
-		/\\[\r\n\u2028\u2029]/.test(code) ||
-		/["'](?:eval|Function)["']/.test(code.replaceAll("\\", ""))
-	) {
-		return true;
-	}
-	// Allow only unambiguous bare Function.prototype reads, never obj.Function.
-	return /\beval\b|Function/.test(
-		code.replaceAll(/(?:return |[=(:,])Function\.prototype(?=[.[),;}])/g, ""),
+// A negative filter only: Acorn still decides every rewrite, but parsing a bundle takes most of
+// the launcher's build time. The import keyword cannot be escaped; an identifier that spells eval
+// or a launcher parameter can, with escapes of letters and `_`. Most bundles have other escapes.
+function needsSyntaxTree(code: string): boolean {
+	return /import|\beval\b|__crustImportMeta|\\u(?:\{|00(?:[46][1-9A-Fa-f]|5[\dAaFf]|7[\dAa]))/.test(
+		code,
 	);
+}
+
+/**
+ * Whether `callee` is `eval` or `Function` by name: bare, `(0, eval)`, a member such as
+ * `globalThis.Function`, or the `call` or `apply` of one.
+ */
+function generatesCode(callee: AnyNode | undefined): boolean {
+	if (callee?.type === "SequenceExpression") {
+		return generatesCode(callee.expressions.at(-1));
+	}
+	if (callee?.type === "ChainExpression") {
+		return generatesCode(callee.expression);
+	}
+	const name = callee?.type === "MemberExpression" ? callee.property : callee;
+	const key =
+		name?.type === "Identifier" ? name.name : name?.type === "Literal" ? name.value : undefined;
+	if (callee?.type === "MemberExpression" && (key === "call" || key === "apply")) {
+		return generatesCode(callee.object);
+	}
+	return key === "eval" || key === "Function";
 }
 
 function rewriteLauncherSyntax(
 	code: string,
 	rewriteDynamicImport: boolean,
 ): { code: string; metaName: string; importName: string | undefined } | { reason: string } {
-	if (!needsSyntaxTree(code, rewriteDynamicImport)) {
+	if (!needsSyntaxTree(code)) {
 		return { code, metaName: "__crustImportMeta", importName: undefined };
 	}
 	let program: Program;
@@ -71,66 +69,11 @@ function rewriteLauncherSyntax(
 	}
 	// Acorn decodes escapes in identifiers, and sees imports even across comments.
 	const names = new Set<string>();
-	const possibleRebindings = new Set<string>();
-	const objectLiterals = new Set<string>();
-	const generatorReceivers = new Set<string>();
 	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
 	const pending: Array<AnyNode> = [program];
 	for (let node = pending.pop(); node; node = pending.pop()) {
-		if (
-			rewriteDynamicImport &&
-			node.type === "VariableDeclarator" &&
-			node.id.type === "Identifier" &&
-			node.init?.type === "ObjectExpression"
-		) {
-			names.add(node.id.name);
-			objectLiterals.add(node.id.name);
-			pending.push(node.init);
-			continue;
-		}
-		if (rewriteDynamicImport && node.type === "ObjectExpression") {
-			// A literal key doesn't read a binding. Destructuring keys can capture a constructor.
-			for (const property of node.properties) {
-				pending.push(
-					property.type === "Property" && !property.computed ? property.value : property,
-				);
-			}
-			continue;
-		}
-		if (rewriteDynamicImport && node.type === "MemberExpression") {
-			const { object, property } = node;
-			const key =
-				!node.computed && property.type === "Identifier"
-					? property.name
-					: property.type === "Literal"
-						? property.value
-						: undefined;
-			// Reading Function.prototype alone does not capture the constructor.
-			if (key === "prototype" && object.type === "Identifier" && object.name === "Function") {
-				continue;
-			}
-			const generator = key === "eval" || key === "Function";
-			if (object.type === "Identifier") {
-				// A member read reserves the name but cannot rebind its receiver.
-				names.add(object.name);
-				if (generator) {
-					generatorReceivers.add(object.name);
-				}
-			} else if (generator && object.type !== "ObjectExpression") {
-				names.add(key);
-			} else {
-				pending.push(object);
-			}
-			if (node.computed) {
-				pending.push(property);
-			}
-			continue;
-		}
 		if (node.type === "Identifier") {
 			names.add(node.name);
-			if (rewriteDynamicImport) {
-				possibleRebindings.add(node.name);
-			}
 			continue;
 		} else if (node.type === "Literal") {
 			continue;
@@ -139,6 +82,24 @@ function rewriteLauncherSyntax(
 			continue;
 		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
 			edits.push(node);
+		} else if (
+			node.type === "CallExpression" &&
+			!node.optional &&
+			node.callee.type === "Identifier" &&
+			node.callee.name === "eval"
+		) {
+			// Its code reads the scope it is in, where a module has no arguments or launcher parameter.
+			return { reason: "it calls eval directly" };
+		} else if (
+			rewriteDynamicImport &&
+			(node.type === "CallExpression" || node.type === "NewExpression") &&
+			generatesCode(node.callee) &&
+			// The code is in a string, where an escape such as \n can come right before the keyword.
+			/(?:\b|\\[nrt])import\b/.test(code.slice(node.callee.end, node.end))
+		) {
+			// Node imports from such code only through a loader that prints an experimental warning,
+			// which the plain bundle does not.
+			return { reason: "it passes an import to eval or Function" };
 		}
 		for (const value of Object.values(node)) {
 			if (Array.isArray(value)) {
@@ -151,13 +112,6 @@ function rewriteLauncherSyntax(
 				pending.push(value);
 			}
 		}
-	}
-	// Without scope analysis, another occurrence could reassign or shadow the object.
-	const mayCapture = [...generatorReceivers].some(
-		(name) => !objectLiterals.has(name) || possibleRebindings.has(name),
-	);
-	if (rewriteDynamicImport && (mayCapture || names.has("eval") || names.has("Function"))) {
-		return { reason: "it references eval or Function" };
 	}
 	const metaName = uniqueName(names, "__crustImportMeta");
 	let importName: string | undefined;
@@ -354,8 +308,9 @@ if (useCache) {
 		if (after.ino === before.ino && after.size === before.size && after.ctimeMs === before.ctimeMs) cache = openCodeCache(after);
 	} catch {}
 }
-// Runtime-generated source has no build-time AST. Let Node resolve imports in it rather
-// than failing with ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING.
+// Lets Node resolve an import() in code the bundle generates in a way the build did not see, rather
+// than fail with ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING. Node warns when such an import() runs, and
+// only then.
 const vm = process.getBuiltinModule("node:vm");
 const script = new vm.Script(source, { filename, cachedData: cache?.data, importModuleDynamically: vm.constants.USE_MAIN_CONTEXT_DEFAULT_LOADER });
 if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {

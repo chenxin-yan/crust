@@ -159,6 +159,7 @@ A [dynamic import inside an action](/docs/guide/performance#load-expensive-depen
 
 Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
 
+- Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. With `--bytecode`, only a direct `eval` does this.
 - Cache location: `$XDG_CACHE_HOME/crust-code-cache` (default `~/.cache/crust-code-cache`) or `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows.
 - To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node's experimental loader warning for imports in dynamically generated code.
 
