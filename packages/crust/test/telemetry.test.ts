@@ -66,7 +66,7 @@ afterEach(() => {
 it("reports on the first run with disclosure, excludes input and preserves the outcome offline", async () => {
 	vi.stubEnv("CI", undefined);
 	const dir = stateDir("crust");
-	mkdirSync(dir, { recursive: true });
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
 	writeFileSync(join(dir, "telemetry-notice-v5.json"), '{"shown":true}');
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
@@ -112,7 +112,7 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 
 it("still sends after disclosure if the notice cannot be saved", async () => {
 	vi.stubEnv("CI", undefined);
-	mkdirSync(join(stateDir("crust"), "telemetry-notice-v6.json"), { recursive: true });
+	mkdirSync(join(stateDir("crust"), "telemetry-notice-v6.json"), { recursive: true, mode: 0o700 });
 	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
 	expect(send.mock.calls[0]?.[1]).toContain("command_finished");
 	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");

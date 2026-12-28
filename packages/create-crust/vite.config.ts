@@ -1,6 +1,13 @@
 import { configDefaults, defineConfig } from "vite-plus";
 
-import { runtimeInput, testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import {
+	runtimeInput,
+	stageEnv,
+	testEnv,
+	testTags,
+	toolingTasks,
+	upstreamBuild,
+} from "../../vite.shared.ts";
 
 // `crust build` stages this CLI; there is no library to pack, so no `build:task`.
 export default defineConfig({
@@ -17,7 +24,7 @@ export default defineConfig({
 				command: "crust build",
 				dependsOn: [upstreamBuild],
 				cache: {
-					untrackedEnv: ["CRUST_TELEMETRY", "DO_NOT_TRACK"],
+					untrackedEnv: stageEnv,
 					input: [...runtimeInput, "!.crust/**"],
 					output: [".crust/**"],
 				},

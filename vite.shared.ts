@@ -32,6 +32,16 @@ export const runtimeInput = [
 	{ pattern: "mise.toml", base: "workspace" },
 ] satisfies Array<{ auto: boolean } | { pattern: string; base: "workspace" }>;
 
+// Cached stages run the CLI with a clean environment. Keep the caller's
+// opt-out, preview and preference paths without changing the artifact key.
+export const stageEnv = [
+	"CRUST_TELEMETRY",
+	"DO_NOT_TRACK",
+	"CRUST_TELEMETRY_DEBUG",
+	"XDG_CONFIG_HOME",
+	"XDG_STATE_HOME",
+];
+
 /** Type check and test after the workspace packages they import are built. */
 export const toolingTasks = {
 	"check:types:task": {
