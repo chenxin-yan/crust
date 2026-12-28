@@ -1,5 +1,6 @@
 import { getRequest } from "@tanstack/react-start/server";
-import { env, waitUntil } from "cloudflare:workers";
+
+import { telemetryBindings, waitUntil } from "@/worker/bindings.server";
 
 import { reportServerFault } from "./collector";
 
@@ -8,5 +9,5 @@ export function reportRequestFault(error: unknown) {
 }
 
 export function handleFault(request: Request, error: unknown) {
-	waitUntil(reportServerFault(request, error, env, waitUntil).catch(() => undefined));
+	waitUntil(reportServerFault(request, error, telemetryBindings()).catch(() => undefined));
 }

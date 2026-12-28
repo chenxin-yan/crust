@@ -428,15 +428,11 @@ it("skips browser and Worker fault reports when the build revision is unavailabl
 	vi.stubGlobal("CRUST_DOCS_RELEASE", null);
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	await reportServerFault(
-		new Request(origin),
-		missingPage("secret"),
-		{
-			POSTHOG_PROJECT_TOKEN: "test",
-			TELEMETRY_LIMIT: { limit: async () => ({ success: true }) },
-		},
+	await reportServerFault(new Request(origin), missingPage("secret"), {
+		token: "test",
+		allow: async () => true,
 		waitUntil,
-	);
+	});
 	vi.stubGlobal("window", {});
 	vi.stubGlobal("location", new URL(origin));
 	vi.stubGlobal("navigator", {});
@@ -512,27 +508,24 @@ function loadDocument(render?: () => TypeError) {
 it("only reports Worker faults from the registered handler and module, respecting opt-outs", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	const env = {
-		POSTHOG_PROJECT_TOKEN: "test",
-		TELEMETRY_LIMIT: { limit: async () => ({ success: true }) },
-	};
+	const bindings = { token: "test", allow: async () => true, waitUntil };
 	const page = new Request(origin + "/docs?private");
 	ownSite("docs_loader", "file:///other.js", loadDocument);
-	await reportServerFault(page, loadDocument(), env, waitUntil);
+	await reportServerFault(page, loadDocument(), bindings);
 	// Workers can omit import.meta.url. Use the module of the registration call.
 	ownSite("docs_loader", "", loadDocument);
-	await reportServerFault(page, loadDocument(renderMarkdown), env, waitUntil);
+	await reportServerFault(page, loadDocument(renderMarkdown), bindings);
 	for (const request of [
 		new Request(origin + "/api/telemetry"),
 		new Request(origin, { headers: { "Sec-GPC": "1" } }),
 		new Request(origin, { headers: { DNT: "1" } }),
 	]) {
-		await reportServerFault(request, loadDocument(), env, waitUntil);
+		await reportServerFault(request, loadDocument(), bindings);
 	}
 	expect(send).not.toHaveBeenCalled();
 	const error = loadDocument();
-	await reportServerFault(page, error, env, waitUntil);
-	await reportServerFault(new Request(origin + "/docs"), error, env, waitUntil);
+	await reportServerFault(page, error, bindings);
+	await reportServerFault(new Request(origin + "/docs"), error, bindings);
 	expect(send).toHaveBeenCalledOnce();
 	const body = send.mock.calls[0]?.[1]?.body;
 	expect(body).toContain('"event":"$exception"');

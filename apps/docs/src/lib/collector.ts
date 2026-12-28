@@ -311,11 +311,9 @@ export async function collect(
 export async function reportServerFault(
 	request: Request,
 	error: unknown,
-	env: typeof bindings,
-	waitUntil: (task: Promise<unknown>) => void,
+	{ token, allow, waitUntil }: TelemetryBindings,
 ) {
 	const url = new URL(request.url);
-	const token = env.POSTHOG_PROJECT_TOKEN;
 	if (
 		!token ||
 		url.origin !== "https://crustjs.com" ||
@@ -327,17 +325,12 @@ export async function reportServerFault(
 	}
 	const release = CRUST_DOCS_RELEASE;
 	const exception = await identifyFault(error);
-	if (
-		release &&
-		exception &&
-		(await env.TELEMETRY_LIMIT.limit({ key: request.headers.get("cf-connecting-ip") ?? "unknown" }))
-			.success
-	) {
+	if (release && exception && (await allow(request.headers.get("cf-connecting-ip") ?? "unknown"))) {
 		sender(token, waitUntil)("$exception", exceptionProperties(exception, "server", release));
 	}
 }
 
-function sender(token: string, waitUntil: (task: Promise<unknown>) => void) {
+function sender(token: string, waitUntil: TelemetryBindings["waitUntil"]) {
 	return (event: string, properties: object) => {
 		waitUntil(
 			fetch("https://us.i.posthog.com/i/v0/e/", {
