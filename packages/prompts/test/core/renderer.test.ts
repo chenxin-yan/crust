@@ -12,7 +12,6 @@ import {
 	withTerminalIO,
 } from "../../src/core/renderer.ts";
 import type { PromptConfig } from "../../src/core/renderer.ts";
-import { defaultThemeFor } from "../../src/core/theme.ts";
 import { createPromptIO } from "../../src/testing.ts";
 import { tick } from "../support/helpers.ts";
 
@@ -141,29 +140,36 @@ describe("canPrompt", () => {
 	});
 });
 
-function stubColorEnvironment(stdoutIsTTY: boolean): void {
+/** A fresh copy of the package, whose unbound styles see `isTTY` for descriptor 1. */
+async function importWithStdoutTTY(isTTY: boolean) {
 	vi.stubEnv("FORCE_COLOR", undefined);
 	vi.stubEnv("NO_COLOR", undefined);
 	vi.stubEnv("COLORTERM", undefined);
 	vi.stubEnv("TERM", undefined);
-	Object.defineProperty(process.stdout, "isTTY", { value: stdoutIsTTY, configurable: true });
+	vi.resetModules();
+	stubTerminalFds((fd) => fd === 1 && isTTY);
+	const theme = await import("../../src/core/theme.ts");
+	expect(theme.defaultTheme.prefix("?")).toBe(isTTY ? "\u001b[36m?\u001b[39m" : "?");
+	return { ...theme, ...(await import("../../src/core/renderer.ts")) };
 }
 
 describe("runPrompt — default theme color", () => {
-	const originalIsTTY = process.stdout.isTTY;
-
 	afterEach(() => {
-		Object.defineProperty(process.stdout, "isTTY", { value: originalIsTTY, configurable: true });
 		vi.restoreAllMocks();
 		vi.unstubAllEnvs();
 	});
 
 	it("colors the default theme on a TTY output when stdout is piped", async () => {
-		stubColorEnvironment(false);
+		const fresh = await importWithStdoutTTY(false);
 		const harness = createPromptIO();
 		const recorded = recordingOutput();
-		const answer = runPrompt(
-			{ ...submitOnKey, render: (_state, theme) => theme.prefix("?") },
+		const answer = fresh.runPrompt(
+			{
+				...submitOnKey,
+				// The fresh copy recognizes only its own submission.
+				handleKey: () => fresh.submit("done"),
+				render: (_state, theme) => theme.prefix("?"),
+			},
 			{ input: harness.io.input, output: recorded.output },
 		);
 		harness.type("x");
@@ -171,17 +177,10 @@ describe("runPrompt — default theme color", () => {
 		expect(recorded.raw).toContain("\u001b[36m?\u001b[39m");
 	});
 
-	// A worker thread started from a terminal: descriptor 1 is one, the worker's `process.stdout` is not.
-	it("colors the default theme on a TTY output when only descriptor 1 is a terminal", () => {
-		stubColorEnvironment(false);
-		stubTerminalFds((fd) => fd === 1);
-		expect(defaultThemeFor({ isTTY: true }).prefix("?")).toBe("\u001b[36m?\u001b[39m");
-	});
-
 	// runPrompt refuses a non-TTY output, so check the theme it would resolve directly.
-	it("keeps the default theme plain for a redirected output when stdout is a TTY", () => {
-		stubColorEnvironment(true);
-		expect(defaultThemeFor({ isTTY: false }).prefix("?")).toBe("?");
+	it("keeps the default theme plain for a redirected output when stdout is a TTY", async () => {
+		const fresh = await importWithStdoutTTY(true);
+		expect(fresh.defaultThemeFor({ isTTY: false }).prefix("?")).toBe("?");
 	});
 });
 

@@ -39,6 +39,7 @@ describe.each(["node", "bun"])("a style without an output on %s", (runtime) => {
 		if (!isJsonObject(recording) || typeof recording.output !== "string") {
 			throw new Error("The PTY fixture printed no recording");
 		}
+		expect(recording.exitCode).toBe(0);
 		expect(parseJsonText(recording.output)).toEqual({
 			text: "\u001b[1mx\u001b[22m",
 			readStdout: false,

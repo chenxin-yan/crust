@@ -1,7 +1,16 @@
 import { setImmediate as nextTurn, setTimeout as tick } from "node:timers/promises";
 
 import { writeProcessOutput } from "@crustjs/utils/terminal";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from "vite-plus/test";
 
 import { spinner, withTerminalIO } from "../src/spinner.ts";
 import type { TerminalOutput } from "../src/spinner.ts";
@@ -318,40 +327,40 @@ describe("spinner — output resolution", () => {
 	});
 });
 
+/** A fresh copy of the package, whose unbound styles see `isTTY` for descriptor 1. */
+async function importWithStdoutTTY(isTTY: boolean) {
+	vi.stubEnv("FORCE_COLOR", undefined);
+	vi.stubEnv("NO_COLOR", undefined);
+	vi.stubEnv("COLORTERM", undefined);
+	vi.stubEnv("TERM", undefined);
+	vi.resetModules();
+	stubTerminalFds((fd) => fd === 1 && isTTY);
+	const { defaultTheme } = await import("../src/theme.ts");
+	expect(defaultTheme.success("✓")).toBe(isTTY ? "\u001B[32m✓\u001B[39m" : "✓");
+	return import("../src/spinner.ts");
+}
+
 describe("spinner — default theme color", () => {
-	const originalIsTTY = process.stdout.isTTY;
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.stubEnv("FORCE_COLOR", "0");
+	});
 
-	function withStdoutTTY(isTTY: boolean, fn: () => void): void {
-		vi.stubEnv("FORCE_COLOR", undefined);
-		vi.stubEnv("NO_COLOR", undefined);
-		vi.stubEnv("COLORTERM", undefined);
-		vi.stubEnv("TERM", undefined);
-		Object.defineProperty(process.stdout, "isTTY", { value: isTTY, configurable: true });
-		try {
-			fn();
-		} finally {
-			Object.defineProperty(process.stdout, "isTTY", { value: originalIsTTY, configurable: true });
-			vi.stubEnv("FORCE_COLOR", "0");
-		}
-	}
-
-	it("styles a TTY output when stdout is piped", () => {
-		withStdoutTTY(false, () => {
-			const handle = spinner({ message: "Colored", sigint: false, output });
-			handle.start();
-			handle.stop();
-		});
+	it("styles a TTY output when stdout is piped", async () => {
+		const fresh = await importWithStdoutTTY(false);
+		const handle = fresh.spinner({ message: "Colored", sigint: false, output });
+		handle.start();
+		handle.stop();
 
 		expect(writes.join("")).toContain("\u001B[32m✓\u001B[39m \u001B[1mColored\u001B[22m\n");
 	});
 
-	it("keeps a redirected output plain when stdout is a TTY", () => {
+	it("keeps a redirected output plain when stdout is a TTY", async () => {
 		({ output, writes } = createFakeOutput(false));
-		withStdoutTTY(true, () => {
-			const handle = spinner({ message: "Plain", output });
-			handle.start();
-			handle.stop();
-		});
+		const fresh = await importWithStdoutTTY(true);
+		const handle = fresh.spinner({ message: "Plain", output });
+		handle.start();
+		handle.stop();
 
 		expect(writes).toEqual(["✓ Plain\n"]);
 	});
