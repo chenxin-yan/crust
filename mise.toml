@@ -4,6 +4,7 @@ idiomatic_version_file_enable_tools = ["pnpm"]
 
 [env]
 CRUST_TELEMETRY = "0"
+WRANGLER_SEND_METRICS = "false"
 
 [tools]
 bun = "1.4.5"
