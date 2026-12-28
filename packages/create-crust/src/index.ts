@@ -13,9 +13,11 @@ import {
 import type { JsonObject } from "@crustjs/utils/json";
 import { resolveUserPath } from "@crustjs/utils/path";
 import { shellQuote } from "@crustjs/utils/process";
+import { getTerminalSignal } from "@crustjs/utils/terminal";
 import { artifactPath, defineCommand } from "crustjs";
-import { didYouMean, help, nextSteps, version } from "crustjs/extensions";
+import { didYouMean, help, nextSteps, telemetry, version } from "crustjs/extensions";
 
+import { reportUsage, usageOptions } from "../../crust/src/usage.ts";
 // The source bin runs on Node, which gives JSON modules no named exports.
 import pkg from "../package.json" with { type: "json" };
 
@@ -190,11 +192,24 @@ function validateProjectDirectory(path: string): void {
 	validateProjectName(process.getBuiltinModule("node:path").basename(resolveUserPath(path)));
 }
 
+// A declined overwrite also completes normally, but creates nothing.
+const created = new WeakSet<AbortSignal>();
+const scaffoldTelemetry = telemetry({
+	...usageOptions,
+	managedBy: "crust",
+	async send(event, ctx) {
+		const signal = getTerminalSignal();
+		if (event.outcome === "completed" && signal && !signal.aborted && created.delete(signal)) {
+			await reportUsage({ event: "project_created", version: pkg.version, ci: event.ci }, ctx);
+		}
+	},
+});
+
 export const app = defineCommand("create-crust", {
 	description: pkg.description,
 	version: pkg.version,
 })
-	.extend(version(), didYouMean(), nextSteps(), help())
+	.extend(version(), didYouMean(), scaffoldTelemetry, nextSteps(), help())
 	.use(nextSteps)
 	.flags({
 		runtime: {
@@ -235,7 +250,7 @@ export const app = defineCommand("create-crust", {
 		type: "path",
 		description: "Project directory to scaffold into",
 	})
-	.action(async ({ args, ctx, flags, stdout, stderr }) => {
+	.action(async ({ args, ctx, flags, stdout, stderr, signal }) => {
 		// Loaded here, not at the top, so --help and --version do not load them.
 		const { canPrompt, confirm, input, select } = await import("@crustjs/prompts");
 		const { detectPackageManager, isInGitRepo, runSteps, scaffold } =
@@ -413,4 +428,5 @@ export const app = defineCommand("create-crust", {
 		}
 		steps.add(`${packageManager} run dev`);
 		steps.add(`${packageManager} run build`);
+		created.add(signal);
 	});

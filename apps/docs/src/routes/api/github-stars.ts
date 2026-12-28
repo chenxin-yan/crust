@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { waitUntil } from "cloudflare:workers";
 
 import { serveGithubStars } from "@/lib/github-stars";
+import { waitUntil } from "@/worker/bindings.server";
 
 export const Route = createFileRoute("/api/github-stars")({
 	server: {

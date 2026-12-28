@@ -18,12 +18,20 @@ import {
 import { getLayoutTabs, isLayoutTabActive } from "fumadocs-ui/layouts/shared";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import { Suspense, use } from "react";
+import { z } from "zod";
 
 import { CommunityLinks } from "@/components/community-links";
+import { Feedback } from "@/components/feedback";
 import { RecipeBook, Toast } from "@/components/toast";
+import { track, trackAIAction, usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
-import { baseOptions, redirectToPreferredLocale, useLocale } from "@/lib/layout.shared";
+import {
+	baseOptions,
+	redirectToPreferredLocale,
+	useLocale,
+	WebsitePrivacyLink,
+} from "@/lib/layout.shared";
 import { i18n, localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 import { source } from "@/lib/source";
@@ -54,7 +62,7 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
 const serverLoader = createServerFn({
 	method: "GET",
 })
-	.validator((input: { lang?: string; slugs: Array<string> }) => input)
+	.validator(z.object({ lang: z.string().optional(), slugs: z.array(z.string()) }))
 	.handler(async ({ data: { lang, slugs } }) => {
 		const locale = lang ?? i18n.defaultLanguage;
 		const page = lang === i18n.defaultLanguage ? undefined : source.getPage(slugs, locale);
@@ -127,6 +135,8 @@ function Content({
 	path: string;
 	meta: { title: string; description?: string };
 }) {
+	const canonicalPage = localizedPath(url, "en");
+	usePageAnalytics(canonicalPage);
 	const page = pages.getPage(path);
 	if (!page) {
 		throw new Error(`unknown page: ${path}`);
@@ -143,12 +153,17 @@ function Content({
 			{/* The loader names a page without a `title` after its file; the collection entry does not. */}
 			<DocsTitle>{meta.title}</DocsTitle>
 			<DocsDescription>{meta.description}</DocsDescription>
-			<div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
-				<MarkdownCopyButton markdownUrl={`${url}.md`} />
+			<div
+				className="flex flex-row gap-2 items-center border-b -mt-4 pb-6"
+				onClickCapture={(e) => trackAIAction(canonicalPage, e.target)}
+			>
+				<MarkdownCopyButton
+					markdownUrl={`${url}.md`}
+					onClickCapture={() => track({ event: "markdown_copy_click", page: canonicalPage })}
+				/>
 				<ViewOptionsPopover
 					markdownUrl={`${url}.md`}
-					// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the
-					// query and fragment that the default `window.location.href` would send.
+					// Share the public page URL without the visitor's query or fragment.
 					pageUrl={typeof window === "undefined" ? url : new URL(url, window.location.origin).href}
 					githubUrl={`${siteConfig.githubUrl}/blob/main/apps/docs/content/docs/${path}`}
 				/>
@@ -166,6 +181,12 @@ function Content({
 					}}
 				/>
 			</DocsBody>
+			<footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-5 text-sm">
+				<Feedback key={url} page={canonicalPage} />
+				<span className="text-fd-muted-foreground underline underline-offset-4 hover:text-fd-foreground">
+					<WebsitePrivacyLink />
+				</span>
+			</footer>
 		</DocsPage>
 	);
 }

@@ -14,8 +14,10 @@ import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as ApiGithubStarsRouteImport } from './routes/api/github-stars'
+import { Route as ApiTelemetryRouteImport } from './routes/api/telemetry'
 import { Route as Char123LangChar125IndexRouteImport } from './routes/{-$lang}/index'
 import { Route as Char123LangChar125DocsDotmdRouteImport } from './routes/{-$lang}/docs[.]md'
+import { Route as Char123LangChar125PrivacyRouteImport } from './routes/{-$lang}/privacy'
 import { Route as ApiSearchChar123localeChar125DotjsonRouteImport } from './routes/api/search/{$locale}[.]json'
 import { Route as Char123LangChar125DocsSplatRouteImport } from './routes/{-$lang}/docs/$'
 import { Route as Char123LangChar125DocsChar123Char125DotmdRouteImport } from './routes/{-$lang}/docs/{$}[.]md'
@@ -45,6 +47,11 @@ const ApiGithubStarsRoute = ApiGithubStarsRouteImport.update({
   path: '/api/github-stars',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTelemetryRoute = ApiTelemetryRouteImport.update({
+  id: '/api/telemetry',
+  path: '/api/telemetry',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const Char123LangChar125IndexRoute = Char123LangChar125IndexRouteImport.update({
   id: '/{-$lang}/',
   path: '/{-$lang}/',
@@ -54,6 +61,12 @@ const Char123LangChar125DocsDotmdRoute =
   Char123LangChar125DocsDotmdRouteImport.update({
     id: '/{-$lang}/docs.md',
     path: '/{-$lang}/docs.md',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const Char123LangChar125PrivacyRoute =
+  Char123LangChar125PrivacyRouteImport.update({
+    id: '/{-$lang}/privacy',
+    path: '/{-$lang}/privacy',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiSearchChar123localeChar125DotjsonRoute =
@@ -81,7 +94,9 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
+  '/{-$lang}/privacy': typeof Char123LangChar125PrivacyRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -93,7 +108,9 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
+  '/{-$lang}/privacy': typeof Char123LangChar125PrivacyRoute
   '/{-$lang}': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -106,7 +123,9 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/api/github-stars': typeof ApiGithubStarsRoute
+  '/api/telemetry': typeof ApiTelemetryRoute
   '/{-$lang}/docs.md': typeof Char123LangChar125DocsDotmdRoute
+  '/{-$lang}/privacy': typeof Char123LangChar125PrivacyRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
   '/api/search/{$locale}.json': typeof ApiSearchChar123localeChar125DotjsonRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -120,7 +139,9 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
+    | '/{-$lang}/privacy'
     | '/{-$lang}/'
     | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
@@ -132,7 +153,9 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
+    | '/{-$lang}/privacy'
     | '/{-$lang}'
     | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
@@ -144,7 +167,9 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/sitemap.xml'
     | '/api/github-stars'
+    | '/api/telemetry'
     | '/{-$lang}/docs.md'
+    | '/{-$lang}/privacy'
     | '/{-$lang}/'
     | '/api/search/{$locale}.json'
     | '/{-$lang}/docs/$'
@@ -157,7 +182,9 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   ApiGithubStarsRoute: typeof ApiGithubStarsRoute
+  ApiTelemetryRoute: typeof ApiTelemetryRoute
   Char123LangChar125DocsDotmdRoute: typeof Char123LangChar125DocsDotmdRoute
+  Char123LangChar125PrivacyRoute: typeof Char123LangChar125PrivacyRoute
   Char123LangChar125IndexRoute: typeof Char123LangChar125IndexRoute
   ApiSearchChar123localeChar125DotjsonRoute: typeof ApiSearchChar123localeChar125DotjsonRoute
   Char123LangChar125DocsSplatRoute: typeof Char123LangChar125DocsSplatRoute
@@ -201,6 +228,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiGithubStarsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/telemetry': {
+      id: '/api/telemetry'
+      path: '/api/telemetry'
+      fullPath: '/api/telemetry'
+      preLoaderRoute: typeof ApiTelemetryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/{-$lang}/': {
       id: '/{-$lang}/'
       path: '/{-$lang}'
@@ -213,6 +247,13 @@ declare module '@tanstack/react-router' {
       path: '/{-$lang}/docs.md'
       fullPath: '/{-$lang}/docs.md'
       preLoaderRoute: typeof Char123LangChar125DocsDotmdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/{-$lang}/privacy': {
+      id: '/{-$lang}/privacy'
+      path: '/{-$lang}/privacy'
+      fullPath: '/{-$lang}/privacy'
+      preLoaderRoute: typeof Char123LangChar125PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/search/{$locale}.json': {
@@ -245,7 +286,9 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   ApiGithubStarsRoute: ApiGithubStarsRoute,
+  ApiTelemetryRoute: ApiTelemetryRoute,
   Char123LangChar125DocsDotmdRoute: Char123LangChar125DocsDotmdRoute,
+  Char123LangChar125PrivacyRoute: Char123LangChar125PrivacyRoute,
   Char123LangChar125IndexRoute: Char123LangChar125IndexRoute,
   ApiSearchChar123localeChar125DotjsonRoute:
     ApiSearchChar123localeChar125DotjsonRoute,

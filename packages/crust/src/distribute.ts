@@ -12,6 +12,8 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { collectArtifacts, collectIncludeDirs } from "./artifacts.ts";
 import { formatDuration, formatSize, stepLine } from "./build-output.ts";
 import { binaryFilename, generateLauncher, LAUNCHER_NODE_RANGE } from "./launcher.ts";
+import { measurePhase } from "./measurements.ts";
+import type { BuildMeasurements } from "./measurements.ts";
 import { isNewNpmPackageName } from "./metadata.ts";
 import type { BuildRuntime, TargetInfo, TargetTable } from "./targets.ts";
 
@@ -686,6 +688,7 @@ export async function runDistributeBuild<T extends string>(
 	distribution: Distribution<T>,
 	io: LineIO,
 	build?: Record<string, BuildReport>,
+	measurements?: BuildMeasurements,
 ): Promise<Array<BuildArtifact>> {
 	const sourceMetadata = resolveDistributionMetadata(plan.userPackageJson, plan.external);
 	const commands = plan.entries.map((entry) => entry.command);
@@ -800,12 +803,18 @@ export async function runDistributeBuild<T extends string>(
 			for (const { command, entryPath } of plan.entries) {
 				const outfilePath = binaryPath(targetPackage, command);
 				const started = performance.now();
-				await distribution.execute(entryPath, outfilePath, targetPackage.target);
+				await measurePhase(measurements, "compile", () =>
+					distribution.execute(entryPath, outfilePath, targetPackage.target),
+				);
+				const bytes = statSync(outfilePath).size;
+				if (measurements) {
+					measurements.outputBytes = (measurements.outputBytes ?? 0) + bytes;
+				}
 				io.stdout(
 					stepLine(
 						"Compile",
 						`${padEnd(targetPackage.targetAlias, aliasWidth)}  ${padEnd(shown(outfilePath), pathWidth)}`,
-						`${padStart(formatSize(statSync(outfilePath).size), 8)}  ${padStart(formatDuration(performance.now() - started), 6)}`,
+						`${padStart(formatSize(bytes), 8)}  ${padStart(formatDuration(performance.now() - started), 6)}`,
 					),
 				);
 				produced.push({
@@ -820,7 +829,9 @@ export async function runDistributeBuild<T extends string>(
 		for (const { command, entryPath } of plan.entries) {
 			const rootBinPath = join(rootBinDir, `${command}.js`);
 			const started = performance.now();
-			const output = await distribution.execute(entryPath, rootBinPath);
+			const output = await measurePhase(measurements, "compile", () =>
+				distribution.execute(entryPath, rootBinPath),
+			);
 			beside.push(...(output?.beside ?? []));
 			const said = output?.said;
 			// A launcher's bundle sits beside it, so the command weighs both.
@@ -828,6 +839,9 @@ export async function runDistributeBuild<T extends string>(
 				(sum, file) => sum + statSync(join(rootBinDir, file)).size,
 				0,
 			);
+			if (measurements) {
+				measurements.outputBytes = (measurements.outputBytes ?? 0) + bytes;
+			}
 			io.stdout(
 				stepLine(
 					"Bundle",

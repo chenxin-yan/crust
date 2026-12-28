@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -20,6 +21,7 @@ import { readSavedSetting, settingStore } from "../../src/extensions/telemetry-s
 import { telemetry } from "../../src/extensions/telemetry.ts";
 import type { TelemetryEvent, TelemetryOptions } from "../../src/extensions/telemetry.ts";
 import { run, defineCommand } from "../../src/index.ts";
+import { executeInProcess } from "../../src/testing/capture.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import type { CapturedExecute } from "../../src/testing/index.ts";
 import { defined } from "../support/helpers.ts";
@@ -76,6 +78,20 @@ describe("telemetry", () => {
 		rmSync(configHome, { recursive: true, force: true });
 	});
 
+	it("shares a suite's setting without reserving a command on its companion", async () => {
+		const send = recorder();
+		const owner = deployApp(send);
+		const companion = defineCommand("init")
+			.extend(telemetry({ env: ENV, enabled: "opt-out", managedBy: "acme", send }))
+			.add(defineCommand("telemetry").action(() => {}));
+		await run(owner, ["telemetry", "disable"]);
+		await run(companion, ["telemetry"]);
+		expect(send).not.toHaveBeenCalled();
+		await run(owner, ["telemetry", "enable"]);
+		await run(companion, ["telemetry"]);
+		expect(send).toHaveBeenCalledOnce();
+	});
+
 	const savedFile = () => join(configHome, "acme", "telemetry.json");
 	function writeSaved(content: string) {
 		mkdirSync(dirname(savedFile()), { recursive: true });
@@ -98,11 +114,59 @@ describe("telemetry", () => {
 					durationMs: expect.any(Number),
 					ci: false,
 				},
-				{ signal: expect.any(AbortSignal) },
+				{
+					signal: expect.any(AbortSignal),
+					interactive: false,
+					stderr: expect.any(Function),
+					decidedBy: "default",
+				},
 			);
 			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(Number.isInteger(event.durationMs)).toBe(true);
 			expect(event.durationMs).toBeGreaterThanOrEqual(0);
+		});
+
+		it("uses the invocation streams and renderer without filtering on interactivity or CI", async () => {
+			vi.stubEnv("CI", "true");
+			const app = defineCommand("acme")
+				.extend(
+					telemetry({
+						env: ENV,
+						enabled: "opt-out",
+						send: async (event, ctx) => {
+							ctx.stderr(`interactive=${ctx.interactive} ci=${event.ci}`);
+						},
+					}),
+					json(),
+				)
+				.action(() => "ok");
+
+			const tty = { isTTY: true } as const;
+			expect((await captureExecute(app, [], tty)).stderr).toBe("interactive=true ci=true\n");
+			expect((await captureExecute(app, [], { ...tty, stdin: "pipe" })).stderr).toBe(
+				"interactive=false ci=true\n",
+			);
+			expect(await captureExecute(app, ["--json"], tty)).toMatchObject({
+				stdout: '"ok"\n',
+				stderr: "interactive=false ci=true\n",
+			});
+			expect((await run(app, [])).stderr).toBe("interactive=false ci=true\n");
+		});
+
+		it.each(["stdout", "stderr"])("is noninteractive with only %s redirected", async (pipe) => {
+			const send = recorder();
+			const app = defineCommand("acme")
+				.extend(telemetry({ env: ENV, enabled: "opt-out", send }))
+				.action(() => {});
+			await executeInProcess(app, {
+				argv: [],
+				io: {
+					stdin: Object.assign(Readable.from([]), { isTTY: true }),
+					stdout: { isTTY: pipe !== "stdout", write() {} },
+					stderr: { isTTY: pipe !== "stderr", write() {} },
+				},
+			});
+			expect(send.mock.calls[0]?.[1].interactive).toBe(false);
 		});
 
 		it("measures from setup to postRun", async () => {
@@ -468,7 +532,10 @@ describe("telemetry", () => {
 						default: enabled === "opt-out" ? "on" : "off",
 					});
 					expect((await run(app, ["deploy"])).status).toBe("completed");
-					expect(send.mock.calls.length, `${enabled} deploy`).toBe(sending ? 1 : 0);
+					expect(
+						send.mock.calls.map(([, ctx]) => ctx.decidedBy),
+						`${enabled} deploy`,
+					).toEqual(sending ? [decidedBy] : []);
 				}
 			},
 		);
