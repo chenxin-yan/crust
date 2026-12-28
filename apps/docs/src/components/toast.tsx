@@ -25,9 +25,30 @@ export function RecipeBook() {
 	);
 }
 
-type Props = { level: ToastLevel; butter?: boolean; crossedEyes?: boolean; children?: ReactNode };
+export function ToastHand() {
+	return (
+		<g className="toast-hand">
+			<path fill={ink} d="M48 37h7v2h2v5h-2v1h-5v-1h-2Z" />
+			<path d="M50 39h5v4h-5Z" />
+		</g>
+	);
+}
 
-export function Toast({ level, butter = false, crossedEyes = false, children }: Props) {
+type Props = {
+	level: ToastLevel;
+	butter?: boolean;
+	crossedEyes?: boolean;
+	rightHand?: ReactNode;
+	children?: ReactNode;
+};
+
+export function Toast({
+	level,
+	butter = false,
+	crossedEyes = false,
+	rightHand = <ToastHand />,
+	children,
+}: Props) {
 	const [edge, side, face, highlight] = crusts[level];
 	return (
 		<svg
@@ -40,7 +61,7 @@ export function Toast({ level, butter = false, crossedEyes = false, children }: 
 			<g className="toast-character" key={level + String(butter)}>
 				<path fill={ink} d="M21 48h7v7H17v-3h2v-1h2ZM36 48h7v3h2v1h2v3H36Z" />
 				<path fill="#a95535" d="M22 51h4v2h-7v-1h3ZM38 51h4v1h3v1h-7Z" />
-				<path fill={ink} d="M9 37h8v5H9ZM47 37h8v5h-8Z" />
+				<path fill={ink} d="M9 37h8v5H9Z" />
 				<path
 					fill={ink}
 					d="M22 14h20v1h5v2h3v3h2v7h-2v2h-1v18h-2v3h-3v1H20v-1h-3v-3h-2V29h-1v-2h-2v-7h2v-3h3v-2h5Z"
@@ -80,7 +101,7 @@ export function Toast({ level, butter = false, crossedEyes = false, children }: 
 					) : level === "burnt" ? (
 						<path d="M22 29h2v1h2v1h2v2h-2v1h-2v1h-2v-2h2v-2h-2ZM42 29h-2v1h-2v1h-2v2h2v1h2v1h2v-2h-2v-2h2Z" />
 					) : (
-						<g>
+						<g className="toast-eyes">
 							<path d="M24 29h3v1h1v4h-1v1h-3v-1h-1v-4h1ZM38 29h3v1h1v4h-1v1h-3v-1h-1v-4h1Z" />
 							<path fill="#fff" d="M24 30h2v2h-2ZM38 30h2v2h-2Z" />
 						</g>
@@ -94,8 +115,9 @@ export function Toast({ level, butter = false, crossedEyes = false, children }: 
 						</>
 					)}
 				</g>
-				<path fill={ink} d="M9 37h6v2h1v5h-2v1H9v-1H7v-5h2ZM49 37h6v2h2v5h-2v1h-5v-1h-2v-5h1Z" />
-				<path fill={face} d="M9 39h5v4H9ZM50 39h5v4h-5Z" />
+				<path fill={ink} d="M9 37h6v2h1v5h-2v1H9v-1H7v-5h2Z" />
+				<path fill={face} d="M9 39h5v4H9Z" />
+				<g fill={face}>{rightHand}</g>
 				{children}
 			</g>
 		</svg>

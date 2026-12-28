@@ -7,7 +7,7 @@ import { localizedPath } from "@/lib/locales";
 import { siteConfig } from "@/lib/seo";
 
 import { Code } from "./Code";
-import { features } from "./features";
+import { features, mcpBit } from "./features";
 import builds from "./toast-builds.json";
 import { ToastAvatar } from "./ToastAvatar";
 
@@ -75,10 +75,10 @@ function outputFor(mask: number, bit: number, order: Order) {
 		case 4:
 			return ["toast completion zsh", builds.completion + "\n…"];
 		case 8:
-			return ["toast schema", JSON.stringify(builds.schema, null, 2)];
+			return ["toast " + order.level + " --buter", builds.typo];
 		case 16:
 			return ["crust build", "skills/toast/SKILL.md\n\n" + builds.skills + "\n…"];
-		case 32:
+		case mcpBit:
 			return ["tools/call", JSON.stringify({ name: "toast", arguments: order }, null, 2)];
 		default:
 			return [invocation(order), printed(order)];
@@ -143,6 +143,8 @@ function BundleSize({ mask }: { mask: number }) {
 	);
 }
 
+const explanationBits = [0, ...features.map(({ bit }) => bit)];
+
 function explanation(bit: number) {
 	switch (bit) {
 		case 1:
@@ -152,10 +154,10 @@ function explanation(bit: number) {
 		case 4:
 			return <T>Press Tab and my little helper suggests commands and flags.</T>;
 		case 8:
-			return <T>My schema is a blueprint for tools. It lists valid toast levels.</T>;
+			return <T>I spotted a typo! Did you mean --butter?</T>;
 		case 16:
 			return <T>My SKILL.md shows agents how to run toast in a shell.</T>;
-		case 32:
+		case mcpBit:
 			return <T>Run toast mcp so agents can order toast without a shell.</T>;
 		default:
 			return <T>Try a different toast level, or add an extension.</T>;
@@ -214,14 +216,16 @@ function Source({ mask }: { mask: number }) {
 export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 	const locale = useLocale();
 	const t = useGT();
-	const [order, setOrder] = useState<Order>({ level: "golden", butter: true });
+	const [order, setOrder] = useState<Order>({ level: "golden", butter: false });
 	const [mask, setMask] = useState(0);
 	const [selected, setSelected] = useState(0);
+	// A fresh key replays the entrance even when MCP is already selected.
+	const [flickId, setFlickId] = useState(0);
 	const [preview, setPreview] = useState<number | null>(null);
 	const active = selected & mask;
 	const current = preview ?? active;
 	const [cmd, output] = outputFor(mask, active, order);
-	const isMcp = active === 32;
+	const isMcp = active === mcpBit;
 	const previewLabel = isMcp ? t`MCP tool call` : t`Output`;
 	const explain = (bit: number) => ({
 		onPointerEnter: (e: React.PointerEvent) => {
@@ -233,8 +237,14 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 		onFocus: () => setPreview(bit),
 		onBlur: () => setPreview(null),
 	});
+	function select(bit: number) {
+		setSelected(bit);
+		setFlickId((previous) => (bit === mcpBit ? previous + 1 : 0));
+		setPreview(null);
+	}
 	function choose(next: Order) {
 		setOrder(next);
+		setFlickId(0);
 		if (active !== 2 && !isMcp) {
 			setSelected(0);
 		}
@@ -300,8 +310,7 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 									{...explain(bit)}
 									onClick={() => {
 										setMask((value) => value ^ bit);
-										setSelected(enabled ? 0 : bit);
-										setPreview(null);
+										select(enabled ? 0 : bit);
 									}}
 								>
 									<Pixel name={icon} />
@@ -311,9 +320,6 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 									) : (
 										<Plus size={15} aria-hidden="true" />
 									)}
-									<span className="sr-only" id={"effect-" + bit} aria-hidden="true">
-										{explanation(bit)}
-									</span>
 								</button>
 							);
 						})}
@@ -321,7 +327,11 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 				</div>
 				<div className="toast-stage">
 					<div className="guide-bubble" aria-hidden="true">
-						{explanation(current)}
+						{explanationBits.map((bit) => (
+							<span key={bit} id={"effect-" + bit} data-current={bit === current}>
+								{explanation(bit)}
+							</span>
+						))}
 					</div>
 					<div ref={guide} className="guide-sprite">
 						<button
@@ -330,7 +340,7 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 							aria-label={t`Move the toast`}
 							aria-keyshortcuts="ArrowLeft ArrowRight Escape"
 						>
-							<ToastAvatar {...order} mask={mask} />
+							<ToastAvatar {...order} mask={mask} flickId={flickId} />
 						</button>
 						<div hidden className="star-invite">
 							<a href={siteConfig.githubUrl} target="_blank" rel="noopener noreferrer">
@@ -359,7 +369,7 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 							className="root-command"
 							aria-pressed={active === 0}
 							{...explain(0)}
-							onClick={() => setSelected(0)}
+							onClick={() => select(0)}
 						>
 							{invocation(order)}
 						</button>
@@ -372,10 +382,10 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 										aria-pressed={active === bit}
 										aria-describedby={"effect-" + bit}
 										{...explain(bit)}
-										onClick={() => setSelected(bit)}
+										onClick={() => select(bit)}
 									>
-										<code>{syntax}</code>
-										<span>{label}</span>
+										<code className={bit === 8 ? "typo" : undefined}>{syntax}</code>
+										<span>{bit === 8 ? <T>Try a typo</T> : label}</span>
 									</button>
 								) : null,
 							)}
@@ -392,7 +402,9 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 						ref={focusWhenScrollable}
 					>
 						<code className={isMcp ? "mcp-method" : "shell"}>{cmd}</code>
-						<pre aria-live="polite">{output}</pre>
+						<pre aria-live="polite" className={active === 8 ? "typo" : undefined}>
+							{output}
+						</pre>
 					</section>
 				</div>
 			</div>

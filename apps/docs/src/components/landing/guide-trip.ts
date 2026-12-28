@@ -39,6 +39,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		return () => {};
 	}
 
+	let greeted = false;
 	let active = false,
 		playing = false,
 		dragged = false;
@@ -149,7 +150,15 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		const dy = playing ? y - (size * 55) / 64 : y - origin.y;
 		actor.style.transform = `translate3d(${dx}px,${dy + compression}px,0) rotate(${tilt}deg) scale(${scale + squash},${scale - squash})`;
 		tabs.style.setProperty("--impact", boxImpact ? `${compression}px` : "0px");
-		stage.toggleAttribute("data-roaming", playing || resting !== "dock" || !!returning);
+		const docked = !playing && resting === "dock" && !returning;
+		stage.toggleAttribute("data-roaming", !docked);
+		// Greet once per visit, not on every scroll back or change of order.
+		if (!greeted && docked && origin.y >= ceiling && origin.y <= innerHeight) {
+			greeted = true;
+			if (!reduce.matches) {
+				actor.querySelector(".toast-hand")?.setAttribute("data-hello", "");
+			}
+		}
 		if (playing) {
 			idle();
 		}
@@ -291,6 +300,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		actor.style.removeProperty("width");
 		actor.removeAttribute("data-free");
 		stage.removeAttribute("data-roaming");
+		actor.querySelector("[data-hello]")?.removeAttribute("data-hello");
 		resting = "dock";
 	};
 

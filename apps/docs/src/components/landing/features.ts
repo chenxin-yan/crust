@@ -1,4 +1,5 @@
 // Bit positions match the Node package builds in toast-builds.json.
+export const mcpBit = 32;
 export const features = [
 	{
 		bit: 1,
@@ -26,11 +27,11 @@ export const features = [
 	},
 	{
 		bit: 8,
-		label: "Schema",
-		icon: "schema",
-		call: "schema",
+		label: "Did you mean?",
+		icon: "suggest",
+		call: "didYouMean",
 		module: "crustjs/extensions",
-		syntax: "schema",
+		syntax: "--buter",
 	},
 	{
 		bit: 16,
@@ -41,7 +42,7 @@ export const features = [
 		syntax: "skills",
 	},
 	{
-		bit: 32,
+		bit: mcpBit,
 		label: "MCP",
 		icon: "mcp",
 		call: "mcp",
