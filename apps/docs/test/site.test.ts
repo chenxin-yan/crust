@@ -90,7 +90,7 @@ it("shares the GitHub star count across visits and backs off on invalid counts",
 		},
 	};
 	const github = vi
-		.fn()
+		.fn<typeof fetch>()
 		.mockResolvedValueOnce(Response.json({ stargazers_count: 0 }))
 		.mockResolvedValueOnce(Response.json({ stargazers_count: -1 }));
 	onTestFinished(() => {
@@ -104,11 +104,15 @@ it("shares the GitHub star count across visits and backs off on invalid counts",
 	expect(await first.json()).toBe(0);
 	expect(await (await serveGithubStars()).json()).toBe(0);
 	expect(github).toHaveBeenCalledTimes(1);
+	// GitHub requires a User-Agent and Workers don't add one automatically.
+	expect(new Headers(github.mock.calls[0][1]?.headers).get("User-Agent")).toBeTruthy();
 
 	entries.clear();
 	const unavailable = await serveGithubStars();
 	expect(unavailable.headers.get("Cache-Control")).toBe("public, max-age=60");
 	expect(await unavailable.json()).toBeNull();
+	expect(await (await serveGithubStars()).json()).toBeNull();
+	expect(github).toHaveBeenCalledTimes(2);
 });
 
 it("shares the same wide PNG on Open Graph and X, with its actual dimensions", async () => {
