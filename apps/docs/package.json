@@ -11,7 +11,7 @@
     "test": "vp run test:task",
     "translate": "node translation-sync.ts",
     "deploy": "pnpm run build && wrangler deploy",
-    "cf-typegen": "wrangler types"
+    "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts && tsc -b src/worker --force"
   },
   "dependencies": {
     "@tanstack/react-router": "1.171.0",

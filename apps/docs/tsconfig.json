@@ -1,8 +1,10 @@
 {
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["dist"],
+  "exclude": ["dist", "src/worker", "worker-configuration.d.ts"],
+  "references": [{ "path": "./src/worker" }],
   "compilerOptions": {
     "strict": true,
+    "disableSourceOfProjectReferenceRedirect": true,
     "esModuleInterop": true,
     "jsx": "react-jsx",
     "module": "ESNext",

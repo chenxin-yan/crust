@@ -1,5 +1,6 @@
-import type { env as bindings } from "cloudflare:workers";
 import { z } from "zod";
+
+import type { telemetryBindings } from "@/worker/bindings.server";
 
 import { i18n } from "./locales";
 
@@ -60,13 +61,13 @@ async function readEvent(request: Request) {
 	}
 }
 
+type TelemetryBindings = ReturnType<typeof telemetryBindings>;
+
 export async function collect(
 	request: Request,
-	env: typeof bindings,
-	waitUntil: (task: Promise<unknown>) => void,
+	{ token, allow, waitUntil }: TelemetryBindings,
 	pages: ReadonlySet<string>,
 ) {
-	const token = env.POSTHOG_PROJECT_TOKEN;
 	if (!token || request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") {
 		return new Response(null, { status: 204 });
 	}
@@ -78,10 +79,7 @@ export async function collect(
 		return new Response(null, { status: 400 });
 	}
 
-	const { success } = await env.TELEMETRY_LIMIT.limit({
-		key: request.headers.get("cf-connecting-ip") ?? "unknown",
-	});
-	if (!success) {
+	if (!(await allow(request.headers.get("cf-connecting-ip") ?? "unknown"))) {
 		return new Response(null, { status: 429 });
 	}
 

@@ -34,15 +34,7 @@ function receive(
 		},
 		body,
 	});
-	return collect(
-		request,
-		{
-			POSTHOG_PROJECT_TOKEN: token,
-			TELEMETRY_LIMIT: { limit: async () => ({ success }) },
-		},
-		waitUntil,
-		pages,
-	);
+	return collect(request, { token, allow: async () => success, waitUntil }, pages);
 }
 
 afterEach(() => vi.unstubAllGlobals());
