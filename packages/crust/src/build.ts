@@ -50,6 +50,7 @@ import type {
 	Distribution,
 	LineIO,
 } from "./distribute.ts";
+import { measurePhase } from "./measurements.ts";
 import type { BuildMeasurements, RuntimeSource } from "./measurements.ts";
 import {
 	execNodeBinaryBuild,
@@ -918,6 +919,7 @@ async function selectCompilers(
 					},
 					io,
 					prepared?.reports,
+					measurements,
 				),
 		};
 	}
@@ -960,7 +962,7 @@ async function selectCompilers(
 					},
 				};
 				try {
-					return await runDistributeBuild(plan, distribution, io, prepared?.reports);
+					return await runDistributeBuild(plan, distribution, io, prepared?.reports, measurements);
 				} finally {
 					await rm(bundleDir, { recursive: true, force: true });
 				}
@@ -1001,6 +1003,7 @@ async function selectCompilers(
 				},
 				io,
 				prepared?.reports,
+				measurements,
 			),
 	};
 }
@@ -1236,7 +1239,13 @@ export async function runBuild(
 	measurements?: BuildMeasurements,
 ): Promise<BuildResult> {
 	const cwd = resolve(options.cwd ?? process.cwd());
+	if (measurements) {
+		measurements.stage = "stage";
+	}
 	return withStage(cwd, async (staging, commit) => {
+		if (measurements) {
+			measurements.stage = "plan";
+		}
 		const planned = planBuild(options, cwd);
 		const typecheck = options.typecheck ?? true;
 		if (measurements) {
@@ -1290,13 +1299,21 @@ export async function runBuild(
 				);
 			}
 		}
+		if (measurements) {
+			measurements.stage = "toolchain";
+		}
 		const runner = resolveBunBuildRunner();
 		const tscArgs = options.tscArgs ?? [];
 		if (typecheck) {
 			const started = performance.now();
-			const checked = await typecheckProject(cwd, runner, io, tscArgs);
+			const checked = await measurePhase(measurements, "typecheck", () =>
+				typecheckProject(cwd, runner, io, tscArgs),
+			);
 			io.stdout(stepLine("Type check", checked, formatDuration(performance.now() - started)));
 		} else if (tscArgs.length > 0) {
+			if (measurements) {
+				measurements.stage = "plan";
+			}
 			throw new Error(
 				`Arguments for tsc were given (${tscArgs.join(" ")}), but --no-typecheck skips the type check.\n  Drop --no-typecheck, or drop the arguments after --.`,
 			);
@@ -1309,7 +1326,12 @@ export async function runBuild(
 			);
 		}
 		// validate: false skips the snapshots (and so the name check and hooks), not the bin validation above.
-		const prepared = plan.validate ? await prepareEntries(plan, io, runner) : undefined;
+		if (measurements) {
+			measurements.stage = "stage";
+		}
+		const prepared = plan.validate
+			? await measurePhase(measurements, "validation", () => prepareEntries(plan, io, runner))
+			: undefined;
 		const reports = prepared?.reports;
 		const artifacts = await compilers.stage(prepared);
 		commit();

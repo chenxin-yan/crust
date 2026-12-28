@@ -24,7 +24,9 @@ Each subsequent eligible run reports:
 - Command name, CLI version, host OS and architecture, and the runtime and version running Crust
 - Outcome (completed, failed or cancelled) and elapsed time in whole milliseconds
 - For builds, the planned runtime (Bun or Node.js), how it was selected, artifact kind, binary targets, entry count and settings for type checking, validation, bytecode, AOT and code caching
-- For completed builds, whether package launchers or Node binary code caching applied to all, some or none of the outputs
+- Time spent in type checking, validation and compilation when those steps run
+- For completed builds, total bundle or executable size in bytes and whether package launchers or Node binary code caching applied to all, some or none of the outputs
+- For failures, the stage and a broad category, not the error message
 - For publishing, whether it was a dry run and the staged runtime and artifact kind when known
 
 We use these events to compare usage and reliability across releases. We use IP addresses to limit request volume but don’t store them with events. We keep events for one year without persistent user IDs. They exclude raw arguments and flags, paths, project files, environment values and error messages.

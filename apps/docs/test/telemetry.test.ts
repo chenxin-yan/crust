@@ -4,6 +4,7 @@ import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { failureCategories } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
 import { collect } from "../src/lib/collector";
@@ -151,6 +152,8 @@ it.each(["package", "binary"] as const)(
 						codeCache: artifact === "package",
 					};
 					observation.cachedTargets = 1;
+					observation.times = { typecheck: 1.4, validation: 2.5, compile: 3.6 };
+					observation.outputBytes = 45;
 				}),
 			);
 		const { stderr } = await captureExecute(cli, ["build"], {
@@ -162,6 +165,12 @@ it.each(["package", "binary"] as const)(
 		);
 		const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 		vi.stubGlobal("fetch", send);
+		expect(JSON.parse(stderr)).toMatchObject({
+			typecheck_duration_ms: 1,
+			validation_duration_ms: 3,
+			compile_duration_ms: 4,
+			output_size_bytes: 45,
+		});
 		expect((await receive(stderr)).status).toBe(204);
 		expect(send).toHaveBeenCalledOnce();
 	},
@@ -176,6 +185,10 @@ it("fits the largest build target set, publish metadata and single search outcom
 		version: "9999.9999.9999",
 		host_runtime_version: "9999.9999.9999",
 		duration_ms: Number.MAX_SAFE_INTEGER,
+		typecheck_duration_ms: Number.MAX_SAFE_INTEGER,
+		validation_duration_ms: Number.MAX_SAFE_INTEGER,
+		compile_duration_ms: Number.MAX_SAFE_INTEGER,
+		output_size_bytes: Number.MAX_SAFE_INTEGER,
 		entry_count: Number.MAX_SAFE_INTEGER,
 		runtime: "bun",
 		targets: BUN_TARGET_NAMES,
@@ -196,6 +209,51 @@ it("fits the largest build target set, publish metadata and single search outcom
 	expect(send).toHaveBeenCalledTimes(6);
 });
 
+it("accepts failure classes and predefined feedback, never diagnostics or free text", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const failure = {
+		...command,
+		outcome: "failed",
+		failure_stage: "plan",
+		failure_category: "configuration",
+	};
+	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
+	for (const [stage, category] of Object.entries(failureCategories)) {
+		const name =
+			stage === "publish" || stage === "registry"
+				? "publish"
+				: stage === "combine"
+					? "combine"
+					: "build";
+		expect(
+			(
+				await receive({
+					...failure,
+					command: name,
+					failure_stage: stage,
+					failure_category: category,
+				})
+			).status,
+		).toBe(204);
+	}
+	expect((await receive({ locale: "en", action })).status).toBe(204);
+	for (const data of [
+		{ ...failure, failure_category: "private exception" },
+		{ ...failure, failure_category: "registry" },
+		{ ...failure, command: "combine", failure_stage: "registry", failure_category: "registry" },
+		{ ...failure, failure_stage: "private name" },
+		{ ...failure, outcome: "cancelled" },
+		{ ...failure, message: "private exception" },
+		{ ...failure, ...mode, code_cache_applied: undefined, output_size_bytes: 45 },
+		{ ...command, ...mode, compile_duration_ms: -1 },
+		{ locale: "en", action: { ...action, reason: "my notes" } },
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	expect(send).toHaveBeenCalledTimes(Object.keys(failureCategories).length + 1);
+});
+
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
 	const send = vi.fn();
 	vi.stubGlobal("fetch", send);
@@ -207,7 +265,14 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ ...command, ...mode, targets: ["linux-x64", "linux-x64"] },
 		{ ...command, ...mode, targets: [], artifact: "package" },
 		{ ...command, ...mode, entry_count: 0 },
-		{ ...command, ...mode, outcome: "failed", code_cache_applied: "all" },
+		{
+			...command,
+			...mode,
+			outcome: "failed",
+			failure_stage: "compile",
+			failure_category: "compiler",
+			code_cache_applied: "all",
+		},
 		{ ...command, ...mode, bytecode: true },
 		{ ...command, ...mode, dry_run: true },
 		{ locale: "en", action: { ...selection, selected_position: 2 } },

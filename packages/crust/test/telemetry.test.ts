@@ -1,9 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
 
 import { stateDir } from "@crustjs/store";
 import { parseJsonText } from "@crustjs/utils/json";
@@ -54,7 +55,7 @@ afterEach(() => {
 it("discloses before sending, excludes input and preserves the outcome offline", async () => {
 	const dir = stateDir("crust");
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "telemetry-notice.json"), '{"shown":true}');
+	writeFileSync(join(dir, "telemetry-notice-v3.json"), '{"shown":true}');
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
@@ -126,6 +127,8 @@ it("uses the resolved build mode only for the invocation that reached planning",
 	expect(body).toContain('"validate":true');
 	expect(body).toContain('"code_cache":true');
 	expect(body).not.toContain("applied");
+	expect(body).toContain('"failure_stage":"plan"');
+	expect(body).toContain('"failure_category":"configuration"');
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private");
 	writeFileSync(manifest, "{}");
@@ -157,7 +160,14 @@ it("counts cache fallback across package entries and uses the staged mode for a 
 		cwd,
 	});
 	expect(built.exitCode, built.stderr).toBe(0);
-	expect(parseJsonText(defined(send.mock.calls[0], "build")[1])).toMatchObject({
+	const bin = join(cwd, ".crust", "root", "bin");
+	const bytes = readdirSync(bin).reduce((sum, file) => sum + statSync(join(bin, file)).size, 0);
+	const result = parseJsonText(defined(send.mock.calls[0], "build")[1]);
+	expect(result).not.toHaveProperty("typecheck_duration_ms");
+	expect(result).not.toHaveProperty("validation_duration_ms");
+	expect(result).toMatchObject({
+		compile_duration_ms: expect.any(Number),
+		output_size_bytes: bytes,
 		runtime_source: "explicit",
 		entry_count: 2,
 		code_cache: true,
@@ -173,6 +183,65 @@ it("counts cache fallback across package entries and uses the staged mode for a 
 		artifact: "package",
 	});
 	expect(event).not.toHaveProperty("entry_count");
+}, 30_000);
+
+it("keeps elapsed phase times on failure and omits incomplete output sizes", async () => {
+	const cli = defineCommand("crust").extend(usageTelemetry("0.15.1")).add(buildCommand);
+	const cwd = join(home, "broken");
+	mkdirSync(join(cwd, "src"), { recursive: true });
+	writeFileSync(
+		join(cwd, "package.json"),
+		JSON.stringify({
+			name: "broken",
+			version: "1.0.0",
+			crust: { artifact: "package" },
+		}),
+	);
+	writeFileSync(join(cwd, "src/cli.ts"), "invalid syntax secret");
+	await build();
+	for (const [phase, flags] of [
+		["typecheck", []],
+		["validation", ["--no-typecheck"]],
+		["compile", ["--no-typecheck", "--no-validate"]],
+	] as const) {
+		const run = await captureExecute(cli, ["build", ...flags], { ...tty, cwd });
+		expect(run.exitCode).not.toBe(0);
+		const body = defined(send.mock.calls.at(-1), phase)[1];
+		expect(parseJsonText(body)).toMatchObject({
+			outcome: "failed",
+			failure_stage: phase,
+			[`${phase}_duration_ms`]: expect.any(Number),
+		});
+		expect(body).not.toMatch(/secret|broken|output_size_bytes/);
+	}
+}, 30_000);
+
+it("does not blame successful validation for a subsequent staging error", async () => {
+	const cli = defineCommand("crust").extend(usageTelemetry("0.15.1")).add(buildCommand);
+	const cwd = join(home, "bad-exports");
+	mkdirSync(join(cwd, "src"), { recursive: true });
+	writeFileSync(
+		join(cwd, "package.json"),
+		JSON.stringify({
+			name: "sample",
+			version: "1.0.0",
+			crust: { artifact: "package" },
+			exports: "./unshipped.js",
+		}),
+	);
+	const core = JSON.stringify(fileURLToPath(import.meta.resolve("crustjs")));
+	writeFileSync(
+		join(cwd, "src/cli.ts"),
+		`import { defineCommand, execute } from ${core}; await execute(defineCommand("sample").action(()=>{}));`,
+	);
+	await build();
+	const result = await captureExecute(cli, ["build", "--no-typecheck"], { ...tty, cwd });
+	expect(result.stderr).toContain("not a staged file");
+	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toMatchObject({
+		failure_stage: "stage",
+		failure_category: "distribution",
+		validation_duration_ms: expect.any(Number),
+	});
 }, 30_000);
 
 it("reports cancellation separately without aborting delivery", async () => {
@@ -200,6 +269,7 @@ it("reports cancellation separately without aborting delivery", async () => {
 	}
 	expect(send.mock.calls[0]?.[1]).toContain('"outcome":"cancelled"');
 	expect(send.mock.calls[0]?.[2].aborted).toBe(false);
+	expect(send.mock.calls[0]?.[1]).not.toContain("failure_");
 });
 
 it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", async () => {

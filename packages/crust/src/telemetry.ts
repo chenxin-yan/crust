@@ -3,6 +3,7 @@ import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
+import { failureCategories } from "./measurements.ts";
 import type { BuildMeasurements } from "./measurements.ts";
 import type { BuildRuntime } from "./targets.ts";
 import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
@@ -19,6 +20,10 @@ export function measureCommand(signal: AbortSignal): Measurements {
 	const measurements: Measurements = {};
 	observations.set(signal, measurements);
 	return measurements;
+}
+
+function milliseconds(time?: number) {
+	return time === undefined ? undefined : Math.round(time);
 }
 
 function coverage(count: number, total: number) {
@@ -41,6 +46,10 @@ function buildFields(measurements: Measurements, completed: boolean) {
 		runtime: mode.runtime,
 		artifact: mode.artifact,
 		runtime_source: runtimeSource,
+		typecheck_duration_ms: milliseconds(measurements.times?.typecheck),
+		validation_duration_ms: milliseconds(measurements.times?.validation),
+		compile_duration_ms: milliseconds(measurements.times?.compile),
+		output_size_bytes: completed ? measurements.outputBytes : undefined,
 		targets: mode.targets,
 		entry_count: mode.entryCount,
 		typecheck: mode.typecheck,
@@ -87,7 +96,7 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 	const notice = createStore({
 		dirPath: stateDir("crust"),
 		// Use a new marker when the fields change, without invalidating older CLIs' notices.
-		name: "telemetry-notice-v3",
+		name: "telemetry-notice-v4",
 		access: "private",
 		fields: { shown: { type: "boolean", required: true } },
 	});
@@ -121,12 +130,15 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	const invocation = getTerminalSignal();
 	const measurements = invocation ? observations.get(invocation) : undefined;
 	const outcome = invocation?.aborted ? "cancelled" : event.outcome;
+	const stage = outcome === "failed" ? (measurements?.stage ?? "command") : undefined;
 	const body = JSON.stringify({
 		event: "command_finished",
 		command,
 		version,
 		outcome,
 		duration_ms: event.durationMs,
+		failure_stage: stage,
+		failure_category: stage && failureCategories[stage],
 		...hostFields(),
 		...(command === "build" && measurements
 			? buildFields(measurements, outcome === "completed")
