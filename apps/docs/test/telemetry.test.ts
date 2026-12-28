@@ -11,6 +11,7 @@ const command = {
 	event: "command_finished",
 	version: "0.15.1",
 	command: "build",
+	os: "darwin",
 	duration: "<1s",
 	outcome: "completed",
 };
@@ -43,7 +44,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	await receive(feedback);
-	await receive(command);
+	await receive({ ...command, runtime: "node", artifact: "binary" });
 	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
 	const events = send.mock.calls.map(([url, init]) => {
 		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
@@ -67,6 +68,9 @@ it("sends one new, unlinked US event per accepted request without browser metada
 				...privacy,
 				version: "0.15.1",
 				command: "build",
+				os: "darwin",
+				runtime: "node",
+				artifact: "binary",
 				duration: "<1s",
 				outcome: "completed",
 			},
@@ -75,11 +79,43 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	expect(events[0].distinct_id).not.toBe(events[1].distinct_id);
 });
 
+it("accepts cancellations before planning and distinguishes install copies and the star link", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const invite = {
+		event: "outbound_click",
+		page: "/",
+		destination: "github",
+		placement: "star_invite",
+	};
+	const copy = { event: "install_copy", manager: "npm" };
+	const actions = [invite, { ...copy, placement: "hero" }, { ...copy, placement: "tabs" }];
+	await receive({ ...command, outcome: "cancelled" });
+	for (const action of actions) {
+		await receive({ locale: "en", action });
+	}
+	expect(send).toHaveBeenCalledTimes(4);
+	expect(send.mock.calls[0]?.[1]?.body).toContain('"outcome":"cancelled"');
+	for (const [index, action] of actions.entries()) {
+		expect(send.mock.calls[index + 1]?.[1]?.body).toContain(`"placement":"${action.placement}"`);
+	}
+});
+
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
 	const send = vi.fn();
 	vi.stubGlobal("fetch", send);
 	for (const data of [
 		{ ...command, argv: ["secret"] },
+		{ ...command, os: "linux-x64" },
+		{ ...command, artifact: "binary" },
+		{ ...command, runtime: "node" },
+		{ ...command, runtime: "bun", artifact: "private-path" },
+		{ ...command, command: "publish", runtime: "bun", artifact: "package" },
+		{ locale: "en", action: { event: "install_copy", manager: "bun", placement: "private" } },
+		{
+			locale: "en",
+			action: { event: "outbound_click", page: "/", destination: "npm", placement: "star_invite" },
+		},
 		{ ...command, version: "0.1.2-private" },
 		{ ...command, command: "telemetry" },
 		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },

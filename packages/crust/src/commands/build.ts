@@ -1,6 +1,7 @@
 import { defineCommand } from "crustjs";
 
 import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
+import { recordBuildMode } from "../telemetry.ts";
 
 /**
  * The `crust build` command: `build` with its flags mapped onto
@@ -92,22 +93,25 @@ export const buildCommand = defineCommand("build", {
 		variadic: "afterDoubleDash",
 		description: "Arguments for the type check's tsc, such as --runExternalCode",
 	})
-	.action(async ({ args, flags, stdout, stderr }) => {
-		const { build } = await import("../build.ts");
+	.action(async ({ args, flags, stdout, stderr, signal }) => {
+		const { runBuild } = await import("../build.ts");
 		// What `--json` prints: where the stage is and what it holds.
-		return await build({
-			cwd: process.cwd(),
-			artifact: flags.artifact,
-			targets: flags.target,
-			envFiles: flags["env-file"],
-			define: Object.fromEntries(flags.define ?? []),
-			minify: flags.minify,
-			aot: flags.aot,
-			trim: flags.trim,
-			bytecode: flags.bytecode,
-			validate: flags.validate,
-			typecheck: flags.typecheck,
-			tscArgs: args["tsc-args"],
-			onLog: (line, stream) => (stream === "stderr" ? stderr : stdout)(line),
-		});
+		return await runBuild(
+			{
+				cwd: process.cwd(),
+				artifact: flags.artifact,
+				targets: flags.target,
+				envFiles: flags["env-file"],
+				define: Object.fromEntries(flags.define ?? []),
+				minify: flags.minify,
+				aot: flags.aot,
+				trim: flags.trim,
+				bytecode: flags.bytecode,
+				validate: flags.validate,
+				typecheck: flags.typecheck,
+				tscArgs: args["tsc-args"],
+				onLog: (line, stream) => (stream === "stderr" ? stderr : stdout)(line),
+			},
+			(runtime, artifact) => recordBuildMode(signal, runtime, artifact),
+		);
 	});

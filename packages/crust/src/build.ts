@@ -1217,10 +1217,19 @@ export async function withStage<T>(
  * `.crust.lock` only when none of these operations is running, after moving
  * `.crust.lock/previous` back to `.crust/` if `.crust/` is missing.
  */
-export async function build(options: BuildOptions = {}): Promise<BuildResult> {
+export function build(options: BuildOptions = {}): Promise<BuildResult> {
+	return runBuild(options);
+}
+
+/** The CLI can observe the resolved mode even if a later build step fails. */
+export async function runBuild(
+	options: BuildOptions,
+	onPlan?: (runtime: BuildRuntime, artifact: ArtifactKind) => void,
+): Promise<BuildResult> {
 	const cwd = resolve(options.cwd ?? process.cwd());
 	return withStage(cwd, async (staging, commit) => {
 		const planned = planBuild(options, cwd);
+		onPlan?.(planned.runtime, planned.artifact);
 		const stageDir = planned.stageDir;
 		const plan: BuildPlan = { ...planned, stageDir: staging, outDir: join(staging, "artifacts") };
 		// Paths are reported where they end up once `staging` replaces .crust/. A function
