@@ -4,7 +4,6 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { isTerminal } from "@crustjs/utils/terminal";
 import { defineCommand } from "crustjs";
 import { help, json } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
@@ -13,7 +12,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { postTelemetry } from "../src/telemetry-request.ts";
 import { usageTelemetry } from "../src/telemetry.ts";
 
-vi.mock("@crustjs/utils/terminal", { spy: true });
 vi.mock("../src/telemetry-request.ts");
 
 const app = defineCommand("crust")
@@ -26,7 +24,8 @@ const app = defineCommand("crust")
 			throw new Error("private error");
 		}),
 	);
-const build = () => captureExecute(app, ["build", "private-project"]);
+const tty = { isTTY: true } as const;
+const build = () => captureExecute(app, ["build", "private-project"], tty);
 const send = vi.mocked(postTelemetry);
 let home: string;
 
@@ -39,19 +38,15 @@ beforeEach(() => {
 		vi.stubEnv(key, undefined);
 	}
 	send.mockReset().mockRejectedValue(new Error("offline"));
-	vi.mocked(isTerminal).mockReturnValue(true);
 });
 
 afterEach(() => {
-	vi.restoreAllMocks();
 	vi.unstubAllEnvs();
 	rmSync(home, { recursive: true, force: true });
 });
 
 it("discloses before sending, excludes input and preserves the outcome offline", async () => {
-	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-	await build();
-	expect(output).toHaveBeenCalledWith(expect.stringContaining("crust telemetry disable"));
+	expect((await build()).stderr).toContain("crust telemetry disable");
 	expect(send).not.toHaveBeenCalled();
 	expect((await build()).exitCode).toBe(0);
 	expect(send).toHaveBeenCalledExactlyOnceWith(
@@ -65,7 +60,7 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 		}),
 		expect.any(AbortSignal),
 	);
-	await captureExecute(app, ["build", "--help"]);
+	await captureExecute(app, ["build", "--help"], tty);
 	expect(send).toHaveBeenCalledTimes(1);
 	await captureExecute(app, ["telemetry", "disable"]);
 	await build();
@@ -79,12 +74,10 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 });
 
 it("does not disclose on help or include exception text in failure events", async () => {
-	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-	await captureExecute(app, ["build", "--help"]);
-	expect(output).not.toHaveBeenCalled();
+	expect((await captureExecute(app, ["build", "--help"], tty)).stderr).toBe("");
 	await build();
 	expect(send).not.toHaveBeenCalled();
-	expect((await captureExecute(app, ["publish"])).exitCode).not.toBe(0);
+	expect((await captureExecute(app, ["publish"], tty)).exitCode).not.toBe(0);
 	expect(send).toHaveBeenCalledTimes(1);
 	const body = send.mock.calls[0]?.[1];
 	expect(body).toContain('"outcome":"failed"');
@@ -113,20 +106,15 @@ it.each(stalls)(
 );
 
 it("does not use automated runs as notice, and debug prints without sending", async () => {
-	const output = vi.spyOn(process.stderr, "write").mockReturnValue(true);
 	vi.stubEnv("CI", "true");
-	await build();
+	expect((await build()).stderr).toBe("");
 	vi.stubEnv("CI", undefined);
-	vi.mocked(isTerminal).mockReturnValue(false);
-	await build();
-	vi.mocked(isTerminal).mockReturnValue(true);
-	await captureExecute(app, ["build", "private-project", "--json"]);
-	expect(output).not.toHaveBeenCalled();
+	expect((await captureExecute(app, ["build", "private-project"])).stderr).toBe("");
+	expect((await captureExecute(app, ["build", "private-project", "--json"], tty)).stderr).toBe("");
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
-	await captureExecute(app, ["build", "--", "--json"]);
-	expect(output).toHaveBeenCalledWith(expect.stringContaining("command_finished"));
+	const preview = await captureExecute(app, ["build", "--", "--json"], tty);
+	expect(preview.stderr).toContain("command_finished");
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
-	await build();
-	expect(output).toHaveBeenCalledWith(expect.stringContaining("crust telemetry disable"));
+	expect((await build()).stderr).toContain("crust telemetry disable");
 	expect(send).not.toHaveBeenCalled();
 });

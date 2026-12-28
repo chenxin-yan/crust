@@ -98,11 +98,43 @@ describe("telemetry", () => {
 					durationMs: expect.any(Number),
 					ci: false,
 				},
-				{ signal: expect.any(AbortSignal) },
+				{
+					signal: expect.any(AbortSignal),
+					interactive: false,
+					stderr: expect.any(Function),
+					decidedBy: "default",
+				},
 			);
 			const [event] = defined(send.mock.calls[0], "a sent event");
 			expect(Number.isInteger(event.durationMs)).toBe(true);
 			expect(event.durationMs).toBeGreaterThanOrEqual(0);
+		});
+
+		it("uses the invocation streams and renderer without filtering on interactivity or CI", async () => {
+			vi.stubEnv("CI", "true");
+			const app = defineCommand("acme")
+				.extend(
+					telemetry({
+						env: ENV,
+						enabled: "opt-out",
+						send: async (event, ctx) => {
+							ctx.stderr(`interactive=${ctx.interactive} ci=${event.ci}`);
+						},
+					}),
+					json(),
+				)
+				.action(() => "ok");
+
+			const tty = { isTTY: true } as const;
+			expect((await captureExecute(app, [], tty)).stderr).toBe("interactive=true ci=true\n");
+			expect((await captureExecute(app, [], { ...tty, stdin: "pipe" })).stderr).toBe(
+				"interactive=false ci=true\n",
+			);
+			expect(await captureExecute(app, ["--json"], tty)).toMatchObject({
+				stdout: '"ok"\n',
+				stderr: "interactive=false ci=true\n",
+			});
+			expect((await run(app, [])).stderr).toBe("interactive=false ci=true\n");
 		});
 
 		it("measures from setup to postRun", async () => {
@@ -279,6 +311,37 @@ describe("telemetry", () => {
 			}
 			expect(throwing).toHaveBeenCalledTimes(2);
 			expect(rejecting).toHaveBeenCalledTimes(2);
+		});
+
+		it("applies timeoutMs to both the signal and the wait for an uncooperative sender", async () => {
+			vi.stubEnv(ENV, "1");
+			const started = Promise.withResolvers<AbortSignal>();
+			const app = defineCommand("acme")
+				.extend(
+					telemetry({
+						env: ENV,
+						enabled: "opt-in",
+						timeoutMs: 250,
+						send: (_event, { signal }) => {
+							started.resolve(signal);
+							return new Promise<void>(() => {});
+						},
+					}),
+				)
+				.action(() => "ok");
+
+			vi.useFakeTimers();
+			try {
+				const result = captureExecute(app, []);
+				const signal = await started.promise;
+				await vi.advanceTimersByTimeAsync(249);
+				expect(signal.aborted).toBe(false);
+				await vi.advanceTimersByTimeAsync(1);
+				expect(signal.reason).toMatchObject({ name: "TimeoutError" });
+				expect((await result).exitCode).toBe(0);
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it("aborts send's signal and stops waiting after 1 s; a send that ignores it and rejects later stays handled", async () => {
@@ -468,7 +531,10 @@ describe("telemetry", () => {
 						default: enabled === "opt-out" ? "on" : "off",
 					});
 					expect((await run(app, ["deploy"])).status).toBe("completed");
-					expect(send.mock.calls.length, `${enabled} deploy`).toBe(sending ? 1 : 0);
+					expect(
+						send.mock.calls.map(([, ctx]) => ctx.decidedBy),
+						`${enabled} deploy`,
+					).toEqual(sending ? [decidedBy] : []);
 				}
 			},
 		);

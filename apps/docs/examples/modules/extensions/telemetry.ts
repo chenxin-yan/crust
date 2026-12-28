@@ -8,12 +8,21 @@ const app = defineCommand("acme")
 		telemetry({
 			env: "ACME_TELEMETRY",
 			enabled: "opt-in",
-			send: async (event, { signal }) => {
+			timeoutMs: 250,
+			send: async (event, ctx) => {
+				const body = JSON.stringify(event);
+				if (process.env.ACME_TELEMETRY_PREVIEW === "1") {
+					if (ctx.interactive) {
+						ctx.stderr(body);
+					}
+					return;
+				}
 				await fetch("https://telemetry.acme.dev/events", {
 					method: "POST",
 					headers: { "content-type": "application/json" },
-					body: JSON.stringify(event),
-					signal,
+					body,
+					redirect: "error",
+					signal: ctx.signal,
 				});
 			},
 		}),

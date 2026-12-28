@@ -2,7 +2,7 @@ import { rejects } from "node:assert/strict";
 import http from "node:http";
 import { createServer } from "node:net";
 
-import { postTelemetry } from "../../src/telemetry-request.ts";
+import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "../../src/telemetry-request.ts";
 
 const mode = process.argv[2];
 // Only the client should keep this process alive.
@@ -36,4 +36,4 @@ const host = `127.0.0.1:${address.port}`;
 if (mode !== "direct") {
 	http.setGlobalProxyFromEnv({ HTTPS_PROXY: `http://${host}` });
 }
-await rejects(postTelemetry(`https://${host}/`, "{}", new AbortController().signal));
+await rejects(postTelemetry(`https://${host}/`, "{}", AbortSignal.timeout(TELEMETRY_TIMEOUT_MS)));

@@ -12,7 +12,7 @@ export type { CommandSchema, SchemaExtension, SchemaOptions } from "./schema.ts"
 export { search } from "./search.ts";
 export type { SearchExtension, SearchMatch, SearchOptions } from "./search.ts";
 export { telemetry } from "./telemetry.ts";
-export type { TelemetryEvent, TelemetryOptions } from "./telemetry.ts";
+export type { TelemetryEvent, TelemetryOptions, TelemetrySendContext } from "./telemetry.ts";
 export { updateNotifier } from "./update-notifier.ts";
 export type {
 	UpdateCommandResolver,
