@@ -1,7 +1,6 @@
 import { useEffect } from "react";
 
 import type { DocsEvent } from "./collector";
-import { identifyFault } from "./faults";
 import { localeFromPath, localizedPath } from "./locales";
 
 const destinations = new Map<string, "github" | "discord" | "npm">([
@@ -31,48 +30,6 @@ export function track(action: DocsEvent) {
 		keepalive: true,
 		body: JSON.stringify({ locale: localeFromPath(location.pathname), action }),
 	}).catch(() => undefined);
-}
-
-const reported = new Set<string>();
-
-async function sendFault(error: unknown) {
-	try {
-		if (typeof window === "undefined" || !canTrack() || !CRUST_DOCS_RELEASE) {
-			return;
-		}
-		const exception = await identifyFault(error);
-		if (exception) {
-			const key = exception.code + ":" + exception.type;
-			if (reported.has(key)) {
-				return;
-			}
-			reported.add(key);
-			track({ event: "docs_fault", release: CRUST_DOCS_RELEASE, surface: "browser", exception });
-		}
-	} catch {
-		// Neither error inspection nor delivery can start a second failure.
-	}
-}
-
-export function reportBrowserFault(error: unknown) {
-	void sendFault(error);
-}
-
-function onError(event: ErrorEvent) {
-	reportBrowserFault(event.error);
-}
-
-function onRejection(event: PromiseRejectionEvent) {
-	reportBrowserFault(event.reason);
-}
-
-export function listenForFaults() {
-	window.addEventListener("error", onError);
-	window.addEventListener("unhandledrejection", onRejection);
-	return () => {
-		window.removeEventListener("error", onError);
-		window.removeEventListener("unhandledrejection", onRejection);
-	};
 }
 
 function isElement(target: EventTarget | null): target is Element {

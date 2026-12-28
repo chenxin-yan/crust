@@ -1,4 +1,4 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
@@ -7,17 +7,17 @@ import { useEffect, useRef } from "react";
 import { Sky, Terraces } from "@/components/landing/Horizon";
 import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
 import { usePageAnalytics } from "@/lib/analytics";
-import { ownSite } from "@/lib/faults";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
 	Brand,
 	redirectToPreferredLocale,
 	roadmapUrl,
+	routeLocale,
 	useLocale,
 	WebsitePrivacyLink,
 } from "@/lib/layout.shared";
-import { i18n, localizedPath } from "@/lib/locales";
+import { localizedPath } from "@/lib/locales";
 import { buildPageMeta, siteConfig } from "@/lib/seo";
 
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
@@ -35,19 +35,9 @@ export const SCAFFOLD_COMMANDS = {
 };
 
 export const Route = createFileRoute("/{-$lang}/")({
-	component: ownSite("docs_home", import.meta.url, Home),
+	component: Home,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
-	loader: ({ params: { lang } }) => {
-		if (lang === undefined) {
-			return i18n.defaultLanguage;
-		}
-		const locale = i18n.languages.find((value) => value === lang && value !== i18n.defaultLanguage);
-		if (!locale) {
-			// oxlint-disable-next-line typescript/only-throw-error -- TanStack Router signals not-found by throwing a plain object.
-			throw notFound();
-		}
-		return locale;
-	},
+	loader: ({ params }) => routeLocale(params.lang),
 	head: ({ loaderData: locale }) => {
 		if (!locale) {
 			return {};

@@ -4,17 +4,17 @@ import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
-import { failureCategories } from "../../../packages/crust/src/measurements.ts";
+import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
-import { listenForFaults, reportBrowserFault, track } from "../src/lib/analytics";
-import { collect, reportServerFault } from "../src/lib/collector";
-import { identifyFault, missingPage, ownSite } from "../src/lib/faults";
+import { track } from "../src/lib/analytics";
+import { collect } from "../src/lib/collector";
 
 const origin = "https://crustjs.com";
 const pages = new Set(["/docs"]);
 const feedback = { locale: "ja", action: { event: "docs_feedback", helpful: true, page: "/docs" } };
 const command = {
 	event: "command_finished",
+	ci: false,
 	version: "0.15.1",
 	command: "build",
 	os: "darwin",
@@ -59,6 +59,17 @@ function receive(
 	return collect(request, { token, allow: async () => success, waitUntil }, pages);
 }
 
+function forwardedEvent([, init]: Parameters<typeof fetch>) {
+	return z
+		.strictObject({
+			api_key: z.string(),
+			distinct_id: z.uuid(),
+			event: z.string(),
+			properties: z.record(z.string(), z.unknown()),
+		})
+		.parse(JSON.parse(z.string().parse(init?.body)));
+}
+
 afterEach(() => vi.unstubAllGlobals());
 
 it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
@@ -67,12 +78,12 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	await receive(feedback);
 	await receive({ ...command, ...mode });
 	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
-	const events = send.mock.calls.map(([url, init]) => {
+	for (const [url, init] of send.mock.calls) {
 		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
 		expect(init?.redirect).toBe("manual");
 		expect(init?.headers).toEqual({ "content-type": "application/json" });
-		return z.looseObject({ distinct_id: z.uuid() }).parse(JSON.parse(z.string().parse(init?.body)));
-	});
+	}
+	const events = send.mock.calls.map(forwardedEvent);
 	const privacy = { $process_person_profile: false, $geoip_disable: true };
 	expect(events).toEqual([
 		{
@@ -89,6 +100,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 				...privacy,
 				version: "0.15.1",
 				command: "build",
+				ci: false,
 				os: "darwin",
 				arch: "arm64",
 				host_runtime: "node",
@@ -159,7 +171,7 @@ it.each(["package", "binary"] as const)(
 			);
 		const { stderr } = await captureExecute(cli, ["build"], {
 			isTTY: true,
-			env: { CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1" },
+			env: { CI: "1", CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1" },
 		});
 		expect(stderr).toContain(
 			artifact === "binary" ? '"code_cache_applied":"some"' : '"code_cache_applied":"none"',
@@ -210,39 +222,32 @@ it("fits the largest build target set, publish metadata and single search outcom
 	expect(send).toHaveBeenCalledTimes(6);
 });
 
-it("accepts failure classes and predefined feedback, never diagnostics or free text", async () => {
+it("accepts known failure stages and predefined feedback, never diagnostics or free text", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	const failure = {
-		...command,
-		outcome: "failed",
-		failure_stage: "plan",
-		failure_category: "configuration",
-	};
+	const failure = { ...command, outcome: "failed", failure_stage: "plan" };
 	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
-	for (const [stage, category] of Object.entries(failureCategories)) {
-		const name =
-			stage === "publish" || stage === "registry"
-				? "publish"
-				: stage === "combine"
-					? "combine"
-					: "build";
-		expect(
-			(
-				await receive({
-					...failure,
-					command: name,
-					failure_stage: stage,
-					failure_category: category,
-				})
-			).status,
-		).toBe(204);
+	const stages = {
+		command: "build",
+		plan: "build",
+		toolchain: "build",
+		typecheck: "build",
+		validation: "build",
+		compile: "build",
+		stage: "build",
+		combine: "combine",
+		publish: "publish",
+		registry: "publish",
+	} satisfies Record<NonNullable<BuildMeasurements["stage"]>, string>;
+	for (const [stage, name] of Object.entries(stages)) {
+		const result = await receive({ ...failure, command: name, failure_stage: stage });
+		expect(result.status).toBe(204);
 	}
 	expect((await receive({ locale: "en", action })).status).toBe(204);
 	for (const data of [
-		{ ...failure, failure_category: "private exception" },
-		{ ...failure, failure_category: "registry" },
-		{ ...failure, command: "combine", failure_stage: "registry", failure_category: "registry" },
+		{ ...command, outcome: "failed" },
+		{ ...failure, failure_category: "configuration" },
+		{ ...failure, command: "combine", failure_stage: "registry" },
 		{ ...failure, failure_stage: "private name" },
 		{ ...failure, outcome: "cancelled" },
 		{ ...failure, message: "private exception" },
@@ -252,11 +257,11 @@ it("accepts failure classes and predefined feedback, never diagnostics or free t
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
-	expect(send).toHaveBeenCalledTimes(Object.keys(failureCategories).length + 1);
+	expect(send).toHaveBeenCalledTimes(Object.keys(stages).length + 1);
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
-	const send = vi.fn();
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	for (const data of [
 		{ ...command, argv: ["secret"] },
@@ -271,7 +276,6 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 			...mode,
 			outcome: "failed",
 			failure_stage: "compile",
-			failure_category: "compiler",
 			code_cache_applied: "all",
 		},
 		{ ...command, ...mode, bytecode: true },
@@ -296,6 +300,7 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		},
 		{ ...command, version: "0.1.2-private" },
 		{ ...command, command: "telemetry" },
+		{ ...feedback, action: { ...feedback.action, event: "unknown" } },
 		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
 		{
 			...feedback,
@@ -329,7 +334,6 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		...command,
 		outcome: "failed",
 		failure_stage: "plan",
-		failure_category: "configuration",
 		exception,
 	};
 	for (const data of [
@@ -337,7 +341,7 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		{ ...failure, exception: { ...exception, code: "secret" } },
 		{ ...failure, exception: { ...exception, type: "InputError" } },
 		{ ...command, exception },
-		{ ...failure, command: "publish", failure_stage: "publish", failure_category: "distribution" },
+		{ ...failure, command: "publish", failure_stage: "publish" },
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
@@ -348,15 +352,7 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		exception: { ...exception, line: 18, column: 92 },
 	});
 	expect(send).toHaveBeenCalledTimes(4);
-	const events = send.mock.calls.map(([, init]) =>
-		z
-			.object({
-				distinct_id: z.uuid(),
-				event: z.string(),
-				properties: z.record(z.string(), z.unknown()),
-			})
-			.parse(JSON.parse(z.string().parse(init?.body))),
-	);
+	const events = send.mock.calls.map(forwardedEvent);
 	expect(new Set(events.map((e) => e.distinct_id)).size).toBe(4);
 	expect(events.map((e) => e.event)).toEqual([
 		"command_finished",
@@ -365,172 +361,62 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		"$exception",
 	]);
 	expect(events[0]?.properties).not.toHaveProperty("exception");
-	expect(events[1]?.properties).toMatchObject({
+	expect(events[1]?.properties).toEqual({
 		$process_person_profile: false,
 		$geoip_disable: true,
 		release: "0.15.1",
-		command: "build",
-		failure_stage: "plan",
+		error_code: "plan_build",
+		$exception_fingerprint: "crust:cli:plan_build:TypeError",
 		$exception_list: [
 			{
 				type: "TypeError",
 				value: "plan_build",
+				mechanism: { synthetic: false },
 				stacktrace: {
+					type: "raw",
 					frames: [
-						{ function: "plan_build", lineno: 12, colno: 4, platform: "custom", in_app: true },
+						{
+							platform: "custom",
+							lang: "javascript",
+							in_app: true,
+							resolved: true,
+							module: "crust",
+							function: "plan_build",
+							lineno: 12,
+							colno: 4,
+						},
 					],
 				},
 			},
 		],
 	});
-	expect(events[1]?.properties.$exception_fingerprint).toBeTruthy();
 	expect(events[1]?.properties.$exception_fingerprint).toBe(
 		events[3]?.properties.$exception_fingerprint,
 	);
 });
 
-it("discards ambiguous errors, caller-only frames, and repeated reports of one failure", async () => {
-	const fault = missingPage("/private?secret");
-	expect(await identifyFault(fault)).toEqual({ code: "docs_missing_page", type: "Error" });
-	expect(await identifyFault(fault)).toBeUndefined();
-	expect(await identifyFault(new Error("private"))).toBeUndefined();
-	expect(await identifyFault(new TypeError("private"))).toBeUndefined();
-	expect(await identifyFault({ stack: "at unsafe" })).toBeUndefined();
-});
-
-it("checks ownership of the first browser frame before reporting its position", async () => {
-	const file = origin + "/assets/page-abc.js";
-	function renderExample() {
-		return file;
-	}
-	ownSite("docs_content", file, renderExample);
-	const errorAt = (top: string) => {
-		const error = new TypeError("private");
-		error.stack = `TypeError: private\n    at renderExample (${top})\n    at renderExample (${file}:2:3)`;
-		return error;
-	};
-	vi.stubGlobal("window", {});
-	vi.stubGlobal(
-		"fetch",
-		vi.fn(async () => new Response("vendor();\n" + renderExample.toString())),
-	);
-	expect(await identifyFault(errorAt("https://example.org/other.js:2:3"))).toBeUndefined();
-	expect(await identifyFault(errorAt(file + ":1:1"))).toBeUndefined();
-	expect(await identifyFault(errorAt(file + ":2:3"))).toEqual({
-		code: "docs_content",
-		type: "TypeError",
-		line: 2,
-		column: 3,
-	});
-});
-
-it("skips browser and Worker fault reports when the build revision is unavailable", async () => {
-	vi.stubGlobal("CRUST_DOCS_RELEASE", null);
+it("keeps adoption counts unlinked and rejects identifying fields", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	await reportServerFault(new Request(origin), missingPage("secret"), {
-		token: "test",
-		allow: async () => true,
-		waitUntil,
-	});
-	vi.stubGlobal("window", {});
-	vi.stubGlobal("location", new URL(origin));
-	vi.stubGlobal("navigator", {});
-	reportBrowserFault(missingPage("secret"));
-	await Promise.resolve();
-	expect(send).not.toHaveBeenCalled();
-});
-
-it("deduplicates captured and unhandled browser errors without overriding normal behavior", async () => {
-	const target = new EventTarget();
-	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
-	vi.stubGlobal("window", target);
-	vi.stubGlobal("location", new URL(origin + "/docs?private"));
-	vi.stubGlobal("navigator", {});
-	vi.stubGlobal("fetch", send);
-	const stop = listenForFaults();
-	const error = missingPage("secret");
-	reportBrowserFault(error);
-	expect(
-		target.dispatchEvent(Object.assign(new Event("error", { cancelable: true }), { error })),
-	).toBe(true);
-	const reject = () =>
-		target.dispatchEvent(
-			Object.assign(new Event("unhandledrejection"), { reason: missingPage("secret") }),
-		);
-	reject();
-	await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
-	vi.stubGlobal("navigator", { globalPrivacyControl: true });
-	reject();
-	stop();
-	vi.stubGlobal("navigator", {});
-	reject();
-	await Promise.resolve();
-	expect(send).toHaveBeenCalledTimes(1);
-	for (const [, options] of send.mock.calls) {
-		expect(options?.body).toContain("docs_fault");
-		expect(options?.body).not.toMatch(/secret|private/);
-	}
-});
-
-it("accepts only the current browser build and does not accept server reports from clients", async () => {
-	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
-	vi.stubGlobal("fetch", send);
-	const action = {
-		event: "docs_fault",
-		surface: "browser",
-		release: CRUST_DOCS_RELEASE,
-		exception: { code: "docs_content", type: "TypeError", line: 1, column: 3 },
-	};
-	expect(
-		(await receive({ locale: "en", action: { ...action, release: "0".repeat(40) } })).status,
-	).toBe(400);
-	expect((await receive({ locale: "en", action: { ...action, surface: "server" } })).status).toBe(
-		400,
-	);
-	for (const code of ["docs_loader", "docs_markdown", "docs_render_markdown"]) {
-		const exception = { ...action.exception, code };
-		expect((await receive({ locale: "en", action: { ...action, exception } })).status).toBe(400);
-	}
-	expect((await receive({ locale: "en", action })).status).toBe(204);
-	expect(send).toHaveBeenCalledOnce();
-	expect(send.mock.calls[0]?.[1]?.body).toContain(`"release":"${CRUST_DOCS_RELEASE}"`);
-});
-
-function renderMarkdown() {
-	return new TypeError("secret");
-}
-
-function loadDocument(render?: () => TypeError) {
-	return render ? render() : new TypeError("secret");
-}
-
-it("only reports Worker faults from the registered handler and module, respecting opt-outs", async () => {
-	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
-	vi.stubGlobal("fetch", send);
-	const bindings = { token: "test", allow: async () => true, waitUntil };
-	const page = new Request(origin + "/docs?private");
-	ownSite("docs_loader", "file:///other.js", loadDocument);
-	await reportServerFault(page, loadDocument(), bindings);
-	// Workers can omit import.meta.url. Use the module of the registration call.
-	ownSite("docs_loader", "", loadDocument);
-	await reportServerFault(page, loadDocument(renderMarkdown), bindings);
-	for (const request of [
-		new Request(origin + "/api/telemetry"),
-		new Request(origin, { headers: { "Sec-GPC": "1" } }),
-		new Request(origin, { headers: { DNT: "1" } }),
+	const active = { event: "monthly_active_installation" };
+	const created = { event: "project_created", version: "0.15.1", ci: true };
+	for (const invalid of [
+		{ ...active, month: "2026-01" },
+		{ ...active, id: "private" },
+		{ ...created, name: "private" },
+		{ ...created, ci: undefined },
+		{ ...command, ci: "GitHub" },
 	]) {
-		await reportServerFault(request, loadDocument(), bindings);
+		expect((await receive(invalid)).status).toBe(400);
 	}
-	expect(send).not.toHaveBeenCalled();
-	const error = loadDocument();
-	await reportServerFault(page, error, bindings);
-	await reportServerFault(new Request(origin + "/docs"), error, bindings);
-	expect(send).toHaveBeenCalledOnce();
-	const body = send.mock.calls[0]?.[1]?.body;
-	expect(body).toContain('"event":"$exception"');
-	expect(body).toContain('"$exception_fingerprint":"crust:server:docs_loader:TypeError"');
-	expect(body).not.toMatch(/private|secret/);
+	expect((await receive(active)).status).toBe(204);
+	expect((await receive(created)).status).toBe(204);
+	expect(send).toHaveBeenCalledTimes(2);
+	const events = send.mock.calls.map(forwardedEvent);
+	const privacy = { $geoip_disable: true, $process_person_profile: false };
+	expect(events[0]?.properties).toEqual(privacy);
+	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
+	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
 });
 
 it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {

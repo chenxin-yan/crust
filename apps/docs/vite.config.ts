@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
@@ -8,30 +6,17 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
 
-import { testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
 import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
-// A docs deploy can change independently of the CLI release. Never send an
-// arbitrary environment value or a local filesystem path as a build label.
-function docsRelease() {
-	const revision = spawnSync("git", ["rev-parse", "HEAD"], {
-		cwd: import.meta.dirname,
-		encoding: "utf8",
-		timeout: 3000,
-	}).stdout?.trim();
-	return revision && /^[a-f0-9]{40}$/.test(revision) ? revision : null;
-}
-
 export default defineConfig(({ mode }) => ({
-	define: {
-		CRUST_MODULES: JSON.stringify(MODULE_PAGES),
-		CRUST_DOCS_RELEASE: JSON.stringify(mode === "test" ? "a".repeat(40) : docsRelease()),
-	},
+	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
 	test: {
 		tags: testTags,
+		env: testEnv,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists
 		// the pages of a collection from the content directory. Vitest's module cache keys each module on
 		// its own file, so a cached page outlives a plugin change and a cached collection misses new pages.

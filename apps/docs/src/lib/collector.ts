@@ -3,41 +3,18 @@ import { z } from "zod";
 
 import type { telemetryBindings } from "@/worker/bindings.server";
 
-import { failureCategories } from "../../../../packages/crust/src/measurements.ts";
-import { docsSites, identifyFault, workerHandlers } from "./faults";
 import { i18n } from "./locales";
 
-const nativeType = z.enum(["ReferenceError", "TypeError", "RangeError"]);
-const position = {
-	line: z.int().positive().max(10_000_000),
-	column: z.int().positive().max(10_000_000),
-};
 const cliFault = z.strictObject({
 	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
-	type: nativeType,
-	...position,
+	type: z.enum(["ReferenceError", "TypeError", "RangeError"]),
+	line: z.int().positive().max(10_000_000),
+	column: z.int().positive().max(10_000_000),
 });
-const docsFault = z.union([
-	z.strictObject({ code: z.literal("docs_missing_page"), type: z.literal("Error") }),
-	z.strictObject({
-		code: z.enum(docsSites).refine((code) => !workerHandlers[code]),
-		type: nativeType,
-		...position,
-	}),
-]);
 const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
 const locale = z.enum(i18n.languages);
 const page = z.string().max(150);
 const docs = z.union([
-	z.strictObject({
-		event: z.literal("docs_fault"),
-		release: z
-			.string()
-			.regex(/^[0-9a-f]{40}$/)
-			.refine((value) => value === CRUST_DOCS_RELEASE),
-		surface: z.literal("browser"),
-		exception: docsFault,
-	}),
 	z.strictObject({
 		event: z.literal("install_copy"),
 		manager: z.enum(["npm", "pnpm", "yarn", "bun"]),
@@ -90,6 +67,7 @@ const artifact = z.enum(["package", "binary"]);
 const coverage = z.enum(["none", "some", "all"]);
 const command = z.strictObject({
 	event: z.literal("command_finished"),
+	ci: z.boolean(),
 	command: z.enum(["build", "combine", "publish"]),
 	version,
 	arch: z.enum(["x64", "arm64", "arm", "ia32", "riscv64", "other"]),
@@ -112,7 +90,6 @@ const command = z.strictObject({
 			"registry",
 		])
 		.optional(),
-	failure_category: z.enum(failureCategories).optional(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
@@ -180,42 +157,41 @@ const build = command
 			v.targets.every((t) => names.includes(t))
 		);
 	});
-const payload = z
-	.union([
-		z.strictObject({ locale, action: docs }),
-		command,
-		publish,
-		publish.extend({ runtime, artifact }),
-		build,
-	])
+
+const commandFinished = z
+	.union([command, publish, publish.extend({ runtime, artifact }), build])
 	.refine((event) => {
-		if ("action" in event) {
-			return true;
+		if (event.outcome !== "failed") {
+			return !event.exception && !event.failure_stage;
 		}
-		if (event.outcome === "failed") {
-			if (event.exception) {
-				const { code } = event.exception;
-				if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
-					return false;
-				}
-			}
-			const stage = event.failure_stage;
-			if (!stage || failureCategories[stage] !== event.failure_category) {
+		if (event.exception) {
+			const { code } = event.exception;
+			if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
 				return false;
 			}
-			if (stage === "command") {
-				return true;
-			}
-			if (stage === "combine") {
-				return event.command === "combine";
-			}
-			if (stage === "publish" || stage === "registry") {
-				return event.command === "publish";
-			}
-			return event.command === "build";
 		}
-		return !event.exception && !event.failure_stage && !event.failure_category;
+		const stage = event.failure_stage;
+		if (!stage) {
+			return false;
+		}
+		if (stage === "command") {
+			return true;
+		}
+		if (stage === "combine") {
+			return event.command === "combine";
+		}
+		if (stage === "publish" || stage === "registry") {
+			return event.command === "publish";
+		}
+		return event.command === "build";
 	});
+
+const payload = z.union([
+	z.strictObject({ locale, action: docs }),
+	z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
+	z.strictObject({ event: z.literal("monthly_active_installation") }),
+	commandFinished,
+]);
 
 // Bound the actual input, including requests with no Content-Length.
 async function readEvent(request: Request) {
@@ -266,6 +242,8 @@ export async function collect(
 	if (!data) {
 		return new Response(null, { status: 400 });
 	}
+
+	const send = sender(token, waitUntil);
 	if ("action" in data) {
 		const { action } = data;
 		if ("page" in action && action.page !== "/" && !pages.has(action.page)) {
@@ -277,57 +255,19 @@ export async function collect(
 		) {
 			return new Response(null, { status: 400 });
 		}
-	}
-
-	const send = sender(token, waitUntil);
-	if ("action" in data) {
-		const { action, locale: language } = data;
-		if (action.event === "docs_fault") {
-			send("$exception", exceptionProperties(action.exception, action.surface, action.release));
-		} else {
-			const { event, ...properties } = action;
-			send(event, { ...properties, locale: language });
-		}
-	} else {
+		const { event, ...properties } = action;
+		send(event, { ...properties, locale: data.locale });
+	} else if (data.event === "command_finished") {
 		const { event, exception, ...properties } = data;
 		send(event, properties);
 		if (exception) {
-			send("$exception", {
-				...exceptionProperties(exception, "cli", data.version),
-				command: data.command,
-				failure_stage: data.failure_stage,
-				os: data.os,
-				arch: data.arch,
-				host_runtime: data.host_runtime,
-				host_runtime_version: data.host_runtime_version,
-			});
+			send("$exception", exceptionProperties(exception, data.version));
 		}
+	} else {
+		const { event, ...properties } = data;
+		send(event, properties);
 	}
 	return new Response(null, { status: 204 });
-}
-
-// The server never calls its own collection route. Apply the same header
-// opt-outs and per-client limit before forwarding any internal fault.
-export async function reportServerFault(
-	request: Request,
-	error: unknown,
-	{ token, allow, waitUntil }: TelemetryBindings,
-) {
-	const url = new URL(request.url);
-	if (
-		!token ||
-		url.origin !== "https://crustjs.com" ||
-		url.pathname === "/api/telemetry" ||
-		request.headers.get("Sec-GPC") === "1" ||
-		request.headers.get("DNT") === "1"
-	) {
-		return;
-	}
-	const release = CRUST_DOCS_RELEASE;
-	const exception = await identifyFault(error);
-	if (release && exception && (await allow(request.headers.get("cf-connecting-ip") ?? "unknown"))) {
-		sender(token, waitUntil)("$exception", exceptionProperties(exception, "server", release));
-	}
 }
 
 function sender(token: string, waitUntil: TelemetryBindings["waitUntil"]) {
@@ -351,26 +291,22 @@ function sender(token: string, waitUntil: TelemetryBindings["waitUntil"]) {
 
 // Build the entire error event here. The client cannot supply stack strings,
 // fingerprints, arbitrary labels, request headers or identifying properties.
-function exceptionProperties(
-	fault: z.infer<typeof cliFault> | z.infer<typeof docsFault>,
-	surface: "cli" | "browser" | "server",
-	release: string,
-) {
+function exceptionProperties(fault: z.infer<typeof cliFault>, release: string) {
 	const { code, type } = fault;
 	const frame = {
 		platform: "custom",
 		lang: "javascript",
 		in_app: true,
 		resolved: true,
-		module: surface === "cli" ? "crust" : "docs",
+		module: "crust",
 		function: code,
-		...("line" in fault ? { lineno: fault.line, colno: fault.column } : null),
+		lineno: fault.line,
+		colno: fault.column,
 	};
 	return {
-		surface,
 		release,
 		error_code: code,
-		$exception_fingerprint: `crust:${surface}:${code}:${type}`,
+		$exception_fingerprint: `crust:cli:${code}:${type}`,
 		$exception_list: [
 			{
 				type,

@@ -252,6 +252,8 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 	expect(locations).toEqual([
 		absoluteUrl("/"),
 		...gt.locales.map((locale) => absoluteUrl(`/${locale}`)),
+		absoluteUrl("/privacy"),
+		...gt.locales.map((locale) => absoluteUrl(`/${locale}/privacy`)),
 		...source.getPages().map((page) => absoluteUrl(page.url)),
 	]);
 	expect(new Set(locations).size).toBe(locations.length);

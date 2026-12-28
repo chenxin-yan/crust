@@ -3,10 +3,9 @@ import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import { failureCategories } from "./measurements.ts";
 import type { BuildMeasurements } from "./measurements.ts";
 import type { BuildRuntime } from "./targets.ts";
-import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
+import { reportUsage, usageOptions } from "./usage.ts";
 
 interface Measurements extends BuildMeasurements {
 	exception?: (
@@ -85,36 +84,9 @@ function hostFields() {
 
 export function usageTelemetry(version: string) {
 	return telemetry({
-		env: "CRUST_TELEMETRY",
-		enabled: "opt-out",
-		timeoutMs: TELEMETRY_TIMEOUT_MS,
+		...usageOptions,
 		send: (event, ctx) => sendUsage(event, version, ctx),
 	});
-}
-
-// Keep the marker separate from the user's preference. Losing state must
-// repeat the disclosure, never turn a saved opt-out back on.
-async function sawNotice({ stderr, signal }: TelemetrySendContext) {
-	const { createStore, stateDir } = await import("@crustjs/store");
-	const notice = createStore({
-		dirPath: stateDir("crust"),
-		// Use a new marker when the fields change, without invalidating older CLIs' notices.
-		name: "telemetry-notice-v5",
-		access: "private",
-		fields: { shown: { type: "boolean", required: true } },
-	});
-	const saved = await notice.safeRead();
-	signal.throwIfAborted();
-	if (saved.status === "valid" && saved.config.shown) {
-		return true;
-	}
-	stderr(
-		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
-			"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
-			"Learn more: https://crustjs.com/docs/telemetry",
-	);
-	await notice.write({ shown: true });
-	return false;
 }
 
 // The telemetry extension checks the preference before calling this sender
@@ -122,10 +94,8 @@ async function sawNotice({ stderr, signal }: TelemetrySendContext) {
 async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetrySendContext) {
 	const [, command] = event.command;
 	if (
-		event.ci ||
 		event.outcome === "handled" ||
-		(command !== "build" && command !== "combine" && command !== "publish") ||
-		!ctx.interactive
+		(command !== "build" && command !== "combine" && command !== "publish")
 	) {
 		return;
 	}
@@ -134,23 +104,19 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	const measurements = invocation ? observations.get(invocation) : undefined;
 	const outcome = invocation?.aborted ? "cancelled" : event.outcome;
 	const stage = outcome === "failed" ? (measurements?.stage ?? "command") : undefined;
-	const preview = process.env.CRUST_TELEMETRY_DEBUG === "1";
-	if (!preview && !(await sawNotice(ctx))) {
-		return;
-	}
 	const exception = stage
 		? await measurements?.exception?.(ctx.signal).catch(() => undefined)
 		: undefined;
 	ctx.signal.throwIfAborted();
-	const body = JSON.stringify({
+	const body = {
 		exception,
 		event: "command_finished",
+		ci: event.ci,
 		command,
 		version,
 		outcome,
 		duration_ms: event.durationMs,
 		failure_stage: stage,
-		failure_category: stage && failureCategories[stage],
 		...hostFields(),
 		...(command === "build" && measurements
 			? buildFields(measurements, outcome === "completed")
@@ -160,10 +126,6 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 			runtime: measurements.publish.runtime,
 			artifact: measurements.publish.artifact,
 		}),
-	});
-	if (preview) {
-		ctx.stderr(body);
-		return;
-	}
-	await postTelemetry("https://crustjs.com/api/telemetry", body, ctx.signal);
+	};
+	await reportUsage(body, ctx);
 }

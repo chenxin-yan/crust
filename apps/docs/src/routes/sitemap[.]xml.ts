@@ -19,10 +19,12 @@ export const Route = createFileRoute("/sitemap.xml")({
 			GET: async () => {
 				const pages = source.getPages();
 				const urls = [
-					...i18n.languages.map(
-						(lang) => `  <url>
-    <loc>${escapeXml(absoluteUrl(localizedPath("/", lang)))}</loc>
+					...["/", "/privacy"].flatMap((path) =>
+						i18n.languages.map(
+							(lang) => `  <url>
+    <loc>${escapeXml(absoluteUrl(localizedPath(path, lang)))}</loc>
   </url>`,
+						),
 					),
 					// All docs pages
 					...pages.map((page) => {

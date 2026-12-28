@@ -1,8 +1,6 @@
-// Shared only by the official CLI and its docs. The file and function name
-// are local attribution inputs. Never serialize this frame into a report.
+// The file is a local attribution input. Never serialize this frame into a report.
 interface Frame {
 	file: string;
-	name: string | undefined;
 	type: "TypeError" | "ReferenceError" | "RangeError";
 	line: number;
 	column: number;
@@ -37,11 +35,11 @@ export function firstFrame(error: unknown): Frame | undefined {
 	}
 	const frame = stack.slice(header.length).split("\n", 1)[0]?.trim();
 	// V8 emits either "at name (file:line:column)" or "at file:line:column".
-	const match = /^at (?:async )?(?:([^ (]+) \()?(.+):(\d+):(\d+)\)?$/.exec(frame ?? "");
+	const match = /^at (?:async )?(?:[^ (]+ \()?(.+):(\d+):(\d+)\)?$/.exec(frame ?? "");
 	if (!match) {
 		return undefined;
 	}
-	const [, name, file, row, col] = match;
+	const [, file, row, col] = match;
 	const line = Number(row);
 	const column = Number(col);
 	if (
@@ -55,7 +53,7 @@ export function firstFrame(error: unknown): Frame | undefined {
 	) {
 		return undefined;
 	}
-	return { file, name, type, line, column };
+	return { file, type, line, column };
 }
 
 // A single bundle can contain first-party and vendor code. Require a unique

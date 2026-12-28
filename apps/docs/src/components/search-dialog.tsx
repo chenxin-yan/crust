@@ -12,13 +12,9 @@ import {
 import type { SharedProps } from "fumadocs-ui/contexts/search";
 import { Activity, useEffect, useState } from "react";
 
-import { reportBrowserFault } from "@/lib/analytics";
-import { ownSite } from "@/lib/faults";
 import { useLocale } from "@/lib/layout.shared";
 import { searchIndexPath } from "@/lib/locales";
 import { createSearchVisit } from "@/lib/search-visit";
-
-ownSite("docs_search", import.meta.url, DocsSearchDialog);
 
 export default function DocsSearchDialog(props: SharedProps) {
 	const locale = useLocale();
@@ -27,9 +23,6 @@ export default function DocsSearchDialog(props: SharedProps) {
 	const [visit] = useState(createSearchVisit);
 	const { data, error, isLoading } = search;
 	useEffect(() => {
-		if (error) {
-			reportBrowserFault(error);
-		}
 		// The provider can close the dialog with a hotkey. Never count
 		// results that arrived while the dialog was closed.
 		if (!props.open) {

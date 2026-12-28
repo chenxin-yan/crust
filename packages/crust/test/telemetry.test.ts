@@ -25,6 +25,7 @@ import { buildCommand } from "../src/commands/build.ts";
 import { publishCommand } from "../src/commands/publish.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
 import { measureCommand, usageTelemetry } from "../src/telemetry.ts";
+import { claimMonth } from "../src/usage.ts";
 import { defined } from "./support/helpers.ts";
 
 vi.mock("../src/telemetry-request.ts");
@@ -35,9 +36,6 @@ const app = defineCommand("crust")
 		defineCommand("build")
 			.args({ name: "project", type: "string" })
 			.action(() => "ok"),
-		defineCommand("publish").action(() => {
-			throw new Error("private error");
-		}),
 	);
 const tty = { isTTY: true } as const;
 const build = () => captureExecute(app, ["build", "private-project"], tty);
@@ -52,6 +50,8 @@ beforeEach(() => {
 	for (const key of ["CI", "DO_NOT_TRACK", "CRUST_TELEMETRY", "CRUST_TELEMETRY_DEBUG"]) {
 		vi.stubEnv(key, undefined);
 	}
+	// Isolate command payload tests from local monthly activity and disclosure.
+	vi.stubEnv("CI", "true");
 	send.mockReset().mockRejectedValue(new Error("offline"));
 });
 
@@ -60,25 +60,29 @@ afterEach(() => {
 	rmSync(home, { recursive: true, force: true });
 });
 
-it("discloses before sending, excludes input and preserves the outcome offline", async () => {
-	const dir = stateDir("crust");
-	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "telemetry-notice-v4.json"), '{"shown":true}');
+it("reports on the first run with disclosure, excludes input and preserves the outcome offline", async () => {
+	vi.stubEnv("CI", undefined);
+	const helpResult = await captureExecute(app, ["build", "--help"], tty);
+	expect(helpResult.exitCode).toBe(0);
+	expect(helpResult.stderr).toBe("");
+	expect(send).not.toHaveBeenCalled();
+
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
-		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
-			"Opt out: npx crust telemetry disable or set CRUST_TELEMETRY=0\n" +
-			"Learn more: https://crustjs.com/docs/telemetry\n",
+		"Crust collects anonymous usage data to improve the CLI.\n\n" +
+			"Opt out: npx @crustjs/cli telemetry disable or set CRUST_TELEMETRY=0\n" +
+			"Learn more: https://crustjs.com/docs/modules/crust#telemetry\n",
 	);
-	expect(send).not.toHaveBeenCalled();
-	expect((await build()).exitCode).toBe(0);
-	expect(send).toHaveBeenCalledExactlyOnceWith(
+	expect(send).toHaveBeenCalledTimes(2);
+	expect(send.mock.calls[1]?.[1]).toBe('{"event":"monthly_active_installation"}');
+	expect(send).toHaveBeenCalledWith(
 		"https://crustjs.com/api/telemetry",
 		expect.any(String),
 		expect.any(AbortSignal),
 	);
 	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toEqual({
 		event: "command_finished",
+		ci: false,
 		command: "build",
 		version: "0.15.1",
 		outcome: "completed",
@@ -90,8 +94,8 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 		host_runtime_version: process.versions.node.split(/[-+]/)[0],
 		os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
 	});
-	await captureExecute(app, ["build", "--help"], tty);
-	expect(send).toHaveBeenCalledTimes(1);
+	expect((await build()).stderr).toBe("");
+	expect(send).toHaveBeenCalledTimes(3);
 	await captureExecute(app, ["telemetry", "disable"]);
 	await build();
 	await captureExecute(app, ["telemetry", "enable"]);
@@ -100,7 +104,44 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 	vi.stubEnv("CRUST_TELEMETRY", "1");
 	vi.stubEnv("DO_NOT_TRACK", "1");
 	await build();
-	expect(send).toHaveBeenCalledTimes(1);
+	expect(send).toHaveBeenCalledTimes(3);
+});
+
+it("still sends after disclosure if the notice cannot be saved", async () => {
+	vi.stubEnv("CI", undefined);
+	mkdirSync(join(stateDir("crust"), "telemetry-notice-v6.json"), { recursive: true, mode: 0o700 });
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
+	expect(send.mock.calls[0]?.[1]).toContain("command_finished");
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
+});
+
+it("recovers the monthly marker after its writer exits while holding the lock", async () => {
+	const path = join(stateDir("crust"), "telemetry-activity.json");
+	const writer = spawnSync(
+		process.execPath,
+		[
+			"--input-type=module",
+			"-e",
+			`import { withLock } from "@crustjs/store";
+		await withLock(process.argv[1],async()=>process.exit(0));`,
+			path,
+		],
+		{ cwd: join(import.meta.dirname, ".."), encoding: "utf8", timeout: 4000 },
+	);
+	expect(writer.status, writer.stderr).toBe(0);
+	expect(statSync(path + ".lock").isFile()).toBe(true);
+	expect(await claimMonth("2027-01", false, new AbortController().signal)).toBe(true);
+});
+
+it("claims one UTC month across concurrent calls without consuming a preview", async () => {
+	const signal = new AbortController().signal;
+	const claim = (month: string, preview = false) => claimMonth(month, preview, signal);
+	expect(await claim("2026-12", true)).toBe(true);
+	const claims = await Promise.allSettled(Array.from({ length: 8 }, () => claim("2026-12")));
+	expect(claims.filter((result) => result.status === "fulfilled" && result.value)).toHaveLength(1);
+	expect(await claim("2026-12")).toBe(false);
+	expect(await claim("2027-01")).toBe(true);
+	expect(await claim("2026-12")).toBe(false);
 });
 
 it("uses the resolved build mode only for the invocation that reached planning", async () => {
@@ -118,7 +159,6 @@ it("uses the resolved build mode only for the invocation that reached planning",
 			crust: { artifact: "binary" },
 		}),
 	);
-	await build(); // Notice
 	// Fail after planning, with a CLI override and an inferred runtime.
 	const result = await captureExecute(
 		cli,
@@ -136,7 +176,7 @@ it("uses the resolved build mode only for the invocation that reached planning",
 	expect(body).toContain('"code_cache":true');
 	expect(body).not.toContain("applied");
 	expect(body).toContain('"failure_stage":"plan"');
-	expect(body).toContain('"failure_category":"configuration"');
+	expect(body).not.toContain("failure_category");
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private");
 	writeFileSync(manifest, "{}");
@@ -162,7 +202,6 @@ it("counts cache fallback across package entries and uses the staged mode for a 
 	);
 	writeFileSync(join(cwd, "one.ts"), "console.log(1);");
 	writeFileSync(join(cwd, "two.ts"), "export const value = 2; console.log(value);");
-	await build();
 	const built = await captureExecute(cli, ["build", "--no-typecheck", "--no-validate"], {
 		...tty,
 		cwd,
@@ -206,7 +245,6 @@ it("keeps elapsed phase times on failure and omits incomplete output sizes", asy
 		}),
 	);
 	writeFileSync(join(cwd, "src/cli.ts"), "invalid syntax secret");
-	await build();
 	for (const [phase, flags] of [
 		["typecheck", []],
 		["validation", ["--no-typecheck"]],
@@ -242,17 +280,15 @@ it("does not blame successful validation for a subsequent staging error", async 
 		join(cwd, "src/cli.ts"),
 		`import { defineCommand, execute } from ${core}; await execute(defineCommand("sample").action(()=>{}));`,
 	);
-	await build();
 	const result = await captureExecute(cli, ["build", "--no-typecheck"], { ...tty, cwd });
 	expect(result.stderr).toContain("not a staged file");
 	expect(parseJsonText(defined(send.mock.calls[0], "delivery")[1])).toMatchObject({
 		failure_stage: "stage",
-		failure_category: "distribution",
 		validation_duration_ms: expect.any(Number),
 	});
 }, 30_000);
 
-it("only inspects an eligible failure after notice and previews without sending", async () => {
+it("only inspects an eligible failure and previews without sending", async () => {
 	const inspect = vi.fn(async (_signal: AbortSignal) => ({
 		code: "build",
 		type: "TypeError",
@@ -268,7 +304,6 @@ it("only inspects an eligible failure after notice and previews without sending"
 			}),
 		);
 	const fail = () => captureExecute(cli, ["build"], tty);
-	await fail();
 	vi.stubEnv("DO_NOT_TRACK", "1");
 	await fail();
 	expect(inspect).not.toHaveBeenCalled();
@@ -306,7 +341,6 @@ it("only inspects an eligible failure after notice and previews without sending"
 });
 
 it("reports cancellation separately without aborting delivery", async () => {
-	await build(); // Notice
 	const controller = new AbortController();
 	const cli = defineCommand("crust")
 		.extend(usageTelemetry("0.15.1"))
@@ -334,7 +368,6 @@ it("reports cancellation separately without aborting delivery", async () => {
 });
 
 it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", async () => {
-	await build(); // Show the notice first.
 	const started = Promise.withResolvers<AbortSignal>();
 	send.mockImplementationOnce((_url, _body, signal) => {
 		started.resolve(signal);
@@ -352,17 +385,6 @@ it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", 
 	} finally {
 		vi.useRealTimers();
 	}
-});
-
-it("does not disclose on help or include exception text in failure events", async () => {
-	expect((await captureExecute(app, ["build", "--help"], tty)).stderr).toBe("");
-	await build();
-	expect(send).not.toHaveBeenCalled();
-	expect((await captureExecute(app, ["publish"], tty)).exitCode).not.toBe(0);
-	expect(send).toHaveBeenCalledTimes(1);
-	const body = send.mock.calls[0]?.[1];
-	expect(body).toContain('"outcome":"failed"');
-	expect(body).not.toContain("private error");
 });
 
 it("attributes staged CLI failures to the throwing function, not its callers", () => {
@@ -455,17 +477,22 @@ it.each(stalls)(
 	10_000,
 );
 
-it("does not use automated runs as notice, and debug prints without sending", async () => {
+it("reports CI, pipes and JSON silently, without consuming the interactive disclosure", async () => {
 	vi.stubEnv("CI", "true");
 	expect((await build()).stderr).toBe("");
+	expect(send).toHaveBeenCalledOnce();
+	expect(send.mock.calls[0]?.[1]).toContain('"ci":true');
 	vi.stubEnv("CI", undefined);
 	expect((await captureExecute(app, ["build", "private-project"])).stderr).toBe("");
 	expect((await captureExecute(app, ["build", "private-project", "--json"], tty)).stderr).toBe("");
+	expect(send).toHaveBeenCalledTimes(4);
+	send.mockClear();
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
 	const preview = await captureExecute(app, ["build", "--", "--json"], tty);
 	expect(preview.stderr).toContain("command_finished");
 	expect(preview.stderr).toMatch(/"duration_ms":\d+[,}]/);
 	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
-	expect((await build()).stderr).toContain("crust telemetry disable");
 	expect(send).not.toHaveBeenCalled();
+	expect((await build()).stderr).toContain("@crustjs/cli telemetry disable");
+	expect(send).toHaveBeenCalledOnce();
 });
