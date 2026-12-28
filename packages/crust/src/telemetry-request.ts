@@ -6,9 +6,20 @@ export function postTelemetry(url: string, body: string, signal: AbortSignal): P
 	const limits = { timeout: TELEMETRY_TIMEOUT_MS, signal };
 	// During CONNECT the proxy socket still belongs to the agent, not the
 	// request. Bound tunnel setup and the subsequent TLS handshake as well.
-	const agent = globalAgent.options.proxyEnv
-		? new Agent({ ...globalAgent.options, ...limits })
-		: globalAgent;
+	let agent = globalAgent;
+	if (globalAgent.options.proxyEnv) {
+		agent = new Agent({ ...globalAgent.options, ...limits });
+		// TODO: Remove when supported Node versions close the socket on a
+		// refused CONNECT. A proxy can keep it alive after the request rejects.
+		const connect = agent.createConnection.bind(agent);
+		agent.createConnection = (options, callback) =>
+			connect(options, (error, socket) => {
+				if (error) {
+					socket?.destroy();
+				}
+				callback?.(error, socket);
+			});
+	}
 	return new Promise((resolve, reject) => {
 		const req = request(
 			url,

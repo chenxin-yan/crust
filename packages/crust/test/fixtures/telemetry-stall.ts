@@ -16,7 +16,11 @@ const server = createServer((socket) => {
 		if (!chunk.toString().startsWith("CONNECT ")) {
 			throw new Error("Bypassed the configured proxy");
 		}
-		if (mode === "tunnel") {
+		if (mode === "refused") {
+			// Reject CONNECT but leave the socket open for another request.
+			socket.write("HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n");
+			process.stdout.write("refused\n");
+		} else if (mode === "tunnel") {
 			socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
 			socket.once("data", () => process.stdout.write("tunnel\n"));
 		} else {

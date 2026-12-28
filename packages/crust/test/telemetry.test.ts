@@ -105,10 +105,11 @@ it("does not disclose on help or include exception text in failure events", asyn
 	expect(body).not.toContain("private error");
 });
 
-const stalls = "setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel"] : ["direct"];
+const stalls =
+	"setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel", "refused"] : ["direct"];
 
 it.each(stalls)(
-	"releases the process on a stalled %s connection",
+	"releases the process after a %s connection stalls or fails",
 	(mode) => {
 		const child = spawnSync(
 			process.execPath,
