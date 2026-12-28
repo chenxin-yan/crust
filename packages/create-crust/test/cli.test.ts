@@ -147,6 +147,48 @@ describe("create-crust CLI", () => {
 		}
 	});
 
+	it("counts only successful scaffolds and honors the build CLI's saved preference", async () => {
+		const cwd = makeTempRoot("create-usage");
+		const env = {
+			...process.env,
+			XDG_CONFIG_HOME: cwd,
+			XDG_STATE_HOME: cwd,
+			APPDATA: cwd,
+			LOCALAPPDATA: cwd,
+			CRUST_TELEMETRY: "",
+			DO_NOT_TRACK: "",
+			CRUST_TELEMETRY_DEBUG: "1",
+			NO_UPDATE_NOTIFIER: "1",
+			CI: "",
+		};
+		const run = (...args: Array<string>) =>
+			runBoundedProcess(process.execPath, args, { cwd, env, timeout: 5000 });
+		const create = (dir: string) =>
+			run(builtCliPath, dir, "--runtime", "node", "--no-install", "--no-git");
+		const first = await create("telemetry");
+		expect(first.exitCode, first.stderr).toBe(0);
+		const events = first.stderr
+			.split("\n")
+			.filter((line) => line.startsWith("{"))
+			.map((line) => parseJsonText(line));
+		expect(events).toEqual([
+			{ event: "project_created", version: packageJson.version, ci: false },
+			{ event: "monthly_active_installation" },
+		]);
+		const failed = await create("telemetry");
+		expect(failed.exitCode).toBe(1);
+		expect(failed.stderr).not.toContain('"event":');
+		const disable = await run(
+			join(packageRoot, "../crust/.crust/root/bin/crust.js"),
+			"telemetry",
+			"disable",
+		);
+		expect(disable.exitCode, disable.stderr).toBe(0);
+		const second = await create("private-project");
+		expect(second.exitCode, second.stderr).toBe(0);
+		expect(second.stderr).not.toContain('"event":');
+	}, 30_000);
+
 	it.each([
 		["bun", "binary"],
 		["node", "package"],

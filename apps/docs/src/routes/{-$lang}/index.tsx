@@ -7,7 +7,6 @@ import { useEffect, useRef } from "react";
 import { Sky, Terraces } from "@/components/landing/Horizon";
 import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
 import { usePageAnalytics } from "@/lib/analytics";
-import { ownSite } from "@/lib/faults";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
 	baseOptions,
@@ -35,7 +34,7 @@ export const SCAFFOLD_COMMANDS = {
 };
 
 export const Route = createFileRoute("/{-$lang}/")({
-	component: ownSite("docs_home", import.meta.url, Home),
+	component: Home,
 	beforeLoad: (ctx) => redirectToPreferredLocale(ctx),
 	loader: ({ params: { lang } }) => {
 		if (lang === undefined) {

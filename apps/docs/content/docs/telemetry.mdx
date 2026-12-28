@@ -3,7 +3,7 @@ title: Crust CLI telemetry
 description: What the Crust CLI reports and how to turn it off.
 ---
 
-Telemetry is on by default. The first interactive `crust build`, `crust combine` or `crust publish` run shows a notice without sending telemetry. If the reported fields change, we show the notice again.
+The official CLI and `create-crust` send anonymous usage data by default, **including on the first run**. This includes CI, redirected input or output and `--json`. We show a notice on the first interactive run outside CI. To opt out before running either tool, set `CRUST_TELEMETRY=0`.
 
 ## Turn off CLI telemetry
 
@@ -13,15 +13,15 @@ From a project with `@crustjs/cli` installed, run:
 npx crust telemetry disable
 ```
 
-This applies across projects. Run `npx crust telemetry` to check your setting or `npx crust telemetry enable` to turn it back on.
+This applies to both tools across projects for your OS account. Run `npx crust telemetry` to check your setting or `npx crust telemetry enable` to turn it back on.
 
 For one run, set `CRUST_TELEMETRY=0`. Setting it to `1` overrides a saved opt-out. `DO_NOT_TRACK=1` takes precedence over both.
 
 ## What the CLI reports
 
-Each subsequent eligible run reports:
+Each `crust build`, `crust combine` or `crust publish` run reports:
 
-- Command name, CLI version, host OS and architecture, and the runtime and version running Crust
+- Command name, CLI version, whether the run is in CI, host OS and architecture, and the runtime and version running Crust
 - Outcome (completed, failed or cancelled) and elapsed time in whole milliseconds
 - For builds, the planned runtime (Bun or Node.js), how it was selected, artifact kind, binary targets, entry count and settings for type checking, validation, bytecode, AOT and code caching
 - Time spent in type checking, validation and compilation when those steps run
@@ -30,8 +30,12 @@ Each subsequent eligible run reports:
 - For unexpected errors we can trace to Crust itself, a bug code, error type and code location in Crust. We don’t send stack traces, source text or compiler output.
 - For publishing, whether it was a dry run and the staged runtime and artifact kind when known
 
+After successful project creation, `create-crust` reports only its version and whether it ran in CI.
+
+Outside CI, the two tools share a local marker to estimate monthly active installations. The first eligible run each calendar month (UTC) sends a separate event with no installation ID or other details. Only the month is saved for this count. This counts active environments, not people.
+
 We use these events to compare usage and reliability across releases. We use IP addresses to limit request volume but don’t store them with events. We keep events for one year without persistent user IDs. They exclude raw arguments and flags, paths, project files, environment values and error messages.
 
-The CLI skips CI, redirected input or output, `--json`, help and version requests. Telemetry does not apply to `create-crust`, the programmatic `build()` API or CLIs you build with Crust.
+Help, version and telemetry commands don’t report usage. Neither the programmatic `build()` API nor CLIs you build with Crust send us telemetry.
 
-To preview an event instead of sending it, set `CRUST_TELEMETRY_DEBUG=1`. The command still runs. Opting out also disables the preview.
+Set `CRUST_TELEMETRY_DEBUG=1` to preview events on stderr instead of sending them. The command still runs. Previewing does not update the monthly marker. Opting out also disables the preview.
