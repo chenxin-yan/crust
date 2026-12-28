@@ -66,6 +66,7 @@ export const publishCommand = defineCommand("publish", {
 				},
 				{ stdout, stderr },
 			);
+			measurements.stage = "publish";
 		} finally {
 			if (lockDir !== undefined) {
 				rmSync(lockDir, { recursive: true, force: true });

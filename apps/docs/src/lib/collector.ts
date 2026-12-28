@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import type { telemetryBindings } from "@/worker/bindings.server";
 
+import { failureCategories } from "../../../../packages/crust/src/measurements.ts";
 import { i18n } from "./locales";
 
 const locale = z.enum(i18n.languages);
@@ -82,18 +83,7 @@ const command = z.strictObject({
 			"registry",
 		])
 		.optional(),
-	failure_category: z
-		.enum([
-			"other",
-			"configuration",
-			"dependency",
-			"typescript",
-			"validation",
-			"compiler",
-			"distribution",
-			"registry",
-		])
-		.optional(),
+	failure_category: z.enum(failureCategories).optional(),
 	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
@@ -174,7 +164,20 @@ const payload = z
 			return true;
 		}
 		if (event.outcome === "failed") {
-			return event.failure_stage && event.failure_category;
+			const stage = event.failure_stage;
+			if (!stage || failureCategories[stage] !== event.failure_category) {
+				return false;
+			}
+			if (stage === "command") {
+				return true;
+			}
+			if (stage === "combine") {
+				return event.command === "combine";
+			}
+			if (stage === "publish" || stage === "registry") {
+				return event.command === "publish";
+			}
+			return event.command === "build";
 		}
 		return !event.failure_stage && !event.failure_category;
 	});

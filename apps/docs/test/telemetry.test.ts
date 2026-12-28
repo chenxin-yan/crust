@@ -240,6 +240,8 @@ it("accepts failure classes and predefined feedback, never diagnostics or free t
 	expect((await receive({ locale: "en", action })).status).toBe(204);
 	for (const data of [
 		{ ...failure, failure_category: "private exception" },
+		{ ...failure, failure_category: "registry" },
+		{ ...failure, command: "combine", failure_stage: "registry", failure_category: "registry" },
 		{ ...failure, failure_stage: "private name" },
 		{ ...failure, outcome: "cancelled" },
 		{ ...failure, message: "private exception" },
