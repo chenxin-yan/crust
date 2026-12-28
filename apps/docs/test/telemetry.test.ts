@@ -1,7 +1,10 @@
 import { BUN_TARGET_NAMES } from "@crustjs/cli/metadata";
+import { defineCommand } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
 import { collect } from "../src/lib/collector";
 
@@ -127,6 +130,43 @@ const selection = {
 	selected_position: 1,
 };
 
+it.each(["package", "binary"] as const)(
+	"accepts the CLI's actual %s preview after a cache fallback",
+	async (artifact) => {
+		const cli = defineCommand("crust")
+			.extend(usageTelemetry("0.15.1"))
+			.add(
+				defineCommand("build").action(({ signal }) => {
+					const observation = measureCommand(signal);
+					observation.mode = {
+						runtime: "node",
+						source: "from package.json",
+						artifact,
+						targets: artifact === "binary" ? ["linux-x64", "win-x64"] : undefined,
+						entryCount: 1,
+						typecheck: true,
+						validate: true,
+						bytecode: false,
+						aot: false,
+						codeCache: artifact === "package",
+					};
+					observation.cachedTargets = 1;
+				}),
+			);
+		const { stderr } = await captureExecute(cli, ["build"], {
+			isTTY: true,
+			env: { CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1" },
+		});
+		expect(stderr).toContain(
+			artifact === "binary" ? '"code_cache_applied":"some"' : '"code_cache_applied":"none"',
+		);
+		const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+		vi.stubGlobal("fetch", send);
+		expect((await receive(stderr)).status).toBe(204);
+		expect(send).toHaveBeenCalledOnce();
+	},
+);
+
 it("fits the largest build target set, publish metadata and single search outcomes", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
@@ -167,6 +207,8 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ ...command, ...mode, targets: ["linux-x64", "linux-x64"] },
 		{ ...command, ...mode, targets: [], artifact: "package" },
 		{ ...command, ...mode, entry_count: 0 },
+		{ ...command, ...mode, outcome: "failed", code_cache_applied: "all" },
+		{ ...command, ...mode, bytecode: true },
 		{ ...command, ...mode, dry_run: true },
 		{ locale: "en", action: { ...selection, selected_position: 2 } },
 		{ locale: "en", action: { ...selection, selected: false } },

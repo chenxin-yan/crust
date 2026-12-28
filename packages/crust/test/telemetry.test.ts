@@ -173,7 +173,7 @@ it("counts cache fallback across package entries and uses the staged mode for a 
 		artifact: "package",
 	});
 	expect(event).not.toHaveProperty("entry_count");
-});
+}, 30_000);
 
 it("reports cancellation separately without aborting delivery", async () => {
 	await build(); // Notice

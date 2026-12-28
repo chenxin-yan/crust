@@ -50,6 +50,7 @@ import type {
 	Distribution,
 	LineIO,
 } from "./distribute.ts";
+import type { BuildMeasurements, RuntimeSource } from "./measurements.ts";
 import {
 	execNodeBinaryBuild,
 	formatCodeCache,
@@ -397,9 +398,6 @@ function validateExternal(
 		}
 	}
 }
-
-/** Where the build runtime came from, printed as `Runtime: <runtime> (<source>)`. */
-type RuntimeSource = "from package.json" | "inferred from @types/node" | "default";
 
 type ResolvedRuntime = { runtime: BuildRuntime; source: RuntimeSource };
 
@@ -1231,24 +1229,6 @@ export async function withStage<T>(
  */
 export function build(options: BuildOptions = {}): Promise<BuildResult> {
 	return runBuild(options);
-}
-
-/** CLI-only observations. Never retain the plan, command names, or compiler output. */
-export interface BuildMeasurements {
-	mode?: {
-		runtime: BuildRuntime;
-		artifact: ArtifactKind;
-		source: RuntimeSource;
-		targets: ReadonlyArray<BunTarget | NodeTarget> | undefined;
-		entryCount: number;
-		typecheck: boolean;
-		validate: boolean;
-		bytecode: boolean;
-		aot: boolean;
-		codeCache: boolean;
-	};
-	optimizedEntries?: number;
-	cachedTargets?: number;
 }
 
 export async function runBuild(

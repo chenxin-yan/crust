@@ -87,6 +87,26 @@ const build = command
 			.optional(),
 	})
 	.refine((v) => {
+		if (v.aot && (v.bytecode || v.runtime !== "bun" || v.artifact !== "binary")) {
+			return false;
+		}
+		if (v.bytecode && v.runtime !== "bun") {
+			return false;
+		}
+		if (v.code_cache !== undefined && (v.runtime !== "node" || v.artifact !== "package")) {
+			return false;
+		}
+		if (v.bytecode_applied && (!v.bytecode || v.outcome !== "completed")) {
+			return false;
+		}
+		if (
+			v.code_cache_applied &&
+			(v.outcome !== "completed" ||
+				v.runtime !== "node" ||
+				(v.artifact === "package" && !v.code_cache))
+		) {
+			return false;
+		}
 		if (v.artifact === "package") {
 			return !v.targets;
 		}

@@ -3,7 +3,7 @@ import { telemetry } from "crustjs/extensions";
 import type { TelemetryEvent, TelemetrySendContext } from "crustjs/extensions";
 
 import type { ArtifactKind } from "./artifact-kinds.ts";
-import type { BuildMeasurements } from "./build.ts";
+import type { BuildMeasurements } from "./measurements.ts";
 import type { BuildRuntime } from "./targets.ts";
 import { postTelemetry, TELEMETRY_TIMEOUT_MS } from "./telemetry-request.ts";
 
@@ -49,10 +49,9 @@ function buildFields(measurements: Measurements, completed: boolean) {
 		aot: mode.aot,
 		// The codeCache option applies to packages, not Node executables.
 		code_cache: packageBuild && mode.runtime === "node" ? mode.codeCache : undefined,
-		bytecode_applied:
-			completed && mode.bytecode ? (packageBuild ? launcherCoverage : "all") : undefined,
+		bytecode_applied: completed && mode.bytecode && packageBuild ? launcherCoverage : undefined,
 		code_cache_applied:
-			completed && mode.runtime === "node"
+			completed && mode.runtime === "node" && (!packageBuild || mode.codeCache)
 				? mode.targets
 					? coverage(cachedTargets ?? 0, mode.targets.length)
 					: launcherCoverage
