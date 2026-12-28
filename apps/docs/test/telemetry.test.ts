@@ -476,27 +476,42 @@ it("accepts only the current browser build and does not accept server reports fr
 	expect(send.mock.calls[0]?.[1]?.body).toContain(`"release":"${CRUST_DOCS_RELEASE}"`);
 });
 
-it("keeps server reporting out of the collector and respects privacy signals", async () => {
+function renderMarkdown() {
+	return new TypeError("secret");
+}
+
+function loadDocument(render?: () => TypeError) {
+	return render ? render() : new TypeError("secret");
+}
+
+it("only reports Worker faults from the registered handler and module, respecting opt-outs", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	const env = {
 		POSTHOG_PROJECT_TOKEN: "test",
 		TELEMETRY_LIMIT: { limit: async () => ({ success: true }) },
 	};
+	const page = new Request(origin + "/docs?private");
+	ownSite("docs_loader", "file:///other.js", loadDocument);
+	await reportServerFault(page, loadDocument(), env, waitUntil);
+	// Workers can omit import.meta.url. Use the module of the registration call.
+	ownSite("docs_loader", "", loadDocument);
+	await reportServerFault(page, loadDocument(renderMarkdown), env, waitUntil);
 	for (const request of [
 		new Request(origin + "/api/telemetry"),
 		new Request(origin, { headers: { "Sec-GPC": "1" } }),
 		new Request(origin, { headers: { DNT: "1" } }),
 	]) {
-		await reportServerFault(request, missingPage("secret"), env, waitUntil);
+		await reportServerFault(request, loadDocument(), env, waitUntil);
 	}
 	expect(send).not.toHaveBeenCalled();
-	const error = missingPage("secret");
-	await reportServerFault(new Request(origin + "/docs?private"), error, env, waitUntil);
+	const error = loadDocument();
+	await reportServerFault(page, error, env, waitUntil);
 	await reportServerFault(new Request(origin + "/docs"), error, env, waitUntil);
 	expect(send).toHaveBeenCalledOnce();
 	const body = send.mock.calls[0]?.[1]?.body;
 	expect(body).toContain('"event":"$exception"');
+	expect(body).toContain('"$exception_fingerprint":"crust:server:docs_loader:TypeError"');
 	expect(body).not.toMatch(/private|secret/);
 });
 
