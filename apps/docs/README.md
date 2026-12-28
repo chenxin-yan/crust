@@ -61,6 +61,12 @@ Local checks use the checked-in translations. A new English message key can caus
 
 The build prerenders one Fumadocs index per language at `/api/search/<locale>.json`. The browser downloads the current language’s index on the first query and searches it locally. A missing index would force the Worker to build it on demand, which can exceed Cloudflare’s resource limits. The build fails if any index is missing or empty.
 
+## Worker types
+
+`pnpm run dev`, `pnpm run build` and `pnpm check:types` run `pnpm run cf-typegen` first. Run it directly in `apps/docs` to refresh editor types after a checkout or a change to `wrangler.jsonc` or `src/worker`.
+
+Wrangler generates the runtime and bindings in `src/worker/worker-configuration.d.ts`. The separate `src/worker` TypeScript project exposes only the adapter's declarations to the docs app, so Worker globals don't replace browser DOM types. Declare optional secrets in `src/worker/env.d.ts`, not as required deployment secrets. Do not edit or commit generated files.
+
 ## Usage events
 
 The docs Worker accepts POSTs at `/api/telemetry` from the site, `crust` and `create-crust`. Without a project token it drops events. No build-time key or browser SDK is needed.
