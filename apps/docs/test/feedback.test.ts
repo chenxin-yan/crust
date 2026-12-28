@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import { act, createElement } from "react";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vite-plus/test";
@@ -36,7 +36,7 @@ it.each(["Missing details", "Skip"])(
 			await act(async () => button.click());
 		};
 		try {
-			await act(async () => root.render(<Feedback page="/docs" />));
+			await act(async () => root.render(createElement(Feedback, { page: "/docs" })));
 			await click("No");
 			const vote = { event: "docs_feedback", page: "/docs", helpful: false };
 			expect(track).toHaveBeenCalledExactlyOnceWith(vote);
