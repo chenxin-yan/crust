@@ -37,6 +37,12 @@ const mode = {
 	aot: false,
 	code_cache_applied: "none",
 };
+const bunPackage = {
+	runtime: "bun",
+	artifact: "package",
+	targets: undefined,
+	code_cache_applied: undefined,
+};
 const waitUntil = vi.fn();
 
 function receive(
@@ -271,6 +277,7 @@ it("fits the largest build target set, publish metadata and single search outcom
 	for (const data of [
 		full,
 		{ ...command, command: "publish", dry_run: true, runtime: "node", artifact: "package" },
+		{ ...command, ...mode, ...bunPackage, code_cache: true, code_cache_applied: "all" },
 		{ locale: "en", action: selection },
 		{ locale: "es", action: { event: "search_completed", result_count: 0, selected: false } },
 		{ locale: "ja", action: { event: "ai_open", service: "claude", page: "/docs" } },
@@ -278,7 +285,7 @@ it("fits the largest build target set, publish metadata and single search outcom
 	]) {
 		expect((await receive(data)).status).toBe(204);
 	}
-	expect(send).toHaveBeenCalledTimes(6);
+	expect(send).toHaveBeenCalledTimes(7);
 });
 
 it("accepts known failure stages and predefined feedback, never diagnostics or free text", async () => {
@@ -338,6 +345,8 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 			code_cache_applied: "all",
 		},
 		{ ...command, ...mode, bytecode: true },
+		{ ...command, ...mode, ...bunPackage, code_cache_applied: "all" },
+		{ ...command, ...mode, ...bunPackage, bytecode: true, code_cache: true },
 		{ ...command, ...mode, dry_run: true },
 		{ locale: "en", action: { ...selection, selected_position: 2 } },
 		{ locale: "en", action: { ...selection, selected: false } },

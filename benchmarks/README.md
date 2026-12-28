@@ -122,13 +122,13 @@ The small CLI is timed for both `greet` and `--help`:
 | Bun, Crust with bytecode   | `crust build --bytecode`, beside `crust build` and the empty script |
 | Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules` |
 
-Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
+Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `BUN_OPTIONS`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
 
 Crust has a row for each way it is built:
 
 - **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
-- **crust, built with `crust build`** uses the runtime package defaults, not the standalone binary. On Node.js it carries one V8 code cache per bundle, written when the second run exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent.
-- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships its bytecode beside the bundle, which the bundle size table shows.
+- **crust, built with `crust build`** uses the runtime package defaults, not the standalone binary. It keeps a code cache per bundle in the user's cache directory, V8's on Node.js and Bun's own compile cache on Bun, written when the second run exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent on Node.js. In the Bun table only this row has a cache.
+- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own, beside the default build: no other library's row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships its bytecode beside the bundle, which the bundle size table shows.
 
 Each warm table trains the cache on the command it times. In real use, Node's shared cache holds code compiled on the second launch, which may have run a different command. See the fresh-cache sequences below.
 

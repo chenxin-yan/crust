@@ -159,15 +159,24 @@ A [dynamic import inside an action](/docs/guide/performance#load-expensive-depen
 
 Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
 
-- Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. With `--bytecode`, only a direct `eval` does this.
+- Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. For a Bun package, only a direct `eval` does this.
 - Cache location: `$XDG_CACHE_HOME/crust-code-cache` (default `~/.cache/crust-code-cache`) or `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows.
 - To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node's experimental loader warning for imports in dynamically generated code.
 
+### Bun package startup
+
+Bun runtime packages use [Bun's compile cache](https://bun.com/reference/node/module/default/enableCompileCache). The first launch of a build runs without it, the second writes it, and later ones start faster. The second launch takes two to five times as long as usual. A new build or Bun version writes a new cache.
+
+- Cache location, `NODE_DISABLE_COMPILE_CACHE=1` and `"codeCache": false` work as for [Node.js packages](#nodejs-package-startup).
+- Ship all files beside `bin/<command>.js`. The build's `Bundle` line shows whether caching is on. A bundle that imports an external package statically stays plain.
+- The cache works for the whole process, so Bun also keeps a compiled copy of every module your CLI loads at runtime, source included: external packages, or a user's config file. Only that user can read the files. Crust starts the cache over for a new build, or once it holds about 1,000 files and is a day old, and removes entries older than 30 days when another CLI built with Crust starts for the first time.
+- The CLI runs without the cache when Bun has settings that could change its code: a `bunfig.toml` in the working directory, Bun flags, `BUN_OPTIONS`, or a preloaded module. It also does when another program imports it.
+
 ### Bun package bytecode
 
-Use `--bytecode` (or `bytecode: true` in `build()`) to precompile a Bun runtime package. Ship all files beside `bin/<command>.js`, including the bundle and its `.jsc` bytecode.
+Use `--bytecode` (or `bytecode: true` in `build()`) to precompile a Bun runtime package instead. It starts fast from the first launch but makes the package about five times larger, and only helps users on the Bun version that built it. Ship all files beside `bin/<command>.js`, including the bundle and its `.jsc` bytecode.
 
-Only the Bun version that built the package uses its bytecode. Any other Bun runs the same bundle from source, at about the speed of a build without `--bytecode`. Bundles that cannot run inside a wrapper function (such as those with static imports of external packages) stay as plain bundles; the `Bundle` line reports why.
+Any other Bun runs the same bundle from source, without the compile cache. Bundles that cannot run inside a wrapper function (such as those with static imports of external packages) stay as plain bundles; the `Bundle` line reports why.
 
 ### Node.js binaries
 

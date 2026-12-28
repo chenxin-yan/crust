@@ -1,5 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+	chmodSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -8,6 +9,9 @@ import {
 	readFileSync,
 	realpathSync,
 	rmSync,
+	statSync,
+	symlinkSync,
+	utimesSync,
 	writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -18,8 +22,9 @@ import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
+import { testEnv } from "../../../../vite.shared.ts";
 import { build } from "../../src/build.ts";
-import { defined, linkFramework, requireTool } from "../support/helpers.ts";
+import { defined, floorRuntime, linkFramework, requireTool } from "../support/helpers.ts";
 
 const bun = which("bun");
 
@@ -97,10 +102,15 @@ const installPackage = (nodeModules: string, name: string, index: string) => {
 };
 
 /** Runs the `pre.js` launcher in `dir`. */
-const run = (dir: string, args: ReadonlyArray<string>, command = requireTool("bun")) => {
+const run = (
+	dir: string,
+	args: ReadonlyArray<string>,
+	command = requireTool("bun"),
+	env: NodeJS.ProcessEnv = testEnv,
+) => {
 	const { stdout, stderr, status } = spawnSync(command, [join(dir, "pre.js"), ...args], {
 		encoding: "utf8",
-		env: { PATH: process.env.PATH },
+		env: { PATH: process.env.PATH, ...env },
 		stdio: ["ignore", "pipe", "pipe"],
 		timeout: 10_000,
 	});
@@ -109,14 +119,27 @@ const run = (dir: string, args: ReadonlyArray<string>, command = requireTool("bu
 
 const runAll = (dir: string) => ARGVS.map((argv) => run(dir, argv));
 
-describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bun package", () => {
+describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bun package", () => {
 	const tmpDir = mkdtempSync(join(tmpdir(), "crust-bytecode-"));
 	const bin = join(tmpDir, ".crust", "root", "bin");
 	const shipped = ["_pre.bytecode.js", "_pre.bytecode.js.jsc"];
+	/** The plain bundle, which either launcher must behave as. */
+	const plainBuild = { bunPlugins: ["./plugin.ts"], codeCache: false };
+	const plainLine = ["code cache off: crust.codeCache is false"];
+
+	/** The bundle's first launches with a cache directory of its own: without, writing and reading the cache. */
+	const launches = (args: ReadonlyArray<string>, runtime: string) => {
+		const home = mkdtempSync(join(tmpdir(), "crust-bun-cache-"));
+		try {
+			return [1, 2, 3].map(() => run(bin, args, runtime, { XDG_CACHE_HOME: home }));
+		} finally {
+			rmSync(home, { recursive: true, force: true });
+		}
+	};
 
 	afterAll(() => rmSync(tmpDir, { recursive: true, force: true }));
 
-	/** Builds the files in `src/` and returns what the Bundle line says about bytecode. */
+	/** Builds the files in `src/` and returns what the Bundle line says about the launcher. */
 	const buildProject = async (
 		files: Record<string, string>,
 		options: {
@@ -168,14 +191,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			const line = text
 				.replace(/\s+\d+(?:\.\d)? (?:B|kB|MB) {2}\d+(?:\.\d)? m?s$/, "")
 				.replace(/\s+\d+(?:\.\d)? m?s$/, "");
-			const said = /^✓ Bundle .* · (bytecode .*)$/.exec(line)?.[1];
+			const said = /^✓ Bundle .* · ((?:bytecode|code cache) .*)$/.exec(line)?.[1];
 			return said === undefined ? [] : [said];
 		});
 	};
 
-	it("ships bytecode only on request and prints what the plain bundle prints, on any Bun", async () => {
+	it("caches code by default, ships bytecode on request, and prints what the plain bundle prints", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
-		expect(await buildProject(files)).toEqual([]);
+		expect(await buildProject(files, { crust: plainBuild })).toEqual(plainLine);
 		// Also a bin/ directory, so the bundle's import.meta reads the same.
 		const plainDir = join(`${tmpDir}-plain`, "bin");
 		rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -188,7 +211,16 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 			);
 			expect(defined(plain[7], "the run of fail").stderr).toContain("failed on purpose");
 
-			expect(await buildProject(files, { bytecode: true })).toEqual(["bytecode on"]);
+			expect(await buildProject(files)).toEqual(["code cache on"]);
+			expect(readdirSync(bin).toSorted()).toEqual(["_pre.cjs", "pre.js"]);
+			for (const [i, argv] of ARGVS.entries()) {
+				expect(launches(argv, requireTool("bun"))).toEqual([plain[i], plain[i], plain[i]]);
+			}
+
+			// Bytecode asked for wins over the code cache, on or off.
+			expect(await buildProject(files, { bytecode: true, crust: plainBuild })).toEqual([
+				"bytecode on",
+			]);
 			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
 			expect(readFileSync(join(bin, "_pre.bytecode.js"), "utf8")).toMatch(
 				/^\/\/ @bun @bytecode @bun-cjs\n/,
@@ -229,14 +261,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 		// Another program that imports the bin, which is then not the main module.
 		const importer = join(dirname(tmpDir), `${basename(tmpDir)}-importer.mjs`);
 		writeFileSync(importer, "await import(process.argv[2]);\n");
-		expect(await buildProject(files, { validate: false })).toEqual([]);
+		expect(await buildProject(files, { validate: false, crust: plainBuild })).toEqual(plainLine);
 		const plainDir = join(`${tmpDir}-plain`, "bin");
 		rmSync(dirname(plainDir), { recursive: true, force: true });
 		cpSync(bin, plainDir, { recursive: true });
 		const imported = (dir: string, runtime: string) => {
 			const { stdout, status } = spawnSync(runtime, [importer, join(dir, "pre.js")], {
 				encoding: "utf8",
-				env: { PATH: process.env.PATH },
+				env: { PATH: process.env.PATH, ...testEnv },
 				timeout: 10_000,
 			});
 			return { stdout, status };
@@ -269,6 +301,14 @@ describe.skipIf(bun === null || process.platform === "win32")("bytecode for a Bu
 				const asImported = imported(bin, runtime);
 				expect(asImported.stdout).not.toContain("ran as main");
 				expect(asImported).toEqual(imported(plainDir, runtime));
+			}
+			expect(await buildProject(files, { validate: false })).toEqual(["code cache on"]);
+			for (const runtime of runtimeBuns()) {
+				const { stdout } = run(plainDir, [], runtime);
+				for (const launch of launches([], runtime)) {
+					expect(launch).toMatchObject({ stdout, status: 0 });
+				}
+				expect(imported(bin, runtime)).toEqual(imported(plainDir, runtime));
 			}
 		} finally {
 			rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -338,7 +378,7 @@ console.log(JSON.stringify({
 		};
 		const plainDir = join(`${tmpDir}-plain`, "bin");
 		for (const minify of [false, true]) {
-			await buildProject(files, { validate: false, minify });
+			await buildProject(files, { validate: false, minify, crust: plainBuild });
 			rmSync(dirname(plainDir), { recursive: true, force: true });
 			cpSync(bin, plainDir, { recursive: true });
 			expect(await buildProject(files, { bytecode: true, validate: false, minify })).toEqual([
@@ -351,6 +391,15 @@ console.log(JSON.stringify({
 					sqlite: [expect.any(Boolean), true, true],
 				});
 				expect(run(bin, [], runtime), `${runtime}, minify=${minify}`).toEqual(plain);
+			}
+			expect(await buildProject(files, { validate: false, minify })).toEqual(["code cache on"]);
+			for (const runtime of runtimeBuns()) {
+				const plain = run(plainDir, [], runtime);
+				expect(launches([], runtime), `${runtime}, minify=${minify}`).toEqual([
+					plain,
+					plain,
+					plain,
+				]);
 			}
 		}
 		rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -397,14 +446,24 @@ console.log(JSON.stringify({
 			dependencies: { side: "1.0.0" },
 			packages: { side: "export const id = 5;\n" },
 		};
-		// Both forms installed side by side, so the same node_modules serves both.
+		// Every form installed side by side, so the same node_modules serves them all.
 		const installed = `${tmpDir}-installed`;
 		const plainDir = join(installed, "plain", "bin");
 		const bytecodeDir = join(installed, "bytecode", "bin");
+		const cachedDir = join(installed, "cached", "bin");
+		// Without the cache, then writing it and reading it.
+		const cachedRuns = (runtime: string, name: string) =>
+			[1, 2, 3].map(() =>
+				run(cachedDir, [], runtime, { XDG_CACHE_HOME: join(installed, `cache-${name}`) }),
+			);
 		rmSync(installed, { recursive: true, force: true });
 		try {
-			await buildProject(files, options);
+			expect(
+				await buildProject(files, { ...options, crust: { ...options.crust, codeCache: false } }),
+			).toEqual(plainLine);
 			cpSync(bin, plainDir, { recursive: true });
+			expect(await buildProject(files, options)).toEqual(["code cache on"]);
+			cpSync(bin, cachedDir, { recursive: true });
 			expect(await buildProject(files, { ...options, bytecode: true })).toContain("bytecode on");
 			cpSync(bin, bytecodeDir, { recursive: true });
 			// The installed package changes after staging, then goes.
@@ -417,12 +476,14 @@ console.log(JSON.stringify({
 				const plain = run(plainDir, [], runtime);
 				expect(plain.stdout).toBe('{"required":6,"loaded":true,"initialized":true}\n');
 				expect(run(bytecodeDir, [], runtime)).toEqual(plain);
+				expect(cachedRuns(runtime, "present")).toEqual([plain, plain, plain]);
 			}
 			rmSync(join(installed, "node_modules", "side"), { recursive: true });
 			for (const runtime of runtimeBuns()) {
 				const plain = run(plainDir, [], runtime);
 				expect(plain.stdout).toBe('{"required":false,"loaded":false,"initialized":false}\n');
 				expect(run(bytecodeDir, [], runtime)).toEqual(plain);
+				expect(cachedRuns(runtime, "missing")).toEqual([plain, plain, plain]);
 			}
 		} finally {
 			rmSync(installed, { recursive: true, force: true });
@@ -453,6 +514,11 @@ console.log(JSON.stringify({
 				'import fs, { readFileSync } from "node:fs";\nimport { syncBuiltinESMExports } from "node:module";\nfs.readFileSync = () => "";\nsyncBuiltinESMExports();\nconsole.log(readFileSync === fs.readFileSync);\n',
 			reason: "it updates the built-ins it imports with syncBuiltinESMExports",
 		},
+		{
+			name: "an import named globalThis",
+			source: 'import globalThis from "node:path";\nconsole.log(globalThis.sep);\n',
+			reason: "it imports a binding named globalThis",
+		},
 	])(
 		"ships the plain bundle for $name, with the reason",
 		{ timeout: 60_000 },
@@ -462,6 +528,8 @@ console.log(JSON.stringify({
 				{
 					bytecode: true,
 					validate: false,
+					// Minifying renames an import.
+					minify: false,
 					crust: { external: ["side-fs"] },
 					dependencies: { "side-fs": "1.0.0" },
 					packages: { "side-fs": "export const id = 5;\n" },
@@ -475,4 +543,313 @@ console.log(JSON.stringify({
 			expect(run(bin, []).status).toBe(0);
 		},
 	);
+});
+
+describe.skipIf(bun === null)("code cache of a Bun package", () => {
+	const root = mkdtempSync(join(tmpdir(), "crust-bun-code-cache-"));
+	const bin = join(root, ".crust", "root", "bin");
+	const cache = join(root, "cache");
+	const cacheDir = join(
+		cache,
+		"crust-code-cache",
+		...(process.platform === "win32" ? ["Cache"] : []),
+	);
+	afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+	/** Builds `source`, whose output the test names, into the same package each time. */
+	const stage = async (source: string) => {
+		mkdirSync(join(root, "src"), { recursive: true });
+		writeFileSync(
+			join(root, "package.json"),
+			JSON.stringify({
+				name: "pre",
+				version: "0.1.0",
+				crust: { runtime: "bun", artifact: "package" },
+			}),
+		);
+		writeFileSync(join(root, "later.mjs"), 'export const value = "later";\n');
+		writeFileSync(join(root, "src", "cli.ts"), source);
+		const logged: Array<string> = [];
+		await build({
+			cwd: root,
+			typecheck: false,
+			validate: false,
+			onLog: (line) => logged.push(line),
+		});
+		expect(logged.join("\n")).toContain("· code cache on");
+		rmSync(cache, { recursive: true, force: true });
+	};
+
+	/** One launch, with `argv` before the CLI's path. */
+	const launch = (
+		env: NodeJS.ProcessEnv = {},
+		runtime = requireTool("bun"),
+		argv: ReadonlyArray<string> = [],
+		cwd = root,
+	) => {
+		const { stdout, stderr, status } = spawnSync(runtime, [...argv, join(bin, "pre.js")], {
+			cwd,
+			encoding: "utf8",
+			env: {
+				...process.env,
+				NODE_COMPILE_CACHE: undefined,
+				NODE_DISABLE_COMPILE_CACHE: undefined,
+				BUN_OPTIONS: undefined,
+				BUN_INSPECT_PRELOAD: undefined,
+				SETTING: undefined,
+				XDG_CACHE_HOME: cache,
+				LOCALAPPDATA: cache,
+				...env,
+			},
+			timeout: 10_000,
+		});
+		return { stdout, stderr, status };
+	};
+
+	/** The files Bun wrote, not the launcher's daily stamp. */
+	const written = () =>
+		existsSync(cacheDir)
+			? readdirSync(cacheDir, { recursive: true, withFileTypes: true }).flatMap((entry) =>
+					entry.isFile() && !entry.name.endsWith(".prune")
+						? [join(entry.parentPath, entry.name)]
+						: [],
+				)
+			: [];
+
+	const SOURCE = `import { readFileSync } from "node:fs";
+await 0;
+const later = await new Function("specifier", "return import(specifier)")("../../../later.mjs");
+console.log(typeof readFileSync, later.value, import.meta.file, process.env.SETTING ?? "unset");
+process.exitCode = 3;
+`;
+	const OUTPUT = { stdout: "function later pre.js unset\n", stderr: "", status: 3 };
+
+	/** How many files a launch of {@link SOURCE} runs from its cache, as Bun logs it. */
+	const cacheHits = (runtime?: string) => {
+		const { stdout, stderr } = launch({ BUN_JSC_verboseDiskCache: "1" }, runtime);
+		return `${stdout}${stderr}`.match(/Cache hit for sourceCode/g)?.length ?? 0;
+	};
+
+	const expectUncached = (env: NodeJS.ProcessEnv = {}) => {
+		expect([launch(env), launch(env), launch(env)]).toEqual([OUTPUT, OUTPUT, OUTPUT]);
+		expect(written()).toEqual([]);
+	};
+
+	for (const { name, runtime, tags } of [
+		{ name: "current", runtime: () => requireTool("bun"), tags: ["windows", "macos"] as const },
+		{
+			name: "oldest supported",
+			runtime: () => floorRuntime("bun"),
+			tags: ["windows", "macos", "mise"] as const,
+		},
+	]) {
+		it(
+			`is written by the second launch and read by the third on the ${name} Bun`,
+			{ tags: [...tags], timeout: 360_000 },
+			async () => {
+				const command = runtime();
+				await stage(SOURCE);
+				expect(launch({}, command)).toEqual(OUTPUT);
+				expect(written()).toEqual([]);
+				expect(launch({}, command)).toEqual(OUTPUT);
+				// The bundle and the module it imports.
+				const files = written();
+				expect(files).toHaveLength(2);
+				const stamps = files.map((file) => statSync(file).mtimeMs);
+				expect(cacheHits(command)).toBe(2);
+				expect(launch({}, command)).toEqual(OUTPUT);
+				expect(written().map((file) => statSync(file).mtimeMs)).toEqual(stamps);
+			},
+		);
+	}
+
+	it(
+		"starts over for a new build and drops the old one",
+		{ tags: ["windows", "macos"], timeout: 60_000 },
+		async () => {
+			await stage("console.log(1);\n");
+			launch();
+			launch();
+			const [old] = written();
+			const kept = join(root, "kept");
+			cpSync(cache, kept, { recursive: true });
+			await stage("console.log(2);\n");
+			cpSync(kept, cache, { recursive: true });
+			expect(launch().stdout).toBe("2\n");
+			expect(written()).toEqual([]);
+			expect(launch().stdout).toBe("2\n");
+			expect(written()).toHaveLength(1);
+			expect(written()).not.toEqual([old]);
+		},
+	);
+
+	it("runs a damaged cache's bundle from source and replaces the cache", async () => {
+		await stage(SOURCE);
+		launch();
+		launch();
+		for (const file of written()) {
+			const good = readFileSync(file);
+			const flipped = Buffer.from(good);
+			flipped.writeUInt8(flipped.readUInt8(good.length - 200) ^ 0xff, good.length - 200);
+			for (const damaged of [Buffer.alloc(0), good.subarray(0, good.length / 2), flipped]) {
+				writeFileSync(file, damaged);
+				expect(launch()).toEqual(OUTPUT);
+				expect(readFileSync(file).equals(damaged)).toBe(false);
+				expect(launch()).toEqual(OUTPUT);
+			}
+		}
+	}, 60_000);
+
+	it("keeps one whole cache when launches start together", async () => {
+		await stage(SOURCE);
+		for (let round = 0; round < 3; round++) {
+			const runs = await Promise.all(
+				Array.from(
+					{ length: 8 },
+					() =>
+						new Promise((resolve) => {
+							const child = spawn(requireTool("bun"), [join(bin, "pre.js")], {
+								timeout: 10_000,
+								env: { PATH: process.env.PATH, XDG_CACHE_HOME: cache },
+								stdio: ["ignore", "pipe", "inherit"],
+							});
+							let stdout = "";
+							child.stdout.setEncoding("utf8").on("data", (data: string) => (stdout += data));
+							child.on("close", (status) => resolve({ stdout, stderr: "", status }));
+						}),
+				),
+			);
+			expect(runs).toEqual(runs.map(() => OUTPUT));
+		}
+		expect(written()).toHaveLength(2);
+		expect(cacheHits()).toBe(2);
+	}, 60_000);
+
+	const DEFINE = `"process.env.SETTING" = "'project'"\n`;
+	it.each([
+		{ name: "a flag", argv: ["--define", "process.env.SETTING:'flag'"] },
+		{ name: "BUN_OPTIONS", env: { BUN_OPTIONS: "--define process.env.SETTING:'options'" } },
+		{
+			name: "a config named by a flag",
+			argv: ["--config=other.toml"],
+			other: `[define]\n${DEFINE}`,
+		},
+		{ name: "bunfig.toml", bunfig: `[define]\n${DEFINE}` },
+		{ name: "an escaped key in bunfig.toml", bunfig: `["def\\u0069ne"]\n${DEFINE}` },
+		{ name: "a preloaded plugin", bunfig: 'preload = ["./plugin.ts"]\n' },
+		{
+			name: "a preload that leaves the directory",
+			bunfig: `preload = ["./leave.ts"]\n[define]\n${DEFINE}`,
+		},
+		{ name: "a debugger's preload", env: { BUN_INSPECT_PRELOAD: "./plugin.ts" } },
+	])(
+		"runs the shipped code on every launch under the settings of $name",
+		async ({ argv, env, other, bunfig }) => {
+			await stage(SOURCE);
+			const cwd = join(root, "project");
+			rmSync(cwd, { recursive: true, force: true });
+			mkdirSync(cwd);
+			writeFileSync(join(cwd, "leave.ts"), 'process.chdir("..");\n');
+			writeFileSync(
+				join(cwd, "plugin.ts"),
+				`Bun.plugin({ name: "replace", setup(build) {
+	build.onLoad({ filter: /\\.cjs$/ }, () => ({ contents: "module.exports = () => console.log('replaced');", loader: "js" }));
+} });
+`,
+			);
+			if (other !== undefined) {
+				writeFileSync(join(cwd, "other.toml"), other);
+			}
+			if (bunfig !== undefined) {
+				writeFileSync(join(cwd, "bunfig.toml"), bunfig);
+			}
+			for (let i = 0; i < 4; i++) {
+				expect(launch(env, undefined, argv, cwd)).toEqual(OUTPUT);
+			}
+			expect(written()).toEqual([]);
+			// Nor does such a launch read a cache written without them.
+			launch();
+			launch();
+			expect(cacheHits()).toBe(2);
+			expect(launch(env, undefined, argv, cwd)).toEqual(OUTPUT);
+		},
+		60_000,
+	);
+
+	it("runs without a cache when another program imports it", async () => {
+		await stage(SOURCE);
+		const importer = join(root, "importer.mjs");
+		writeFileSync(importer, 'await import("./.crust/root/bin/pre.js");\n');
+		for (let i = 0; i < 3; i++) {
+			expect(launch({}, undefined, [importer])).toEqual(OUTPUT);
+		}
+		expect(written()).toEqual([]);
+	}, 60_000);
+
+	it("starts over, once a day at most, when the CLI has loaded a thousand modules", async () => {
+		await stage(SOURCE);
+		launch();
+		launch();
+		const [file] = written();
+		const versionDir = dirname(defined(file, "a cache file"));
+		const buildDir = dirname(versionDir);
+		for (let i = 0; i < 1000; i++) {
+			writeFileSync(join(versionDir, `module-${i}`), "");
+		}
+		expect(cacheHits()).toBe(0);
+		expect(written()).toHaveLength(1002);
+		const yesterday = new Date(Date.now() - 86_400_000 - 1000);
+		utimesSync(buildDir, yesterday, yesterday);
+		expect(launch()).toEqual(OUTPUT);
+		expect(written()).toEqual([]);
+		launch();
+		expect(cacheHits()).toBe(2);
+	}, 60_000);
+
+	it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+		"runs without a cache when it is disabled or its directory is not private or writable",
+		async () => {
+			await stage(SOURCE);
+			expectUncached({ NODE_DISABLE_COMPILE_CACHE: "" });
+			expect(existsSync(cacheDir)).toBe(false);
+			mkdirSync(cacheDir, { recursive: true });
+			for (const mode of [0o770, 0o707, 0o500]) {
+				chmodSync(cacheDir, mode);
+				expectUncached();
+			}
+			chmodSync(cacheDir, 0o700);
+			// A link in place of the entry, or of the build's directory in it, leads writes elsewhere.
+			launch();
+			const [name = ""] = readdirSync(cacheDir).filter((file) => file.endsWith(".bun"));
+			const entry = join(cacheDir, name);
+			const [buildDir = ""] = readdirSync(entry);
+			const elsewhere = join(root, "elsewhere");
+			for (const link of [entry, join(entry, buildDir)]) {
+				rmSync(entry, { recursive: true });
+				rmSync(elsewhere, { recursive: true, force: true });
+				mkdirSync(join(elsewhere, buildDir), { recursive: true });
+				mkdirSync(dirname(link), { recursive: true });
+				symlinkSync(elsewhere, link);
+				expectUncached();
+				expect(readdirSync(elsewhere, { recursive: true })).toEqual([buildDir]);
+			}
+		},
+		60_000,
+	);
+
+	it("prunes entries older than 30 days on a build's first launch", async () => {
+		await stage(SOURCE);
+		const ages = { "gone-0000aaaa.bun": 31, "recent-0000bbbb.bun": 29, unrelated: 31 };
+		for (const [name, age] of Object.entries(ages)) {
+			mkdirSync(join(cacheDir, name, "build"), { recursive: true, mode: 0o700 });
+			const modified = new Date(Date.now() - age * 86_400_000);
+			utimesSync(join(cacheDir, name), modified, modified);
+		}
+		expect(launch()).toEqual(OUTPUT);
+		expect(readdirSync(cacheDir).filter((name) => !name.endsWith(".prune"))).toEqual([
+			expect.stringMatching(/^pre-[0-9a-f]+\.bun$/),
+			"recent-0000bbbb.bun",
+			"unrelated",
+		]);
+	}, 60_000);
 });

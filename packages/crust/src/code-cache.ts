@@ -279,6 +279,69 @@ export async function installCodeCacheLauncher(
 }
 
 /**
+ * What the Node and Bun launchers share: where a user's caches are, which directories to trust, and
+ * when an entry goes. Reads the launcher's `fs`, `path` and `filename`.
+ */
+export const cacheDirectorySource = (command: string): string => `
+// Whether \`dir\` is a directory, not a link to one, that only this user can write to; undefined
+// when nothing is there.
+function isPrivateDirectory(dir) {
+	// Without throwing: a thrown fs error costs more than the call.
+	const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+	return stat && stat.isDirectory() && (process.platform === "win32" || (stat.uid === process.getuid() && (stat.mode & 0o022) === 0));
+}
+
+// The path of this bundle's entry in the user's private cache directory, and whether that was just
+// created; undefined where there is no directory to trust.
+function openCacheDirectory() {
+	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
+	const windows = process.platform === "win32";
+	const configured = process.env[windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"];
+	const home = full(configured) ? undefined : process.getBuiltinModule("node:os").homedir();
+	const base = home === undefined ? configured : full(home) ? path.join(home, ...(windows ? ["AppData", "Local"] : [".cache"])) : undefined;
+	if (base === undefined) return;
+	const dir = path.join(base, "crust-code-cache", ...(windows ? ["Cache"] : []));
+	const found = isPrivateDirectory(dir);
+	if (found === undefined) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	if (!(found ?? isPrivateDirectory(dir))) return;
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
+	return { created: found === undefined, entry: path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16)) };
+}
+
+// Removes the entries other than \`kept\` written over 30 days ago, on the first call of a day: a
+// Node bundle's file or its temporary file, a Bun bundle's directory, and nothing else.
+function pruneCacheDirectory(kept) {
+	try {
+		const dir = path.dirname(kept);
+		const now = Date.now();
+		const day = 86_400_000;
+		const today = Math.floor(now / day);
+		// Only one writer claims the sweep. A killed writer cannot block tomorrow's.
+		fs.writeFileSync(path.join(dir, today + ".prune"), "", { flag: "wx", mode: 0o600 });
+		const stale = now - 30 * day;
+		for (const name of fs.readdirSync(dir)) {
+			const entry = path.join(dir, name);
+			try {
+				const stamp = /^(\\d+)\\.prune$/.exec(name);
+				if (stamp) {
+					if (Number(stamp[1]) < today) fs.unlinkSync(entry);
+					continue;
+				}
+				const own = /-[0-9a-f]{1,8}(\\.bun|\\.\\d+-[0-9a-z]+\\.tmp)?$/.exec(name);
+				if (own === null || entry === kept) continue;
+				const stat = fs.lstatSync(entry);
+				if (stat.mtimeMs >= stale) continue;
+				if (own[1] === ".bun") {
+					if (stat.isDirectory()) fs.rmSync(entry, { recursive: true });
+				} else if (stat.isFile()) fs.unlinkSync(entry);
+			} catch {}
+		}
+	} catch {}
+}
+`;
+
+/**
  * V8's module cache misses functions compiled during execution. Save the script cache
  * on exit, starting on the second run so one-shot commands only pay for a header.
  * V8 trusts cached bytes: require a private directory and two identical payload copies.
@@ -323,28 +386,13 @@ if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 ${invoke}
 
 function openCodeCache(stat) {
-	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
-	const windows = process.platform === "win32";
-	const configured = process.env[windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"];
-	const home = full(configured) ? undefined : process.getBuiltinModule("node:os").homedir();
-	const base = home === undefined ? configured : full(home) ? path.join(home, ...(windows ? ["AppData", "Local"] : [".cache"])) : undefined;
-	if (base === undefined) return;
-	const dir = path.join(base, "crust-code-cache", ...(windows ? ["Cache"] : []));
-	// Without throwing: a thrown fs error costs more than the call.
-	let dirStat = fs.lstatSync(dir, { throwIfNoEntry: false });
-	const created = dirStat === undefined;
-	if (created) {
-		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-		dirStat = fs.lstatSync(dir);
-	}
-	if (!dirStat.isDirectory() || (!windows && (dirStat.uid !== process.getuid() || (dirStat.mode & 0o022) !== 0))) return;
-	let hash = 0x811c9dc5;
-	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
-	const file = path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16));
+	const opened = openCacheDirectory();
+	if (opened === undefined) return;
+	const file = opened.entry;
 	const header = \`crust-code-cache ${buildKey} \${process.version} \${process.arch} \${stat.ino} \${stat.size} \${stat.ctimeMs}\\n\`;
 	let data;
 	try {
-		if (!created) data = fs.readFileSync(file);
+		if (!opened.created) data = fs.readFileSync(file);
 	} catch {}
 	const cache = { file, header, data: undefined, write: false };
 	if (data === undefined || data.toString("latin1", 0, header.length) !== header) {
@@ -375,23 +423,7 @@ function writeCodeCache({ file, header }, payload) {
 		fs.rmSync(temporary, { force: true });
 		return;
 	}
-	if (payload === undefined) return;
-	try {
-		const dir = path.dirname(file);
-		const now = Date.now();
-		const day = 86_400_000;
-		const today = Math.floor(now / day);
-		// Only one writer claims the sweep. A killed writer cannot block tomorrow's.
-		fs.writeFileSync(path.join(dir, today + ".prune"), "", { flag: "wx", mode: 0o600 });
-		const stale = now - 30 * day;
-		for (const name of fs.readdirSync(dir)) {
-			const entry = path.join(dir, name);
-			try {
-				const stamp = /^(\\d+)\\.prune$/.exec(name);
-				if (stamp ? Number(stamp[1]) < today : entry !== file && fs.lstatSync(entry).mtimeMs < stale) fs.unlinkSync(entry);
-			} catch {}
-		}
-	} catch {}
+	if (payload !== undefined) pruneCacheDirectory(file);
 }
-`;
+${cacheDirectorySource(command)}`;
 }

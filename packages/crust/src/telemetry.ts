@@ -58,11 +58,11 @@ function buildFields(measurements: Measurements, completed: boolean) {
 		validate: mode.validate,
 		bytecode: mode.bytecode,
 		aot: mode.aot,
-		// The codeCache option applies to packages, not Node executables.
-		code_cache: packageBuild && mode.runtime === "node" ? mode.codeCache : undefined,
+		// The codeCache option applies to packages without bytecode, not to Node executables.
+		code_cache: packageBuild && !mode.bytecode ? mode.codeCache : undefined,
 		bytecode_applied: completed && mode.bytecode && packageBuild ? launcherCoverage : undefined,
 		code_cache_applied:
-			completed && mode.runtime === "node" && (!packageBuild || mode.codeCache)
+			completed && (packageBuild ? mode.codeCache && !mode.bytecode : mode.runtime === "node")
 				? mode.targets
 					? coverage(cachedTargets ?? 0, mode.targets.length)
 					: launcherCoverage

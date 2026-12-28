@@ -173,7 +173,7 @@ const modes = [
 		crustBuilds: ["node"],
 	},
 	// Left out of `compare`, where every row is Crust's and these would repeat another: a
-	// `crust build` package keeps its own code cache, and on Bun it is the plain bundle again.
+	// `crust build` package keeps its own code cache, on Node.js and on Bun.
 	...(comparing
 		? []
 		: [
@@ -478,6 +478,7 @@ function environment(mode = {}) {
 	// The caller's settings must not decide what a table measures.
 	for (const name of [
 		"BENCH_SAMPLES_OUT",
+		"BUN_OPTIONS",
 		"NODE_COMPILE_CACHE",
 		"NODE_DISABLE_COMPILE_CACHE",
 		"NODE_ENV",

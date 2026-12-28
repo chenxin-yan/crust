@@ -185,52 +185,56 @@ it("uses the resolved build mode only for the invocation that reached planning",
 	expect(send.mock.calls[1]?.[1]).not.toMatch(/"runtime"|"artifact"|entry_count/);
 });
 
-it("counts cache fallback across package entries and uses the staged mode for a dry run", async () => {
-	const cli = defineCommand("crust")
-		.extend(usageTelemetry("0.15.1"))
-		.add(buildCommand, publishCommand);
-	const cwd = join(home, "multi-entry");
-	mkdirSync(cwd);
-	writeFileSync(
-		join(cwd, "package.json"),
-		JSON.stringify({
-			name: "example",
-			version: "1.0.0",
-			bin: { one: "one.ts", two: "two.ts" },
-			crust: { runtime: "node", artifact: "package" },
-		}),
-	);
-	writeFileSync(join(cwd, "one.ts"), "console.log(1);");
-	writeFileSync(join(cwd, "two.ts"), "export const value = 2; console.log(value);");
-	const built = await captureExecute(cli, ["build", "--no-typecheck", "--no-validate"], {
-		...tty,
-		cwd,
-	});
-	expect(built.exitCode, built.stderr).toBe(0);
-	const bin = join(cwd, ".crust", "root", "bin");
-	const bytes = readdirSync(bin).reduce((sum, file) => sum + statSync(join(bin, file)).size, 0);
-	const result = parseJsonText(defined(send.mock.calls[0], "build")[1]);
-	expect(result).not.toHaveProperty("typecheck_duration_ms");
-	expect(result).not.toHaveProperty("validation_duration_ms");
-	expect(result).toMatchObject({
-		compile_duration_ms: expect.any(Number),
-		output_size_bytes: bytes,
-		runtime_source: "explicit",
-		entry_count: 2,
-		code_cache: true,
-		code_cache_applied: "some",
-	});
-	const published = await captureExecute(cli, ["publish", "--dry-run"], { ...tty, cwd });
-	expect(published.exitCode, published.stderr).toBe(0);
-	const event = parseJsonText(defined(send.mock.calls[1], "publish")[1]);
-	expect(event).toMatchObject({
-		command: "publish",
-		dry_run: true,
-		runtime: "node",
-		artifact: "package",
-	});
-	expect(event).not.toHaveProperty("entry_count");
-}, 30_000);
+it.each(["node", "bun"] as const)(
+	"counts cache fallback across %s package entries and uses the staged mode for a dry run",
+	async (runtime) => {
+		const cli = defineCommand("crust")
+			.extend(usageTelemetry("0.15.1"))
+			.add(buildCommand, publishCommand);
+		const cwd = join(home, `multi-entry-${runtime}`);
+		mkdirSync(cwd);
+		writeFileSync(
+			join(cwd, "package.json"),
+			JSON.stringify({
+				name: "example",
+				version: "1.0.0",
+				bin: { one: "one.ts", two: "two.ts" },
+				crust: { runtime, artifact: "package" },
+			}),
+		);
+		writeFileSync(join(cwd, "one.ts"), "console.log(1);");
+		writeFileSync(join(cwd, "two.ts"), "export const value = 2; console.log(value);");
+		const built = await captureExecute(cli, ["build", "--no-typecheck", "--no-validate"], {
+			...tty,
+			cwd,
+		});
+		expect(built.exitCode, built.stderr).toBe(0);
+		const bin = join(cwd, ".crust", "root", "bin");
+		const bytes = readdirSync(bin).reduce((sum, file) => sum + statSync(join(bin, file)).size, 0);
+		const result = parseJsonText(defined(send.mock.calls[0], "build")[1]);
+		expect(result).not.toHaveProperty("typecheck_duration_ms");
+		expect(result).not.toHaveProperty("validation_duration_ms");
+		expect(result).toMatchObject({
+			compile_duration_ms: expect.any(Number),
+			output_size_bytes: bytes,
+			runtime_source: "explicit",
+			entry_count: 2,
+			code_cache: true,
+			code_cache_applied: "some",
+		});
+		const published = await captureExecute(cli, ["publish", "--dry-run"], { ...tty, cwd });
+		expect(published.exitCode, published.stderr).toBe(0);
+		const event = parseJsonText(defined(send.mock.calls[1], "publish")[1]);
+		expect(event).toMatchObject({
+			command: "publish",
+			dry_run: true,
+			runtime,
+			artifact: "package",
+		});
+		expect(event).not.toHaveProperty("entry_count");
+	},
+	30_000,
+);
 
 it("keeps elapsed phase times on failure and omits incomplete output sizes", async () => {
 	const cli = defineCommand("crust").extend(usageTelemetry("0.15.1")).add(buildCommand);
