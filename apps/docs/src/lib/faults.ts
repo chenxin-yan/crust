@@ -9,7 +9,6 @@ export const docsSites = [
 	"docs_search",
 	"docs_results",
 	"docs_markdown",
-	"docs_index",
 	"docs_render_markdown",
 	"docs_loader",
 ] as const;
@@ -71,10 +70,7 @@ export async function identifyFault(error: unknown): Promise<Fault | undefined> 
 	if (typeof window === "undefined") {
 		// Worker source isn't available at runtime. Match only the exact
 		// unminified handler name in the module that registered it.
-		if (
-			!name ||
-			!["serveDocsText", "serveSearchIndex", "loadDocument", "renderMarkdown"].includes(name)
-		) {
+		if (!name || !["serveDocsText", "loadDocument", "renderMarkdown"].includes(name)) {
 			return undefined;
 		}
 		const matches = candidates.filter(([, site]) => site.owner.name === name);

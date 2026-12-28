@@ -8,7 +8,7 @@ import { catalogs, i18n } from "@/lib/locales";
 import { absoluteUrl, siteConfig } from "@/lib/seo";
 
 ownSite("docs_markdown", import.meta.url, serveDocsText);
-ownSite("docs_index", import.meta.url, serveSearchIndex);
+ownSite("docs_render_markdown", import.meta.url, renderMarkdown);
 
 const content = docs.toFumadocsSource();
 // Share sidebar structure while translating only folder names and separators.
@@ -67,7 +67,8 @@ export const docsLlms = llms(source, {
 		return node.type === "root" || !node.type ? `${siteConfig.name} ${name}` : name;
 	},
 	renderUrl: (node) => absoluteUrl(node.url),
-	renderPage: ownSite("docs_render_markdown", import.meta.url, renderMarkdown),
+	// A direct call keeps the Worker frame named, not an aliased object method.
+	renderPage: (page) => renderMarkdown(page),
 });
 
 export async function serveDocsText(request: Request) {

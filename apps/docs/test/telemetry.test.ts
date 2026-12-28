@@ -456,6 +456,26 @@ it("deduplicates captured and unhandled browser errors without overriding normal
 	}
 });
 
+it("accepts only the current browser build and does not accept server reports from clients", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const action = {
+		event: "docs_fault",
+		surface: "browser",
+		release: CRUST_DOCS_RELEASE,
+		exception: { code: "docs_content", type: "TypeError", line: 1, column: 3 },
+	};
+	expect(
+		(await receive({ locale: "en", action: { ...action, release: "0".repeat(40) } })).status,
+	).toBe(400);
+	expect((await receive({ locale: "en", action: { ...action, surface: "server" } })).status).toBe(
+		400,
+	);
+	expect((await receive({ locale: "en", action })).status).toBe(204);
+	expect(send).toHaveBeenCalledOnce();
+	expect(send.mock.calls[0]?.[1]?.body).toContain(`"release":"${CRUST_DOCS_RELEASE}"`);
+});
+
 it("keeps server reporting out of the collector and respects privacy signals", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
