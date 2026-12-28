@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+	mkdirSync,
+	mkdtempSync,
+	readdirSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,7 +24,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { buildCommand } from "../src/commands/build.ts";
 import { publishCommand } from "../src/commands/publish.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
-import { usageTelemetry } from "../src/telemetry.ts";
+import { measureCommand, usageTelemetry } from "../src/telemetry.ts";
 import { defined } from "./support/helpers.ts";
 
 vi.mock("../src/telemetry-request.ts");
@@ -55,7 +63,7 @@ afterEach(() => {
 it("discloses before sending, excludes input and preserves the outcome offline", async () => {
 	const dir = stateDir("crust");
 	mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "telemetry-notice-v3.json"), '{"shown":true}');
+	writeFileSync(join(dir, "telemetry-notice-v4.json"), '{"shown":true}');
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust will collect anonymous usage data on future interactive runs.\n\n" +
@@ -244,6 +252,59 @@ it("does not blame successful validation for a subsequent staging error", async 
 	});
 }, 30_000);
 
+it("only inspects an eligible failure after notice and previews without sending", async () => {
+	const inspect = vi.fn(async (_signal: AbortSignal) => ({
+		code: "build",
+		type: "TypeError",
+		line: 2,
+		column: 9,
+	}));
+	const cli = defineCommand("crust")
+		.extend(usageTelemetry("0.15.1"))
+		.add(
+			defineCommand("build").action(({ signal }) => {
+				measureCommand(signal).exception = inspect;
+				throw new TypeError("local-only");
+			}),
+		);
+	const fail = () => captureExecute(cli, ["build"], tty);
+	await fail();
+	vi.stubEnv("DO_NOT_TRACK", "1");
+	await fail();
+	expect(inspect).not.toHaveBeenCalled();
+	vi.stubEnv("DO_NOT_TRACK", undefined);
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
+	expect((await fail()).stderr).toContain('"exception":{"code":"build"');
+	expect(send).not.toHaveBeenCalled();
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", undefined);
+	inspect.mockRejectedValueOnce(new Error("diagnostic unavailable"));
+	const result = await fail();
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr).toContain("local-only");
+	expect(send).toHaveBeenCalledOnce();
+	expect(send.mock.calls[0]?.[1]).not.toMatch(/local-only|exception|diagnostic unavailable/);
+
+	const started = Promise.withResolvers<AbortSignal>();
+	inspect.mockImplementationOnce((signal) => {
+		started.resolve(signal);
+		return new Promise<never>((_, reject) => {
+			signal.addEventListener("abort", () => reject(signal.reason));
+		});
+	});
+	vi.stubEnv("CRUST_TELEMETRY_DEBUG", "1");
+	vi.useFakeTimers();
+	try {
+		const pending = fail();
+		const signal = await started.promise;
+		await vi.advanceTimersByTimeAsync(250);
+		expect(signal.aborted).toBe(true);
+		expect((await pending).stderr).not.toContain("command_finished");
+		expect(send).toHaveBeenCalledOnce();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
 it("reports cancellation separately without aborting delivery", async () => {
 	await build(); // Notice
 	const controller = new AbortController();
@@ -303,6 +364,74 @@ it("does not disclose on help or include exception text in failure events", asyn
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private error");
 });
+
+it("attributes staged CLI failures to the throwing function, not its callers", () => {
+	const source = readFileSync(join(import.meta.dirname, "../.crust/root/bin/crust.js"), "utf8");
+	mkdirSync(join(home, "src"));
+	writeFileSync(join(home, "src/cli.ts"), "export {};");
+	writeFileSync(
+		join(home, "package.json"),
+		JSON.stringify({
+			name: "example",
+			version: "0.1.0",
+			crust: { runtime: "bun", artifact: "binary" },
+		}),
+	);
+	// Only change the error constructor at a known validation site. This exercises
+	// the real minifier, V8 stack, hook order and preview without sending a request.
+	function preview(marker: string, constructor: string, ...args: Array<string>) {
+		expect(source).toContain(marker);
+		const bundle = source.replace(marker, marker.replace("throw Error", "throw " + constructor));
+		writeFileSync(
+			join(home, "probe.mjs"),
+			bundle + '\nfunction external(){return new TypeError("private")}',
+		);
+		const result = spawnSync(
+			process.execPath,
+			[
+				"--input-type=module",
+				"-e",
+				`const fs = process.getBuiltinModule("node:fs");
+				const stat = fs.fstatSync;
+				fs.fstatSync = (fd, ...rest) => fd <= 2 ? {isCharacterDevice: () => true, rdev: 0} : stat(fd, ...rest);
+				process.getBuiltinModule("node:tty").isatty = fd => fd <= 2;
+				await import("./probe.mjs");`,
+				"probe.mjs",
+				"build",
+				...args,
+			],
+			{
+				cwd: home,
+				encoding: "utf8",
+				timeout: 4000,
+				env: { ...process.env, CRUST_TELEMETRY_DEBUG: "1", NO_UPDATE_NOTIFIER: "1" },
+			},
+		);
+		expect(result.status, result.stderr).toBe(1);
+		const event = defined(
+			result.stderr.split("\n").find((line) => line.startsWith("{")),
+			"preview: " + result.stderr,
+		);
+		expect(event).not.toContain("private");
+		return parseJsonText(event);
+	}
+	const plan = 'throw Error("--aot and --bytecode';
+	expect(preview(plan, "new TypeError", "--aot", "--bytecode")).toMatchObject({
+		exception: { code: "plan_build", type: "TypeError" },
+	});
+	expect(
+		preview(
+			"throw Error(`Arguments for tsc were given",
+			"new TypeError",
+			"--no-typecheck",
+			"--",
+			"private",
+		),
+	).toMatchObject({
+		exception: { code: "build", type: "TypeError" },
+	});
+	expect(preview(plan, "external", "--aot", "--bytecode")).not.toHaveProperty("exception");
+}, 15_000);
 
 const stalls =
 	"setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel", "refused", "slow"] : ["direct"];

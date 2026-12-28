@@ -4,11 +4,40 @@ import { z } from "zod";
 import type { telemetryBindings } from "@/worker/bindings.server";
 
 import { failureCategories } from "../../../../packages/crust/src/measurements.ts";
+import { docsSites, identifyFault, workerHandlers } from "./faults";
 import { i18n } from "./locales";
 
+const nativeType = z.enum(["ReferenceError", "TypeError", "RangeError"]);
+const position = {
+	line: z.int().positive().max(10_000_000),
+	column: z.int().positive().max(10_000_000),
+};
+const cliFault = z.strictObject({
+	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
+	type: nativeType,
+	...position,
+});
+const docsFault = z.union([
+	z.strictObject({ code: z.literal("docs_missing_page"), type: z.literal("Error") }),
+	z.strictObject({
+		code: z.enum(docsSites).refine((code) => !workerHandlers[code]),
+		type: nativeType,
+		...position,
+	}),
+]);
+const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
 const locale = z.enum(i18n.languages);
 const page = z.string().max(150);
 const docs = z.union([
+	z.strictObject({
+		event: z.literal("docs_fault"),
+		release: z
+			.string()
+			.regex(/^[0-9a-f]{40}$/)
+			.refine((value) => value === CRUST_DOCS_RELEASE),
+		surface: z.literal("browser"),
+		exception: docsFault,
+	}),
 	z.strictObject({
 		event: z.literal("install_copy"),
 		manager: z.enum(["npm", "pnpm", "yarn", "bun"]),
@@ -56,7 +85,6 @@ const docs = z.union([
 ]);
 export type DocsEvent = z.infer<typeof docs>;
 
-const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
 const runtime = z.enum(["bun", "node"]);
 const artifact = z.enum(["package", "binary"]);
 const coverage = z.enum(["none", "some", "all"]);
@@ -69,6 +97,7 @@ const command = z.strictObject({
 	host_runtime_version: version.optional(),
 	outcome: z.enum(["completed", "failed", "cancelled"]),
 	duration_ms: z.int().nonnegative(),
+	exception: cliFault.optional(),
 	failure_stage: z
 		.enum([
 			"command",
@@ -164,6 +193,12 @@ const payload = z
 			return true;
 		}
 		if (event.outcome === "failed") {
+			if (event.exception) {
+				const { code } = event.exception;
+				if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
+					return false;
+				}
+			}
 			const stage = event.failure_stage;
 			if (!stage || failureCategories[stage] !== event.failure_category) {
 				return false;
@@ -179,7 +214,7 @@ const payload = z
 			}
 			return event.command === "build";
 		}
-		return !event.failure_stage && !event.failure_category;
+		return !event.exception && !event.failure_stage && !event.failure_category;
 	});
 
 // Bound the actual input, including requests with no Content-Length.
@@ -244,22 +279,105 @@ export async function collect(
 		}
 	}
 
-	const { event, ...properties } =
-		"action" in data ? { ...data.action, locale: data.locale } : data;
-	// Construct a fresh request, never proxy the incoming headers or body.
-	waitUntil(
-		fetch("https://us.i.posthog.com/i/v0/e/", {
-			method: "POST",
-			// The Worker's compatibility date supports manual, not error.
-			redirect: "manual",
-			headers: { "content-type": "application/json" },
-			body: JSON.stringify({
-				api_key: token,
-				distinct_id: crypto.randomUUID(),
-				event,
-				properties: { ...properties, $process_person_profile: false, $geoip_disable: true },
-			}),
-		}).catch(() => undefined),
-	);
+	const send = sender(token, waitUntil);
+	if ("action" in data) {
+		const { action, locale: language } = data;
+		if (action.event === "docs_fault") {
+			send("$exception", exceptionProperties(action.exception, action.surface, action.release));
+		} else {
+			const { event, ...properties } = action;
+			send(event, { ...properties, locale: language });
+		}
+	} else {
+		const { event, exception, ...properties } = data;
+		send(event, properties);
+		if (exception) {
+			send("$exception", {
+				...exceptionProperties(exception, "cli", data.version),
+				command: data.command,
+				failure_stage: data.failure_stage,
+				os: data.os,
+				arch: data.arch,
+				host_runtime: data.host_runtime,
+				host_runtime_version: data.host_runtime_version,
+			});
+		}
+	}
 	return new Response(null, { status: 204 });
+}
+
+// The server never calls its own collection route. Apply the same header
+// opt-outs and per-client limit before forwarding any internal fault.
+export async function reportServerFault(
+	request: Request,
+	error: unknown,
+	{ token, allow, waitUntil }: TelemetryBindings,
+) {
+	const url = new URL(request.url);
+	if (
+		!token ||
+		url.origin !== "https://crustjs.com" ||
+		url.pathname === "/api/telemetry" ||
+		request.headers.get("Sec-GPC") === "1" ||
+		request.headers.get("DNT") === "1"
+	) {
+		return;
+	}
+	const release = CRUST_DOCS_RELEASE;
+	const exception = await identifyFault(error);
+	if (release && exception && (await allow(request.headers.get("cf-connecting-ip") ?? "unknown"))) {
+		sender(token, waitUntil)("$exception", exceptionProperties(exception, "server", release));
+	}
+}
+
+function sender(token: string, waitUntil: TelemetryBindings["waitUntil"]) {
+	return (event: string, properties: object) => {
+		waitUntil(
+			fetch("https://us.i.posthog.com/i/v0/e/", {
+				method: "POST",
+				// This Worker compatibility date does not support redirect: "error".
+				redirect: "manual",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({
+					api_key: token,
+					distinct_id: crypto.randomUUID(),
+					event,
+					properties: { ...properties, $process_person_profile: false, $geoip_disable: true },
+				}),
+			}).catch(() => undefined),
+		);
+	};
+}
+
+// Build the entire error event here. The client cannot supply stack strings,
+// fingerprints, arbitrary labels, request headers or identifying properties.
+function exceptionProperties(
+	fault: z.infer<typeof cliFault> | z.infer<typeof docsFault>,
+	surface: "cli" | "browser" | "server",
+	release: string,
+) {
+	const { code, type } = fault;
+	const frame = {
+		platform: "custom",
+		lang: "javascript",
+		in_app: true,
+		resolved: true,
+		module: surface === "cli" ? "crust" : "docs",
+		function: code,
+		...("line" in fault ? { lineno: fault.line, colno: fault.column } : null),
+	};
+	return {
+		surface,
+		release,
+		error_code: code,
+		$exception_fingerprint: `crust:${surface}:${code}:${type}`,
+		$exception_list: [
+			{
+				type,
+				value: code,
+				mechanism: { synthetic: false },
+				stacktrace: { type: "raw", frames: [frame] },
+			},
+		],
+	};
 }

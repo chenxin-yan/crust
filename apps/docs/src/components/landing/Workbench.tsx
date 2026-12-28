@@ -3,6 +3,7 @@ import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { track } from "@/lib/analytics";
+import { ownSite } from "@/lib/faults";
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
 import { siteConfig } from "@/lib/seo";
@@ -215,6 +216,8 @@ function Source({ mask }: { mask: number }) {
 		</div>
 	);
 }
+
+ownSite("docs_workbench", import.meta.url, Workbench);
 
 export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 	const locale = useLocale();

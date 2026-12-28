@@ -6,8 +6,9 @@ import { z } from "zod";
 
 import { failureCategories } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
-import { track } from "../src/lib/analytics";
-import { collect } from "../src/lib/collector";
+import { listenForFaults, reportBrowserFault, track } from "../src/lib/analytics";
+import { collect, reportServerFault } from "../src/lib/collector";
+import { identifyFault, missingPage, ownSite } from "../src/lib/faults";
 
 const origin = "https://crustjs.com";
 const pages = new Set(["/docs"]);
@@ -319,6 +320,218 @@ it.each(["Sec-GPC", "DNT"])(
 		expect(send).not.toHaveBeenCalled();
 	},
 );
+
+it("groups verified faults across releases with unrelated IDs and no caller-supplied text", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const exception = { code: "plan_build", type: "TypeError", line: 12, column: 4 };
+	const failure = {
+		...command,
+		outcome: "failed",
+		failure_stage: "plan",
+		failure_category: "configuration",
+		exception,
+	};
+	for (const data of [
+		{ ...failure, exception: { ...exception, stack: "/private" } },
+		{ ...failure, exception: { ...exception, code: "secret" } },
+		{ ...failure, exception: { ...exception, type: "InputError" } },
+		{ ...command, exception },
+		{ ...failure, command: "publish", failure_stage: "publish", failure_category: "distribution" },
+	]) {
+		expect((await receive(data)).status).toBe(400);
+	}
+	await receive(failure);
+	await receive({
+		...failure,
+		version: "0.15.2",
+		exception: { ...exception, line: 18, column: 92 },
+	});
+	expect(send).toHaveBeenCalledTimes(4);
+	const events = send.mock.calls.map(([, init]) =>
+		z
+			.object({
+				distinct_id: z.uuid(),
+				event: z.string(),
+				properties: z.record(z.string(), z.unknown()),
+			})
+			.parse(JSON.parse(z.string().parse(init?.body))),
+	);
+	expect(new Set(events.map((e) => e.distinct_id)).size).toBe(4);
+	expect(events.map((e) => e.event)).toEqual([
+		"command_finished",
+		"$exception",
+		"command_finished",
+		"$exception",
+	]);
+	expect(events[0]?.properties).not.toHaveProperty("exception");
+	expect(events[1]?.properties).toMatchObject({
+		$process_person_profile: false,
+		$geoip_disable: true,
+		release: "0.15.1",
+		command: "build",
+		failure_stage: "plan",
+		$exception_list: [
+			{
+				type: "TypeError",
+				value: "plan_build",
+				stacktrace: {
+					frames: [
+						{ function: "plan_build", lineno: 12, colno: 4, platform: "custom", in_app: true },
+					],
+				},
+			},
+		],
+	});
+	expect(events[1]?.properties.$exception_fingerprint).toBeTruthy();
+	expect(events[1]?.properties.$exception_fingerprint).toBe(
+		events[3]?.properties.$exception_fingerprint,
+	);
+});
+
+it("discards ambiguous errors, caller-only frames, and repeated reports of one failure", async () => {
+	const fault = missingPage("/private?secret");
+	expect(await identifyFault(fault)).toEqual({ code: "docs_missing_page", type: "Error" });
+	expect(await identifyFault(fault)).toBeUndefined();
+	expect(await identifyFault(new Error("private"))).toBeUndefined();
+	expect(await identifyFault(new TypeError("private"))).toBeUndefined();
+	expect(await identifyFault({ stack: "at unsafe" })).toBeUndefined();
+});
+
+it("checks ownership of the first browser frame before reporting its position", async () => {
+	const file = origin + "/assets/page-abc.js";
+	function renderExample() {
+		return file;
+	}
+	ownSite("docs_content", file, renderExample);
+	const errorAt = (top: string) => {
+		const error = new TypeError("private");
+		error.stack = `TypeError: private\n    at renderExample (${top})\n    at renderExample (${file}:2:3)`;
+		return error;
+	};
+	vi.stubGlobal("window", {});
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async () => new Response("vendor();\n" + renderExample.toString())),
+	);
+	expect(await identifyFault(errorAt("https://example.org/other.js:2:3"))).toBeUndefined();
+	expect(await identifyFault(errorAt(file + ":1:1"))).toBeUndefined();
+	expect(await identifyFault(errorAt(file + ":2:3"))).toEqual({
+		code: "docs_content",
+		type: "TypeError",
+		line: 2,
+		column: 3,
+	});
+});
+
+it("skips browser and Worker fault reports when the build revision is unavailable", async () => {
+	vi.stubGlobal("CRUST_DOCS_RELEASE", null);
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	await reportServerFault(new Request(origin), missingPage("secret"), {
+		token: "test",
+		allow: async () => true,
+		waitUntil,
+	});
+	vi.stubGlobal("window", {});
+	vi.stubGlobal("location", new URL(origin));
+	vi.stubGlobal("navigator", {});
+	reportBrowserFault(missingPage("secret"));
+	await Promise.resolve();
+	expect(send).not.toHaveBeenCalled();
+});
+
+it("deduplicates captured and unhandled browser errors without overriding normal behavior", async () => {
+	const target = new EventTarget();
+	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
+	vi.stubGlobal("window", target);
+	vi.stubGlobal("location", new URL(origin + "/docs?private"));
+	vi.stubGlobal("navigator", {});
+	vi.stubGlobal("fetch", send);
+	const stop = listenForFaults();
+	const error = missingPage("secret");
+	reportBrowserFault(error);
+	expect(
+		target.dispatchEvent(Object.assign(new Event("error", { cancelable: true }), { error })),
+	).toBe(true);
+	const reject = () =>
+		target.dispatchEvent(
+			Object.assign(new Event("unhandledrejection"), { reason: missingPage("secret") }),
+		);
+	reject();
+	await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+	vi.stubGlobal("navigator", { globalPrivacyControl: true });
+	reject();
+	stop();
+	vi.stubGlobal("navigator", {});
+	reject();
+	await Promise.resolve();
+	expect(send).toHaveBeenCalledTimes(1);
+	for (const [, options] of send.mock.calls) {
+		expect(options?.body).toContain("docs_fault");
+		expect(options?.body).not.toMatch(/secret|private/);
+	}
+});
+
+it("accepts only the current browser build and does not accept server reports from clients", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const action = {
+		event: "docs_fault",
+		surface: "browser",
+		release: CRUST_DOCS_RELEASE,
+		exception: { code: "docs_content", type: "TypeError", line: 1, column: 3 },
+	};
+	expect(
+		(await receive({ locale: "en", action: { ...action, release: "0".repeat(40) } })).status,
+	).toBe(400);
+	expect((await receive({ locale: "en", action: { ...action, surface: "server" } })).status).toBe(
+		400,
+	);
+	for (const code of ["docs_loader", "docs_markdown", "docs_render_markdown"]) {
+		const exception = { ...action.exception, code };
+		expect((await receive({ locale: "en", action: { ...action, exception } })).status).toBe(400);
+	}
+	expect((await receive({ locale: "en", action })).status).toBe(204);
+	expect(send).toHaveBeenCalledOnce();
+	expect(send.mock.calls[0]?.[1]?.body).toContain(`"release":"${CRUST_DOCS_RELEASE}"`);
+});
+
+function renderMarkdown() {
+	return new TypeError("secret");
+}
+
+function loadDocument(render?: () => TypeError) {
+	return render ? render() : new TypeError("secret");
+}
+
+it("only reports Worker faults from the registered handler and module, respecting opt-outs", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const bindings = { token: "test", allow: async () => true, waitUntil };
+	const page = new Request(origin + "/docs?private");
+	ownSite("docs_loader", "file:///other.js", loadDocument);
+	await reportServerFault(page, loadDocument(), bindings);
+	// Workers can omit import.meta.url. Use the module of the registration call.
+	ownSite("docs_loader", "", loadDocument);
+	await reportServerFault(page, loadDocument(renderMarkdown), bindings);
+	for (const request of [
+		new Request(origin + "/api/telemetry"),
+		new Request(origin, { headers: { "Sec-GPC": "1" } }),
+		new Request(origin, { headers: { DNT: "1" } }),
+	]) {
+		await reportServerFault(request, loadDocument(), bindings);
+	}
+	expect(send).not.toHaveBeenCalled();
+	const error = loadDocument();
+	await reportServerFault(page, error, bindings);
+	await reportServerFault(new Request(origin + "/docs"), error, bindings);
+	expect(send).toHaveBeenCalledOnce();
+	const body = send.mock.calls[0]?.[1]?.body;
+	expect(body).toContain('"event":"$exception"');
+	expect(body).toContain('"$exception_fingerprint":"crust:server:docs_loader:TypeError"');
+	expect(body).not.toMatch(/private|secret/);
+});
 
 it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {
 	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));

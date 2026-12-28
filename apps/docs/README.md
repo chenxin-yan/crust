@@ -74,6 +74,25 @@ For CLI trends, break down `command_finished` by command, version and host OS. U
 
 For docs, compare `install_copy` by placement before inferring package manager preference. A GitHub `outbound_click` with `placement: "star_invite"` measures a click, not a star. Count one `search_completed` per selection or dismissed visit with results shown after an edit. Dismissal uses the last such count, not a list retained from a previous visit. Discard visits closed before any result set appeared; an empty set that was shown counts as zero. Reopening and choosing a retained result is a new interaction. Rank counts pages, not matching headings or table rows. Count `markdown_copy_click` as intent, not clipboard success. Group `docs_feedback` by page and helpfulness. `feedback_reason` is an optional separate action after a No vote, not another vote. Delivery is best effort and the endpoint is public: counts can be incomplete or spoofed. The CLI limits requests to 250 ms to protect command latency. Slow networks and cold starts can be underrepresented. Cloudflare Web Analytics remains separate.
 
+## First-party error tracking
+
+Only specific internal faults produce a [manual exception](https://posthog.com/docs/error-tracking/installation/manual). The Worker groups by surface, registered code site and error type. Positions may shift between builds, so they appear only in the frame. It never proxies a stack or request headers. Filter by `surface` (CLI, browser or server) and `release`. Counts represent reports, not affected people. The dashboard’s command failures also include ordinary project and tool errors.
+
+- **CLI:** the same preference, notice, preview and deadline cover the command and its optional fault. Only eligible failed commands are examined. The installed single-file CLI must contain the throwing function at the top frame’s position. No process-wide crash listener. Startup, signals, third-party or user exceptions, incompatible stack formats and unreadable sources may be absent.
+- **Docs:** rendering, route, search, uncaught errors and rejections share one report per error object. Native browser coverage requires a V8-style stack (typically Chromium). The browser checks the first frame against a registered function in the deployed script. It checks at most 32 positions and reports each site and error type once per page lifetime. The Worker covers the named docs loader and Markdown handlers, not server rendering in general. The docs release is the build commit; builds without Git metadata skip reporting. Missing scripts, blocked requests and errors caught by dependencies can go unreported. The collector never reports its own failures.
+- **Release gate:** deploying with `POSTHOG_PROJECT_TOKEN` set activates exception reporting. Before deployment, verify privacy controls, disable automatic source retrieval and check the exception dataset’s retention and access controls. Use an intercepted local collector to verify grouping and the absence of sensitive fields. Do not route production reports into public destinations.
+
+### Private release maps (not enabled)
+
+Current frames are manually resolved site labels and generated coordinates, not automatically symbolicated originals. For a future production rollout, create hidden maps from the **exact** release bundles, outside published assets and npm packages. Retain only first-party mappings, strip source contents and absolute paths, and reject vendor entries and unknown sources. Never process a project built by a user. Verify against a known failure locally. Before enabling symbolication, obtain approval for private artifact storage, retention and upload access. Follow the [release upload procedure](https://posthog.com/docs/error-tracking/upload-source-maps/cli) with release-specific chunk IDs in deployed assets and frames. Verify resolution in an approved test project before relying on it. A release property alone does not associate a map.
+
+### Alert plan (not enabled)
+
+Get approval for a private destination and notification fields before enabling [alerts](https://posthog.com/docs/error-tracking/alerts). Limit messages to site code, release, counts and an authenticated dashboard link.
+
+- Configure notifications for new and reopened issues. Start spike detection with a minimum of five occurrences per five minutes and tune against the observed baseline.
+- Compare the current CLI release’s failed / (completed + failed) rate with the preceding release for the same command. Start with a daily check, at least 100 non-cancelled runs per release, and a rise of five percentage points for two consecutive days. Use a filtered insight alert or scheduled query if the product cannot express the sample floor and comparison together. Review expected tool and project failures before calling a change a regression.
+
 ## Validation
 
 The docs build runs `bun check-links.mjs` on the prerendered HTML to check links, heading fragments, canonical URLs and unique page titles per language. The release checkout needs full Git history for per-page sitemap dates.

@@ -2,9 +2,13 @@ import { createFromSource } from "fumadocs-core/search/server";
 import { llms, loader } from "fumadocs-core/source";
 
 import { docs } from "@/lib/collections";
+import { ownSite } from "@/lib/faults";
 import { uiMessages } from "@/lib/i18n";
 import { catalogs, i18n } from "@/lib/locales";
 import { absoluteUrl, siteConfig } from "@/lib/seo";
+
+ownSite("docs_markdown", import.meta.url, serveDocsText);
+ownSite("docs_render_markdown", import.meta.url, renderMarkdown);
 
 const content = docs.toFumadocsSource();
 // Share sidebar structure while translating only folder names and separators.
@@ -48,6 +52,12 @@ export function serveSearchIndex(locale: string) {
 	}).staticGET();
 }
 
+async function renderMarkdown(page: ReturnType<typeof source.getPages>[number]) {
+	return `# ${page.data.title} (${absoluteUrl(page.url)})
+
+${await page.data.getText("processed")}`;
+}
+
 /** Serves `/llms.txt`, `/llms-full.txt` and each page's Markdown at `<page url>.md`. */
 export const docsLlms = llms(source, {
 	// Sidebar roots are navigation sections, not separately routed llms-full.txt downloads.
@@ -57,9 +67,8 @@ export const docsLlms = llms(source, {
 		return node.type === "root" || !node.type ? `${siteConfig.name} ${name}` : name;
 	},
 	renderUrl: (node) => absoluteUrl(node.url),
-	renderPage: async (page) => `# ${page.data.title} (${absoluteUrl(page.url)})
-
-${await page.data.getText("processed")}`,
+	// A direct call keeps the Worker frame named, not an aliased object method.
+	renderPage: (page) => renderMarkdown(page),
 });
 
 export async function serveDocsText(request: Request) {

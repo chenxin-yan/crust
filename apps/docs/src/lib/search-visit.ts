@@ -1,7 +1,10 @@
 import type { SearchResult } from "fumadocs-core/search/client";
 
 import { track } from "./analytics";
+import { ownSite } from "./faults";
 import { localizedPath } from "./locales";
+
+ownSite("docs_results", import.meta.url, pageUrls);
 
 function pageUrls({ items }: SearchResult) {
 	return items.flatMap((item) => (item.type === "page" ? [item.url] : []));

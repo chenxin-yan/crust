@@ -2,8 +2,9 @@ import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-r
 import { RootProvider } from "fumadocs-ui/provider/tanstack";
 import { useSetLocale } from "gt-tanstack-start";
 import type { ReactNode } from "react";
-import { lazy } from "react";
+import { lazy, useEffect } from "react";
 
+import { listenForFaults } from "@/lib/analytics";
 import { uiMessages } from "@/lib/i18n";
 import { useLocale } from "@/lib/layout.shared";
 import { i18n } from "@/lib/locales";
@@ -69,6 +70,7 @@ export const Route = createRootRoute({
 });
 
 function RootComponent() {
+	useEffect(listenForFaults, []);
 	return (
 		<RootDocument>
 			<Outlet />

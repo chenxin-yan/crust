@@ -20,6 +20,10 @@ Each interaction includes the page language and the details below.
 
 We use IP addresses to limit request volume but don’t store them with interaction events. We keep these events for one year without persistent user IDs. They exclude search terms, copied content, URL parameters and fragments. We don’t record sessions.
 
+## Website errors
+
+For unexpected errors we can trace to our own code, we report the site release, error type, bug code and code location when available. We keep error events for one year without IP addresses or persistent user IDs. We don’t include messages, full stack traces, page contents or browser history.
+
 ## How to opt out
 
-Enable **Global Privacy Control** or **Do Not Track** in your browser to skip interaction tracking. This does not disable basic traffic or performance measurements.
+Enable **Global Privacy Control** or **Do Not Track** in your browser to skip interaction and error tracking. This does not disable basic traffic or performance measurements.
