@@ -83,8 +83,17 @@ const { absoluteUrl, buildPageMeta } = await import("../src/lib/seo");
 
 it("shares the GitHub star count across visits and backs off on invalid counts", async () => {
 	const entries = new Map<string, Response>();
+	const delayed = Promise.withResolvers<void>();
+	let lookups = 0;
 	const cache = {
-		match: async (key: string) => entries.get(key)?.clone(),
+		match: async (key: string) => {
+			const hit = entries.get(key)?.clone();
+			// One visitor's initial miss arrives after the other visitors finish refreshing.
+			if (++lookups === 2) {
+				await delayed.promise;
+			}
+			return hit;
+		},
 		put: async (key: string, response: Response) => {
 			entries.set(key, response);
 		},
@@ -99,7 +108,11 @@ it("shares the GitHub star count across visits and backs off on invalid counts",
 	vi.stubGlobal("caches", { open: async () => cache });
 	vi.stubGlobal("fetch", github);
 
-	const [first, concurrent] = await Promise.all([serveGithubStars(), serveGithubStars()]);
+	const firstRequest = serveGithubStars();
+	const slowRequest = serveGithubStars();
+	const [first, concurrent] = await Promise.all([firstRequest, serveGithubStars()]);
+	delayed.resolve();
+	expect(await (await slowRequest).json()).toBe(0);
 	expect(await concurrent.json()).toBe(0);
 	expect(first.headers.get("Cache-Control")).toBe("public, max-age=300");
 	expect(await first.json()).toBe(0);

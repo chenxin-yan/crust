@@ -42,18 +42,20 @@ async function refresh(cache: Cache) {
 	return stars;
 }
 
-// Requests on the same Worker isolate can share a count, but not a response body.
-let pending: Promise<number | null> | undefined;
+// Capture the batch before any cache I/O. A slow miss can still use its batch's
+// completed refresh, while later visits start with a fresh cache lookup.
+let batch: { refresh?: Promise<number | null> } = {};
 
 export async function serveGithubStars() {
+	const current = batch;
 	const cache = await caches.open("github-stars");
 	const cached = (await cache.match(key)) ?? (await cache.match(backoffKey));
 	if (cached) {
 		return cached;
 	}
 
-	pending ??= refresh(cache).finally(() => {
-		pending = undefined;
+	current.refresh ??= refresh(cache).finally(() => {
+		batch = {};
 	});
-	return starResponse(await pending);
+	return starResponse(await current.refresh);
 }
