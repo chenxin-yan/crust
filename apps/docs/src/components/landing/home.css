@@ -691,11 +691,6 @@
 	.command-branches:has(> button:nth-child(4)) button span {
 		display: none;
 	}
-	.command-branches button:last-child[data-typo="true"] code {
-		color: var(--link);
-		text-decoration: underline dotted;
-		text-underline-offset: 3px;
-	}
 	.command-branches button {
 		position: relative;
 		width: 100%;
@@ -729,14 +724,16 @@
 		overflow-wrap: anywhere;
 		color: var(--fg);
 	}
-	.shell {
+	.mcp-method:before {
+		content: "MCP → ";
+		color: var(--link);
+		font-weight: 600;
+	}
+	.preview-content > code {
 		display: block;
 		color: var(--muted);
 		font-weight: 400;
 		margin-bottom: 12px;
-	}
-	.preview-content .typo {
-		color: var(--link);
 	}
 	.bundle {
 		display: grid;
@@ -1233,7 +1230,7 @@
 			padding: 9px 14px;
 			font-size: 13px;
 		}
-		.shell {
+		.preview-content > code {
 			margin-bottom: 6px;
 		}
 		.command-tree button {

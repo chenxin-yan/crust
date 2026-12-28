@@ -73,13 +73,13 @@ function outputFor(mask: number, bit: number, order: Order) {
 		case 2:
 			return [invocation(order) + " --json", JSON.stringify(order, null, 2)];
 		case 4:
-			return ["toast schema", JSON.stringify(builds.schema, null, 2)];
-		case 8:
-			return ["crust build", "skills/toast/SKILL.md\n\n" + builds.skills + "\n…"];
-		case 16:
 			return ["toast completion zsh", builds.completion + "\n…"];
+		case 8:
+			return ["toast schema", JSON.stringify(builds.schema, null, 2)];
+		case 16:
+			return ["crust build", "skills/toast/SKILL.md\n\n" + builds.skills + "\n…"];
 		case 32:
-			return ["toast " + order.level + " --buter", builds.typo];
+			return ["tools/call", JSON.stringify({ name: "toast", arguments: order }, null, 2)];
 		default:
 			return [invocation(order), printed(order)];
 	}
@@ -150,13 +150,13 @@ function explanation(bit: number) {
 		case 2:
 			return <T>With --json, scripts get my return value instead of a sentence.</T>;
 		case 4:
-			return <T>My schema is a blueprint for tools. It lists valid toast levels.</T>;
-		case 8:
-			return <T>I write a recipe for agents in SKILL.md.</T>;
-		case 16:
 			return <T>Press Tab and my little helper suggests commands and flags.</T>;
+		case 8:
+			return <T>My schema is a blueprint for tools. It lists valid toast levels.</T>;
+		case 16:
+			return <T>My SKILL.md shows agents how to run toast in a shell.</T>;
 		case 32:
-			return <T>I spotted a typo! Did you mean --butter?</T>;
+			return <T>Run toast mcp so agents can order toast without a shell.</T>;
 		default:
 			return <T>Try a different toast level, or add an extension.</T>;
 	}
@@ -215,12 +215,14 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 	const locale = useLocale();
 	const t = useGT();
 	const [order, setOrder] = useState<Order>({ level: "golden", butter: true });
-	const [mask, setMask] = useState(1);
-	const [selected, setSelected] = useState(1);
+	const [mask, setMask] = useState(0);
+	const [selected, setSelected] = useState(0);
 	const [preview, setPreview] = useState<number | null>(null);
 	const active = selected & mask;
 	const current = preview ?? active;
 	const [cmd, output] = outputFor(mask, active, order);
+	const isMcp = active === 32;
+	const previewLabel = isMcp ? t`MCP tool call` : t`Output`;
 	const explain = (bit: number) => ({
 		onPointerEnter: (e: React.PointerEvent) => {
 			if (e.pointerType === "mouse") {
@@ -233,7 +235,9 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 	});
 	function choose(next: Order) {
 		setOrder(next);
-		setSelected(0);
+		if (active !== 2 && !isMcp) {
+			setSelected(0);
+		}
 		setPreview(null);
 	}
 	return (
@@ -365,14 +369,13 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 									<button
 										key={bit}
 										type="button"
-										data-typo={bit === 32}
 										aria-pressed={active === bit}
 										aria-describedby={"effect-" + bit}
 										{...explain(bit)}
 										onClick={() => setSelected(bit)}
 									>
 										<code>{syntax}</code>
-										<span>{bit === 32 ? <T>Try a typo</T> : label}</span>
+										<span>{label}</span>
 									</button>
 								) : null,
 							)}
@@ -380,18 +383,16 @@ export function Workbench({ guide }: { guide: React.RefObject<HTMLDivElement | n
 					</div>
 					<div className="filebar output-title">
 						<Terminal size={16} aria-hidden="true" />
-						<T>Output</T>
+						{previewLabel}
 					</div>
 					<section
 						className="preview-content"
 						key={cmd + mask}
-						aria-label={t`Output`}
+						aria-label={previewLabel}
 						ref={focusWhenScrollable}
 					>
-						<code className="shell">{cmd}</code>
-						<pre aria-live="polite" className={active === 32 ? "typo" : undefined}>
-							{output}
-						</pre>
+						<code className={isMcp ? "mcp-method" : "shell"}>{cmd}</code>
+						<pre aria-live="polite">{output}</pre>
 					</section>
 				</div>
 			</div>

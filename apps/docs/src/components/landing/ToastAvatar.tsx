@@ -64,15 +64,17 @@ const accessories = {
 			<path fill={ink} d="M47 12h2v3h-2Z" />
 		</g>
 	),
-	// Round proofreading glasses.
-	suggest: (
+	// A translucent visor with a pair of connected lights at the temples.
+	mcp: (
 		<g>
+			<path fill="#24304b" d="M14 29h3v-2h30v2h3v5h-3v2H17v-2h-3Z" fillOpacity=".22" />
 			<path
-				fill="#5d3028"
+				fill="#20304d"
 				fillRule="evenodd"
-				d="M16 29h3v-1h2v-2h8v2h2v2h3v-2h2v-2h8v2h2v1h3v2h-3v3h-2v2h-8v-2h-2v-2h-3v2h-2v2h-8v-2h-2v-3h-3ZM21 29h1v-1h6v1h1v5h-1v1h-6v-1h-1ZM36 29h1v-1h6v1h1v5h-1v1h-6v-1h-1Z"
+				d="M12 29h4v-2h32v2h4v5h-4v2H16v-2h-4ZM18 28h28v1h1v5h-1v1H18v-1h-1v-5h1Z"
 			/>
-			<path fill="#fff7e2" d="M21 29h2v1h-2ZM36 29h2v1h-2Z" />
+			<path fill="#50d6ee" d="M13 30h3v3h-3ZM48 30h3v3h-3ZM18 28h28v1H18Z" />
+			<path fill="#d3ffff" d="M14 30h1v1h-1ZM49 30h1v1h-1ZM19 29h3v1h-2v1h-1ZM42 29h3v1h-3Z" />
 		</g>
 	),
 };
