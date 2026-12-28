@@ -22,7 +22,7 @@ import { Suspense, use } from "react";
 import { CommunityLinks } from "@/components/community-links";
 import { Feedback } from "@/components/feedback";
 import { RecipeBook, Toast } from "@/components/toast";
-import { usePageAnalytics } from "@/lib/analytics";
+import { track, trackAIAction, usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
 import { uiMessages } from "@/lib/i18n";
 import {
@@ -152,8 +152,14 @@ function Content({
 			{/* The loader names a page without a `title` after its file; the collection entry does not. */}
 			<DocsTitle>{meta.title}</DocsTitle>
 			<DocsDescription>{meta.description}</DocsDescription>
-			<div className="flex flex-row gap-2 items-center border-b -mt-4 pb-6">
-				<MarkdownCopyButton markdownUrl={`${url}.md`} />
+			<div
+				className="flex flex-row gap-2 items-center border-b -mt-4 pb-6"
+				onClickCapture={(e) => trackAIAction(canonicalPage, e.target)}
+			>
+				<MarkdownCopyButton
+					markdownUrl={`${url}.md`}
+					onClickCapture={() => track({ event: "markdown_copy_click", page: canonicalPage })}
+				/>
 				<ViewOptionsPopover
 					markdownUrl={`${url}.md`}
 					// AI prompts read this deployment's HTML page (robots.txt disallows `.md`), without the

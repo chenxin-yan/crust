@@ -36,6 +36,30 @@ function isElement(target: EventTarget | null): target is Element {
 	return target !== null && "closest" in target;
 }
 
+// The actions menu renders through a portal. React capture on its owner
+// includes the menu, but not ordinary links in the document.
+export function trackAIAction(page: string, target: EventTarget) {
+	if (!isElement(target)) {
+		return;
+	}
+	const link = target.closest("a");
+	if (!link) {
+		return;
+	}
+	const address = link.origin + link.pathname;
+	const service = aiActions.get(address);
+	if (service) {
+		track({ event: "ai_open", page, service });
+	}
+}
+
+const aiActions = new Map<string, "chatgpt" | "claude" | "cursor" | "scira">([
+	["https://chatgpt.com/", "chatgpt"],
+	["https://claude.ai/new", "claude"],
+	["https://cursor.com/link/prompt", "cursor"],
+	["https://scira.ai/", "scira"],
+]);
+
 // Use the published page URL from the loader, never an arbitrary browser URL.
 export function usePageAnalytics(page: string) {
 	useEffect(() => {

@@ -1,7 +1,7 @@
 import { defineCommand } from "crustjs";
 
 import { ARTIFACT_KINDS } from "../artifact-kinds.ts";
-import { recordBuildMode } from "../telemetry.ts";
+import { measureCommand } from "../telemetry.ts";
 
 /**
  * The `crust build` command: `build` with its flags mapped onto
@@ -112,6 +112,6 @@ export const buildCommand = defineCommand("build", {
 				tscArgs: args["tsc-args"],
 				onLog: (line, stream) => (stream === "stderr" ? stderr : stdout)(line),
 			},
-			(runtime, artifact) => recordBuildMode(signal, runtime, artifact),
+			measureCommand(signal),
 		);
 	});

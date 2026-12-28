@@ -13,6 +13,7 @@ import { captureExecute } from "crustjs/testing";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { buildCommand } from "../src/commands/build.ts";
+import { publishCommand } from "../src/commands/publish.ts";
 import { postTelemetry } from "../src/telemetry-request.ts";
 import { usageTelemetry } from "../src/telemetry.ts";
 import { defined } from "./support/helpers.ts";
@@ -73,6 +74,11 @@ it("discloses before sending, excludes input and preserves the outcome offline",
 		version: "0.15.1",
 		outcome: "completed",
 		duration_ms: expect.any(Number),
+		arch: ["arm64", "x64", "arm", "ia32", "riscv64"].includes(process.arch)
+			? process.arch
+			: "other",
+		host_runtime: "node",
+		host_runtime_version: process.versions.node.split(/[-+]/)[0],
 		os: ["darwin", "linux", "win32"].includes(process.platform) ? process.platform : "other",
 	});
 	await captureExecute(app, ["build", "--help"], tty);
@@ -114,13 +120,60 @@ it("uses the resolved build mode only for the invocation that reached planning",
 	const body = send.mock.calls[0]?.[1];
 	expect(body).toContain('"runtime":"node"');
 	expect(body).toContain('"artifact":"package"');
+	expect(body).toContain('"runtime_source":"inferred"');
+	expect(body).toContain('"entry_count":1');
+	expect(body).toContain('"typecheck":false');
+	expect(body).toContain('"validate":true');
+	expect(body).toContain('"code_cache":true');
+	expect(body).not.toContain("applied");
 	expect(body).toContain('"outcome":"failed"');
 	expect(body).not.toContain("private");
 	writeFileSync(manifest, "{}");
 	expect((await captureExecute(cli, ["build"], { ...tty, cwd })).exitCode).not.toBe(0);
 	expect(send).toHaveBeenCalledTimes(2);
-	expect(send.mock.calls[1]?.[1]).not.toMatch(/runtime|artifact/);
+	expect(send.mock.calls[1]?.[1]).not.toMatch(/"runtime"|"artifact"|entry_count/);
 });
+
+it("counts cache fallback across package entries and uses the staged mode for a dry run", async () => {
+	const cli = defineCommand("crust")
+		.extend(usageTelemetry("0.15.1"))
+		.add(buildCommand, publishCommand);
+	const cwd = join(home, "multi-entry");
+	mkdirSync(cwd);
+	writeFileSync(
+		join(cwd, "package.json"),
+		JSON.stringify({
+			name: "example",
+			version: "1.0.0",
+			bin: { one: "one.ts", two: "two.ts" },
+			crust: { runtime: "node", artifact: "package" },
+		}),
+	);
+	writeFileSync(join(cwd, "one.ts"), "console.log(1);");
+	writeFileSync(join(cwd, "two.ts"), "export const value = 2; console.log(value);");
+	await build();
+	const built = await captureExecute(cli, ["build", "--no-typecheck", "--no-validate"], {
+		...tty,
+		cwd,
+	});
+	expect(built.exitCode, built.stderr).toBe(0);
+	expect(parseJsonText(defined(send.mock.calls[0], "build")[1])).toMatchObject({
+		runtime_source: "explicit",
+		entry_count: 2,
+		code_cache: true,
+		code_cache_applied: "some",
+	});
+	const published = await captureExecute(cli, ["publish", "--dry-run"], { ...tty, cwd });
+	expect(published.exitCode, published.stderr).toBe(0);
+	const event = parseJsonText(defined(send.mock.calls[1], "publish")[1]);
+	expect(event).toMatchObject({
+		command: "publish",
+		dry_run: true,
+		runtime: "node",
+		artifact: "package",
+	});
+	expect(event).not.toHaveProperty("entry_count");
+}, 30_000);
 
 it("reports cancellation separately without aborting delivery", async () => {
 	await build(); // Notice

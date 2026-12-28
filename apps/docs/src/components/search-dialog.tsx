@@ -1,5 +1,4 @@
 import { useStaticSearch } from "fumadocs-core/search/client";
-import type { SearchResult } from "fumadocs-core/search/client";
 import {
 	SearchDialog,
 	SearchDialogClose,
@@ -11,53 +10,41 @@ import {
 	SearchDialogOverlay,
 } from "fumadocs-ui/components/dialog/search";
 import type { SharedProps } from "fumadocs-ui/contexts/search";
-import { useEffect, useRef } from "react";
+import { Activity, useEffect, useState } from "react";
 
-import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
 import { searchIndexPath } from "@/lib/locales";
-
-function reportResults({ items }: SearchResult) {
-	const count = items.filter((item) => item.type === "page").length;
-	track({
-		event: "search_completed",
-		results: count === 0 ? "none" : count === 1 ? "one" : "many",
-	});
-}
+import { createSearchVisit } from "@/lib/search-visit";
 
 export default function DocsSearchDialog(props: SharedProps) {
 	const locale = useLocale();
 	const search = useStaticSearch({ from: searchIndexPath(locale), locale });
 
-	// The provider can also close the dialog with a hotkey. It keeps the last
-	// results mounted, so only count searches edited or selected this time.
-	const active = useRef(false);
+	const [visit] = useState(createSearchVisit);
 	const { data, error, isLoading } = search;
 	useEffect(() => {
-		// Closing does not cancel a pending search. Wait for its results or error.
-		if (!props.open && active.current && !isLoading) {
-			active.current = false;
-			if (data && !error) {
-				reportResults(data);
-			}
+		// The provider can close the dialog with a hotkey. Never count
+		// results that arrived while the dialog was closed.
+		if (!props.open) {
+			visit.dismiss();
+		} else if (data && !error && !isLoading) {
+			visit.show(data);
 		}
-	}, [props.open, data, error, isLoading]);
+	}, [props.open, data, error, isLoading, visit]);
 
 	return (
 		<SearchDialog
 			{...props}
 			{...search}
 			onSearchChange={(query) => {
-				active.current = true;
+				visit.edit();
 				search.onSearchChange(query);
 			}}
-			onSelect={() => {
+			onSelect={(item) => {
 				// The visible list may still belong to the previous query.
-				active.current = false;
-				if (data) {
-					reportResults(data);
+				if (data && item.type !== "action") {
+					visit.select(data, item.url);
 				}
-				track({ event: "search_result_selected" });
 			}}
 		>
 			<SearchDialogOverlay />
@@ -67,7 +54,14 @@ export default function DocsSearchDialog(props: SharedProps) {
 					<SearchDialogInput />
 					<SearchDialogClose />
 				</SearchDialogHeader>
-				<SearchDialogList />
+				{/* Stop the list's window key listener on close. Defer display:none
+				    through the dialog's 300 ms fade so its height doesn't collapse. */}
+				<Activity mode={props.open ? "visible" : "hidden"}>
+					<SearchDialogList
+						inert={!props.open}
+						className="transition-[height,display] duration-[150ms,300ms] transition-discrete"
+					/>
+				</Activity>
 			</SearchDialogContent>
 		</SearchDialog>
 	);

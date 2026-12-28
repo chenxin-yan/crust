@@ -1,6 +1,10 @@
+import { BUN_TARGET_NAMES } from "@crustjs/cli/metadata";
+import { defineCommand } from "crustjs";
+import { captureExecute } from "crustjs/testing";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { z } from "zod";
 
+import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
 import { collect } from "../src/lib/collector";
 
@@ -12,10 +16,25 @@ const command = {
 	version: "0.15.1",
 	command: "build",
 	os: "darwin",
+	arch: "arm64",
+	host_runtime: "node",
+	host_runtime_version: "26.15.1",
 	duration_ms: 1842,
 	outcome: "completed",
 };
 
+const mode = {
+	runtime: "node",
+	artifact: "binary",
+	targets: ["linux-x64"],
+	runtime_source: "inferred",
+	entry_count: 2,
+	typecheck: true,
+	validate: true,
+	bytecode: false,
+	aot: false,
+	code_cache_applied: "none",
+};
 const waitUntil = vi.fn();
 
 function receive(
@@ -44,7 +63,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	await receive(feedback);
-	await receive({ ...command, runtime: "node", artifact: "binary" });
+	await receive({ ...command, ...mode });
 	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
 	const events = send.mock.calls.map(([url, init]) => {
 		expect(url).toBe("https://us.i.posthog.com/i/v0/e/");
@@ -69,8 +88,10 @@ it("sends one new, unlinked US event per accepted request without browser metada
 				version: "0.15.1",
 				command: "build",
 				os: "darwin",
-				runtime: "node",
-				artifact: "binary",
+				arch: "arm64",
+				host_runtime: "node",
+				host_runtime_version: "26.15.1",
+				...mode,
 				duration_ms: 1842,
 				outcome: "completed",
 			},
@@ -101,11 +122,98 @@ it("accepts cancellations before planning and distinguishes install copies and t
 	}
 });
 
+const selection = {
+	event: "search_completed",
+	result_count: 1,
+	selected: true,
+	selected_page: "/docs",
+	selected_position: 1,
+};
+
+it.each(["package", "binary"] as const)(
+	"accepts the CLI's actual %s preview after a cache fallback",
+	async (artifact) => {
+		const cli = defineCommand("crust")
+			.extend(usageTelemetry("0.15.1"))
+			.add(
+				defineCommand("build").action(({ signal }) => {
+					const observation = measureCommand(signal);
+					observation.mode = {
+						runtime: "node",
+						source: "from package.json",
+						artifact,
+						targets: artifact === "binary" ? ["linux-x64", "win-x64"] : undefined,
+						entryCount: 1,
+						typecheck: true,
+						validate: true,
+						bytecode: false,
+						aot: false,
+						codeCache: artifact === "package",
+					};
+					observation.cachedTargets = 1;
+				}),
+			);
+		const { stderr } = await captureExecute(cli, ["build"], {
+			isTTY: true,
+			env: { CRUST_TELEMETRY: "1", CRUST_TELEMETRY_DEBUG: "1" },
+		});
+		expect(stderr).toContain(
+			artifact === "binary" ? '"code_cache_applied":"some"' : '"code_cache_applied":"none"',
+		);
+		const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+		vi.stubGlobal("fetch", send);
+		expect((await receive(stderr)).status).toBe(204);
+		expect(send).toHaveBeenCalledOnce();
+	},
+);
+
+it("fits the largest build target set, publish metadata and single search outcomes", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const full = {
+		...command,
+		...mode,
+		version: "9999.9999.9999",
+		host_runtime_version: "9999.9999.9999",
+		duration_ms: Number.MAX_SAFE_INTEGER,
+		entry_count: Number.MAX_SAFE_INTEGER,
+		runtime: "bun",
+		targets: BUN_TARGET_NAMES,
+		bytecode: true,
+		bytecode_applied: "all",
+		code_cache_applied: undefined,
+	};
+	for (const data of [
+		full,
+		{ ...command, command: "publish", dry_run: true, runtime: "node", artifact: "package" },
+		{ locale: "en", action: selection },
+		{ locale: "es", action: { event: "search_completed", result_count: 0, selected: false } },
+		{ locale: "ja", action: { event: "ai_open", service: "claude", page: "/docs" } },
+		{ locale: "en", action: { event: "markdown_copy_click", page: "/docs" } },
+	]) {
+		expect((await receive(data)).status).toBe(204);
+	}
+	expect(send).toHaveBeenCalledTimes(6);
+});
+
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
 	const send = vi.fn();
 	vi.stubGlobal("fetch", send);
 	for (const data of [
 		{ ...command, argv: ["secret"] },
+		{ ...command, host_runtime_version: "24.0.0-private" },
+		{ ...command, ...mode, targets: ["custom"] },
+		{ ...command, ...mode, targets: ["bun-linux-x64"] },
+		{ ...command, ...mode, targets: ["linux-x64", "linux-x64"] },
+		{ ...command, ...mode, targets: [], artifact: "package" },
+		{ ...command, ...mode, entry_count: 0 },
+		{ ...command, ...mode, outcome: "failed", code_cache_applied: "all" },
+		{ ...command, ...mode, bytecode: true },
+		{ ...command, ...mode, dry_run: true },
+		{ locale: "en", action: { ...selection, selected_position: 2 } },
+		{ locale: "en", action: { ...selection, selected: false } },
+		{ locale: "en", action: { ...selection, selected_page: "/docs?q=test" } },
+		{ locale: "en", action: { event: "ai_open", service: "unknown", page: "/docs" } },
 		{ ...command, os: "linux-x64" },
 		{ ...command, duration: "1-5s" },
 		{ ...command, duration_ms: "123" },
@@ -123,8 +231,11 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ ...command, version: "0.1.2-private" },
 		{ ...command, command: "telemetry" },
 		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
-		{ ...feedback, action: { event: "search_completed", results: "many", query: "secret" } },
-		JSON.stringify(feedback) + " ".repeat(512),
+		{
+			...feedback,
+			action: { event: "search_completed", result_count: 0, selected: false, query: "secret" },
+		},
+		JSON.stringify(feedback) + " ".repeat(1024),
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
@@ -149,7 +260,7 @@ it("omits the browser URL, cookies and search text and respects browser privacy 
 	vi.stubGlobal("fetch", send);
 	vi.stubGlobal("location", new URL(origin + "/es/docs?key=secret"));
 	vi.stubGlobal("navigator", {});
-	const search = { event: "search_completed", results: "none" } as const;
+	const search = { event: "search_completed", result_count: 0, selected: false } as const;
 	track(search);
 	expect(send).toHaveBeenCalledWith(
 		"/api/telemetry",
