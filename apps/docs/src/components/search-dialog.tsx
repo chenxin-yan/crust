@@ -10,7 +10,7 @@ import {
 	SearchDialogOverlay,
 } from "fumadocs-ui/components/dialog/search";
 import type { SharedProps } from "fumadocs-ui/contexts/search";
-import { useEffect, useState } from "react";
+import { Activity, useEffect, useState } from "react";
 
 import { useLocale } from "@/lib/layout.shared";
 import { searchIndexPath } from "@/lib/locales";
@@ -54,7 +54,14 @@ export default function DocsSearchDialog(props: SharedProps) {
 					<SearchDialogInput />
 					<SearchDialogClose />
 				</SearchDialogHeader>
-				<SearchDialogList />
+				{/* Stop the list's window key listener on close. Defer display:none
+				    through the dialog's 300 ms fade so its height doesn't collapse. */}
+				<Activity mode={props.open ? "visible" : "hidden"}>
+					<SearchDialogList
+						inert={!props.open}
+						className="transition-[height,display] duration-[150ms,300ms] transition-discrete"
+					/>
+				</Activity>
 			</SearchDialogContent>
 		</SearchDialog>
 	);

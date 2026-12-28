@@ -17,7 +17,10 @@ export function createSearchVisit() {
 			edited = true;
 		},
 		show(data: SearchResult) {
-			displayed = pageUrls(data).length;
+			// A retained list can still be selected, but isn't a new search.
+			if (edited) {
+				displayed = pageUrls(data).length;
+			}
 		},
 		select(data: SearchResult, url: string) {
 			edited = false;

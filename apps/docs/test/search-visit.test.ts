@@ -47,7 +47,8 @@ it("counts a dismissal once even when the dialog reopens with the same results",
 	visit.show(visible);
 	visit.edit(); // The reader clears the query before closing.
 	visit.dismiss();
-	visit.show(visible);
+	visit.show(visible); // Reopen with the previous query, then clear it.
+	visit.edit();
 	visit.dismiss();
 	expect(track).toHaveBeenCalledExactlyOnceWith({
 		event: "search_completed",
