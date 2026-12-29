@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import type { DocsEvent } from "../../telemetry/collector";
+import type { DocsEvent } from "../../../telemetry/src/collector";
 import { localeFromPath, localizedPath } from "./locales";
 
 const destinations = new Map<string, "github" | "discord" | "npm">([

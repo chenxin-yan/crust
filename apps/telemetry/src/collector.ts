@@ -1,112 +1,117 @@
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
-import type { z } from "zod";
-// Named imports let Wrangler drop the unused Zod locales.
-import { array, boolean, enum as enumOf, int, literal, strictObject, string, union } from "zod";
+import { z } from "zod";
 
-import { i18n } from "../src/lib/locales";
+import gt from "../../docs/gt.config.json" with { type: "json" };
 
-const cliFault = strictObject({
-	code: enumOf(["plan_build", "build", "distribute", "publish", "combine"]),
-	type: enumOf(["ReferenceError", "TypeError", "RangeError"]),
-	line: int().positive().max(10_000_000),
-	column: int().positive().max(10_000_000),
+const cliFault = z.strictObject({
+	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
+	type: z.enum(["ReferenceError", "TypeError", "RangeError"]),
+	line: z.int().positive().max(10_000_000),
+	column: z.int().positive().max(10_000_000),
 });
-const version = string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
-const locale = enumOf(i18n.languages);
-const page = string().max(150);
-const docs = union([
-	strictObject({
-		event: literal("install_copy"),
-		manager: enumOf(["npm", "pnpm", "yarn", "bun"]),
-		placement: enumOf(["hero", "tabs"]),
+const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
+const locale = z.enum([gt.defaultLocale, ...gt.locales]);
+const page = z.string().max(150);
+const docs = z.union([
+	z.strictObject({
+		event: z.literal("install_copy"),
+		manager: z.enum(["npm", "pnpm", "yarn", "bun"]),
+		placement: z.enum(["hero", "tabs"]),
 	}),
-	strictObject({ event: literal("quick_start_click"), page }),
-	strictObject({
-		event: literal("outbound_click"),
+	z.strictObject({ event: z.literal("quick_start_click"), page }),
+	z
+		.strictObject({
+			event: z.literal("outbound_click"),
+			page,
+			destination: z.enum(["github", "discord", "npm"]),
+			placement: z.literal("star_invite").optional(),
+		})
+		.refine(
+			({ placement, page: path, destination }) =>
+				!placement || (path === "/" && destination === "github"),
+		),
+	z.strictObject({ event: z.literal("code_copy"), page }),
+	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
+	z.strictObject({
+		event: z.literal("feedback_reason"),
 		page,
-		destination: enumOf(["github", "discord", "npm"]),
-		placement: literal("star_invite").optional(),
-	}).refine(
-		({ placement, page: path, destination }) =>
-			!placement || (path === "/" && destination === "github"),
-	),
-	strictObject({ event: literal("code_copy"), page }),
-	strictObject({ event: literal("docs_feedback"), page, helpful: boolean() }),
-	strictObject({
-		event: literal("feedback_reason"),
+		reason: z.enum(["unclear", "missing", "incorrect", "outdated"]),
+	}),
+	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
+	z.strictObject({
+		event: z.literal("ai_open"),
 		page,
-		reason: enumOf(["unclear", "missing", "incorrect", "outdated"]),
+		service: z.enum(["chatgpt", "claude", "cursor", "scira"]),
 	}),
-	strictObject({ event: literal("markdown_copy_click"), page }),
-	strictObject({
-		event: literal("ai_open"),
-		page,
-		service: enumOf(["chatgpt", "claude", "cursor", "scira"]),
+	z.strictObject({
+		event: z.literal("search_completed"),
+		selected: z.literal(false),
+		result_count: z.int().nonnegative(),
 	}),
-	strictObject({
-		event: literal("search_completed"),
-		selected: literal(false),
-		result_count: int().nonnegative(),
-	}),
-	strictObject({
-		event: literal("search_completed"),
-		result_count: int().positive(),
-		selected: literal(true),
-		selected_page: page,
-		selected_position: int().positive(),
-	}).refine((s) => s.selected_position <= s.result_count),
+	z
+		.strictObject({
+			event: z.literal("search_completed"),
+			result_count: z.int().positive(),
+			selected: z.literal(true),
+			selected_page: page,
+			selected_position: z.int().positive(),
+		})
+		.refine((s) => s.selected_position <= s.result_count),
 ]);
 export type DocsEvent = z.infer<typeof docs>;
 
-const runtime = enumOf(["bun", "node"]);
-const artifact = enumOf(["package", "binary"]);
-const coverage = enumOf(["none", "some", "all"]);
-const command = strictObject({
-	event: literal("command_finished"),
-	ci: boolean(),
-	command: enumOf(["build", "combine", "publish"]),
+const runtime = z.enum(["bun", "node"]);
+const artifact = z.enum(["package", "binary"]);
+const coverage = z.enum(["none", "some", "all"]);
+const command = z.strictObject({
+	event: z.literal("command_finished"),
+	ci: z.boolean(),
+	command: z.enum(["build", "combine", "publish"]),
 	version,
-	arch: enumOf(["x64", "arm64", "arm", "ia32", "riscv64", "other"]),
+	arch: z.enum(["x64", "arm64", "arm", "ia32", "riscv64", "other"]),
 	host_runtime: runtime,
 	host_runtime_version: version.optional(),
-	outcome: enumOf(["completed", "failed", "cancelled"]),
-	duration_ms: int().nonnegative(),
+	outcome: z.enum(["completed", "failed", "cancelled"]),
+	duration_ms: z.int().nonnegative(),
 	exception: cliFault.optional(),
-	failure_stage: enumOf([
-		"command",
-		"plan",
-		"toolchain",
-		"typecheck",
-		"validation",
-		"compile",
-		"stage",
-		"combine",
-		"publish",
-		"registry",
-	]).optional(),
-	os: enumOf(["darwin", "linux", "win32", "other"]),
+	failure_stage: z
+		.enum([
+			"command",
+			"plan",
+			"toolchain",
+			"typecheck",
+			"validation",
+			"compile",
+			"stage",
+			"combine",
+			"publish",
+			"registry",
+		])
+		.optional(),
+	os: z.enum(["darwin", "linux", "win32", "other"]),
 });
 
-const publish = command.extend({ command: literal("publish"), dry_run: boolean() });
+const publish = command.extend({ command: z.literal("publish"), dry_run: z.boolean() });
 const build = command
 	.extend({
-		command: literal("build"),
+		command: z.literal("build"),
 		runtime,
 		artifact,
-		runtime_source: enumOf(["explicit", "inferred", "default"]),
-		entry_count: int().positive(),
-		typecheck_duration_ms: int().nonnegative().optional(),
-		validation_duration_ms: int().nonnegative().optional(),
-		compile_duration_ms: int().nonnegative().optional(),
-		output_size_bytes: int().nonnegative().optional(),
-		typecheck: boolean(),
-		validate: boolean(),
-		bytecode: boolean(),
-		aot: boolean(),
-		code_cache: boolean().optional(),
+		runtime_source: z.enum(["explicit", "inferred", "default"]),
+		entry_count: z.int().positive(),
+		typecheck_duration_ms: z.int().nonnegative().optional(),
+		validation_duration_ms: z.int().nonnegative().optional(),
+		compile_duration_ms: z.int().nonnegative().optional(),
+		output_size_bytes: z.int().nonnegative().optional(),
+		typecheck: z.boolean(),
+		validate: z.boolean(),
+		bytecode: z.boolean(),
+		aot: z.boolean(),
+		code_cache: z.boolean().optional(),
 		bytecode_applied: coverage.optional(),
 		code_cache_applied: coverage.optional(),
-		targets: array(enumOf([...BUN_TARGET_NAMES, ...NODE_TARGET_NAMES]))
+		targets: z
+			.array(z.enum([...BUN_TARGET_NAMES, ...NODE_TARGET_NAMES]))
 			.nonempty()
 			.optional(),
 	})
@@ -151,41 +156,38 @@ const build = command
 		);
 	});
 
-const commandFinished = union([
-	command,
-	publish,
-	publish.extend({ runtime, artifact }),
-	build,
-]).refine((event) => {
-	if (event.outcome !== "failed") {
-		return !event.exception && !event.failure_stage;
-	}
-	if (event.exception) {
-		const { code } = event.exception;
-		if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
+const commandFinished = z
+	.union([command, publish, publish.extend({ runtime, artifact }), build])
+	.refine((event) => {
+		if (event.outcome !== "failed") {
+			return !event.exception && !event.failure_stage;
+		}
+		if (event.exception) {
+			const { code } = event.exception;
+			if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
+				return false;
+			}
+		}
+		const stage = event.failure_stage;
+		if (!stage) {
 			return false;
 		}
-	}
-	const stage = event.failure_stage;
-	if (!stage) {
-		return false;
-	}
-	if (stage === "command") {
-		return true;
-	}
-	if (stage === "combine") {
-		return event.command === "combine";
-	}
-	if (stage === "publish" || stage === "registry") {
-		return event.command === "publish";
-	}
-	return event.command === "build";
-});
+		if (stage === "command") {
+			return true;
+		}
+		if (stage === "combine") {
+			return event.command === "combine";
+		}
+		if (stage === "publish" || stage === "registry") {
+			return event.command === "publish";
+		}
+		return event.command === "build";
+	});
 
-const payload = union([
-	strictObject({ locale, action: docs }),
-	strictObject({ event: literal("project_created"), version, ci: boolean() }),
-	strictObject({ event: literal("monthly_active_installation") }),
+const payload = z.union([
+	z.strictObject({ locale, action: docs }),
+	z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
+	z.strictObject({ event: z.literal("monthly_active_installation") }),
 	commandFinished,
 ]);
 

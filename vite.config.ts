@@ -30,7 +30,7 @@ export default defineConfig({
 				},
 			},
 			{
-				files: ["apps/docs/**/*.{md,mdx,json,jsonc,yml,yaml}"],
+				files: ["apps/*/**/*.{md,mdx,json,jsonc,yml,yaml}"],
 				options: {
 					useTabs: false,
 					tabWidth: 2,
@@ -257,7 +257,7 @@ export default defineConfig({
 	},
 	// `pnpm test` runs every project from here.
 	test: {
-		projects: ["packages/*", "lint", "scripts", "apps/docs"],
+		projects: ["packages/*", "lint", "scripts", "apps/*"],
 		tags: testTags,
 	},
 });

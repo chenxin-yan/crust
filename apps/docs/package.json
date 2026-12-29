@@ -10,9 +10,9 @@
     "check:types": "vp run check:types:task",
     "test": "vp run test:task",
     "translate": "node translation-sync.ts",
-    "deploy": "pnpm run build && pnpm run deploy:workers",
-    "deploy:workers": "wrangler deploy --config telemetry/wrangler.jsonc && wrangler deploy",
-    "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts && wrangler types --config telemetry/wrangler.jsonc telemetry/worker-configuration.d.ts && tsc -b src/worker --force"
+    "deploy": "pnpm run build && pnpm run deploy:built",
+    "deploy:built": "wrangler deploy",
+    "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts && tsc -b src/worker --force"
   },
   "dependencies": {
     "@tanstack/react-router": "1.171.0",

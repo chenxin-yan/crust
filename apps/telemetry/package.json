@@ -1,0 +1,27 @@
+{
+  "name": "@crustjs/telemetry",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vp run build:task",
+    "check:types": "vp run check:types:task",
+    "test": "vp run test:task",
+    "deploy": "pnpm run build && pnpm run deploy:built",
+    "deploy:built": "wrangler deploy",
+    "cf-typegen": "wrangler types src/worker-configuration.d.ts"
+  },
+  "dependencies": {
+    "@crustjs/cli": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.3",
+    "@types/node": "^26.6.12",
+    "crustjs": "workspace:*",
+    "fumadocs-core": "16.20.6",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vite-plus": "catalog:",
+    "wrangler": "^4.176.0"
+  }
+}

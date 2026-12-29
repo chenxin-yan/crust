@@ -1,8 +1,7 @@
 {
-  "$schema": "../node_modules/wrangler/config-schema.json",
+  "$schema": "node_modules/wrangler/config-schema.json",
   "name": "crust-telemetry",
-  "main": "index.ts",
-  "minify": true,
+  "main": "src/index.ts",
   "compatibility_date": "2026-02-17",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,

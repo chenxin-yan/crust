@@ -6,8 +6,7 @@ import { z } from "zod";
 
 import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
-import { track } from "../src/lib/analytics";
-import { collect } from "../telemetry/collector";
+import { collect } from "../src/collector";
 
 const origin = "https://crustjs.com";
 const pages = new Set(["/docs"]);
@@ -122,7 +121,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 			},
 		},
 	]);
-	expect(events[0].distinct_id).not.toBe(events[1].distinct_id);
+	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
 });
 
 it("accepts cancellations before planning and distinguishes install copies and the star link", async () => {
@@ -428,29 +427,4 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 	expect(events[0]?.properties).toEqual(privacy);
 	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
 	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
-});
-
-it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {
-	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
-	vi.stubGlobal("fetch", send);
-	vi.stubGlobal("location", new URL(origin + "/es/docs?key=secret"));
-	vi.stubGlobal("navigator", {});
-	const search = { event: "search_completed", result_count: 0, selected: false } as const;
-	track(search);
-	expect(send).toHaveBeenCalledWith(
-		"/api/telemetry",
-		expect.objectContaining({
-			credentials: "omit",
-			referrerPolicy: "no-referrer",
-			body: JSON.stringify({ locale: "es", action: search }),
-		}),
-	);
-	vi.stubGlobal("navigator", { doNotTrack: "1" });
-	track(search);
-	vi.stubGlobal("navigator", { globalPrivacyControl: true });
-	track(search);
-	vi.stubGlobal("navigator", {});
-	vi.stubGlobal("location", new URL("https://preview.example/"));
-	track(search);
-	expect(send).toHaveBeenCalledTimes(1);
 });

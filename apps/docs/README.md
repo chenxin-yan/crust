@@ -38,22 +38,8 @@ Wait for the latest release refresh and **CI passed**, including **Docs build**,
 
 ## Deployment
 
-[Deploy Workers](../../.github/workflows/deploy.yml) runs on relevant pushes to `main`, independently of npm. To redeploy, run it manually on `main`. It checks and builds the latest `main` with checked-in translations, then deploys the collector before the site. If the build fails, neither Worker changes.
+[Deploy docs](../../.github/workflows/deploy-docs.yml) runs on relevant pushes to `main` or manually on `main`. It checks and builds the latest `main` with checked-in translations. The build runs [prerender tests](test/prerender.test.ts) against the generated HTML and search indexes. Normal unit tests don't need a site build.
 
 English docs can describe unreleased changes. Edited translations can lag until the release PR merges. Fix stale translations through the release PR, not by deploying CI’s English copies.
 
-## Telemetry
-
-See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](telemetry/collector.ts).
-
-`crust-telemetry` handles `crustjs.com/api/telemetry` before the `crust-docs` custom domain. The docs build generates its page allowlist and dry-runs Wrangler.
-
-**Before merging the first rollout**, grant the deploy token Workers Routes Edit for `crustjs.com`. Set the PostHog project token (never a personal key) on the new Worker:
-
-```sh
-pnpm -C apps/docs exec wrangler secret put POSTHOG_PROJECT_TOKEN --config telemetry/wrangler.jsonc
-```
-
-Verify the route before removing the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Keep schemas compatible with installed CLIs. Check that new fields are accepted in production before merging a release PR that publishes a CLI using them.
-
-Verify IP discard, retention, access and rate limits. Keep invocation logs and automatic source retrieval off. Test with delivery intercepted. Get approval before uploading source maps or enabling notifications.
+The [telemetry Worker](../telemetry/README.md) deploys separately. See the [CLI notice](content/docs/modules/crust.mdx#telemetry) and [website notice](src/routes/%7B-%24lang%7D/privacy.tsx).

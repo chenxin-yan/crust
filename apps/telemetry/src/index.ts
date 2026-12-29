@@ -1,7 +1,7 @@
-import paths from "../dist/telemetry-pages.txt";
 import { collect } from "./collector";
 
-const pages = new Set(paths.split("\n"));
+declare const DOCS_PAGES: Array<string>;
+const pages = new Set(DOCS_PAGES);
 
 export default {
 	fetch(request, env, ctx) {

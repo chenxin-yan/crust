@@ -23,6 +23,7 @@ Run `pnpm install` again after switching branches if dependencies changed. Scrip
 
 - `packages/` — published packages
 - `apps/docs/` — documentation site
+- `apps/telemetry/` — first-party CLI and website event collector
 - `scripts/` — private workspace for repository automation and its tests
 - `lint/` — private workspace for this repository's own lint rules (the `crust` plugin) and their tests
 
@@ -35,6 +36,7 @@ pnpm test --run          # Build packages, stage both CLIs and run every test pr
 pnpm build               # Build libraries and stage the crust and create-crust CLIs
 pnpm dev                 # Start the docs site
 pnpm -C apps/docs build  # Build the site and check the prerendered pages
+pnpm -C apps/telemetry build  # Build the collector and dry-run Wrangler
 ```
 
 `pnpm check` runs each workspace's compiler checks before building all libraries for type-aware linting. This catches missing prerequisites that a full build could hide. `pnpm check:fix packages/style` limits edits to that directory, then rechecks the whole workspace. It does not remove unused exports or translate content.

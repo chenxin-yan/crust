@@ -1,7 +1,5 @@
-import { spawnSync } from "node:child_process";
 import { globSync, readFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -149,66 +147,6 @@ it("uses a crop-safe Open Graph image and the wide Split card on X", async () =>
 	}
 	expect(meta).toContainEqual({ property: "og:image:width", content: "1200" });
 	expect(meta).toContainEqual({ property: "og:image:height", content: "630" });
-});
-
-it("checks prerendered links, fragments, canonical URLs, titles and search indexes", async () => {
-	const cwd = await mkdtemp(join(tmpdir(), "crust-links-"));
-	try {
-		const root = join(cwd, "dist/client");
-		await mkdir(join(root, "docs"), { recursive: true });
-		await mkdir(join(root, "api/search"), { recursive: true });
-		for (const locale of [gt.defaultLocale, ...gt.locales]) {
-			await writeFile(join(root, "api/search", `${locale}.json`), "{}");
-		}
-		const head = (path: string, title: string) =>
-			`<head><title>${title}</title><link rel="canonical" href="${absoluteUrl(path)}"></head>`;
-		await writeFile(
-			join(root, "docs/index.html"),
-			head("/docs", "Docs") + '<h1 id="intro">Intro</h1>',
-		);
-		await mkdir(join(root, "docs/guide"));
-		await writeFile(join(root, "docs/guide/index.html"), head("/docs/guide", "Guide"));
-		await mkdir(join(root, "ja/docs"), { recursive: true });
-		await writeFile(join(root, "ja/index.html"), head("/ja", "Home"));
-		await writeFile(join(root, "ja/docs/index.html"), head("/ja/docs", "Docs"));
-		const check = async (html: string) => {
-			await writeFile(join(root, "index.html"), html);
-			return spawnSync("bun", [fileURLToPath(new URL("../check-links.mjs", import.meta.url))], {
-				cwd,
-				encoding: "utf8",
-				timeout: 5000,
-			});
-		};
-		const home = head("/", "Home");
-		const broken = await check(
-			home +
-				'<a href="/docs/missing">Page</a><a href="/docs#old">Heading</a><a href="/ja/docs/missing">日本語</a>',
-		);
-		expect(broken.status).toBe(1);
-		expect(broken.stderr).toContain("/ → /docs/missing");
-		expect(broken.stderr).toContain("/ → /docs#old");
-		expect(broken.stderr).toContain("/ → /ja/docs/missing");
-		const wrongUrl = await check(head("/docs", "Home"));
-		expect(wrongUrl.status).toBe(1);
-		expect(wrongUrl.stderr).toContain("wrong canonical");
-		const duplicate = await check(head("/", "Docs"));
-		expect(duplicate.status).toBe(1);
-		expect(duplicate.stderr).toContain("share the title");
-		const valid = await check(
-			home + '<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>',
-		);
-		expect(valid.status, valid.stderr).toBe(0);
-		expect(await readFile(join(cwd, "dist/telemetry-pages.txt"), "utf8")).toBe(
-			"/docs\n/docs/guide",
-		);
-
-		await rm(join(root, "api/search/es.json"));
-		const missing = await check(home);
-		expect(missing.status).toBe(1);
-		expect(missing.stderr).toContain("/api/search/es.json");
-	} finally {
-		await rm(cwd, { recursive: true, force: true });
-	}
 });
 
 it.each([gt.defaultLocale, ...gt.locales])(
