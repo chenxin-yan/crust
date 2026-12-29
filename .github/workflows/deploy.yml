@@ -1,0 +1,64 @@
+name: Deploy Workers
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/docs/**"
+      - "packages/**"
+      - ".changeset/config.json"
+      - "package.json"
+      - "mise.toml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - "build-constant.d.ts"
+      - "vite.config.ts"
+      - "vite.shared.ts"
+      - ".github/workflows/deploy.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    # Don't interrupt the pair of deployments when another change lands.
+    concurrency:
+      group: deploy-workers
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A queued run or rerun must not roll back a newer deployment.
+          ref: refs/heads/main
+          persist-credentials: false
+          # Fumadocs reads each page's last modification date for the sitemap.
+          fetch-depth: 0
+
+      - name: Setup runtimes
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun node pnpm
+          cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # PR checks may replace stale translations with English. Never deploy those copies.
+      - name: Check and build the localized site and collector
+        working-directory: apps/docs
+        run: |
+          pnpm check:types
+          pnpm test --run
+          pnpm build
+
+      - name: Deploy the collector before the docs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm -C apps/docs run deploy:workers

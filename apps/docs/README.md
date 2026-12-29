@@ -36,18 +36,24 @@ The [release workflow](../../.github/workflows/release.yml) generates translatio
 
 Wait for the latest release refresh and **CI passed**, including **Docs build**, before merging. Local checks use checked-in translations. To check English alone, follow **Check English sources before translation** in [CI](../../.github/workflows/ci.yml) **in a disposable checkout**. It overwrites translations.
 
+## Deployment
+
+[Deploy Workers](../../.github/workflows/deploy.yml) runs on relevant pushes to `main`, independently of npm. To redeploy, run it manually on `main`. It checks and builds the latest `main` with checked-in translations, then deploys the collector before the site. If the build fails, neither Worker changes.
+
+English docs can describe unreleased changes. Edited translations can lag until the release PR merges. Fix stale translations through the release PR, not by deploying CI’s English copies.
+
 ## Telemetry
 
 See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](telemetry/collector.ts).
 
-`crust-telemetry` handles `crustjs.com/api/telemetry` before the `crust-docs` custom domain. The docs build generates its page allowlist and dry-runs Wrangler. Run `pnpm -C apps/docs run deploy` to build and deploy both Workers, collector first.
+`crust-telemetry` handles `crustjs.com/api/telemetry` before the `crust-docs` custom domain. The docs build generates its page allowlist and dry-runs Wrangler.
 
-**First rollout:** grant the deploy token Workers Routes Edit for `crustjs.com`. Set the PostHog project token (never a personal key) on the new Worker before switching traffic:
+**Before merging the first rollout**, grant the deploy token Workers Routes Edit for `crustjs.com`. Set the PostHog project token (never a personal key) on the new Worker:
 
 ```sh
 pnpm -C apps/docs exec wrangler secret put POSTHOG_PROJECT_TOKEN --config telemetry/wrangler.jsonc
 ```
 
-Verify the route before removing the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Deploy collector schema changes before publishing CLIs that require them: the release workflow deploys both Workers after npm publication.
+Verify the route before removing the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Keep schemas compatible with installed CLIs. Check that new fields are accepted in production before merging a release PR that publishes a CLI using them.
 
 Verify IP discard, retention, access and rate limits. Keep invocation logs and automatic source retrieval off. Test with delivery intercepted. Get approval before uploading source maps or enabling notifications.
