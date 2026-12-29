@@ -582,7 +582,7 @@ export type BuildOptions = {
 	/**
 	 * Precompile Bun output to bytecode for faster startup. Default: true for non-AOT Bun binaries, false
 	 * for bun runtime packages, whose bytecode runs only on the Bun build that compiled it (any
-	 * other Bun runs the plain bundle shipped beside it); an explicit `true` is rejected for Node.
+	 * other Bun runs the same bundle from source); an explicit `true` is rejected for Node.
 	 */
 	bytecode?: boolean | undefined;
 	/** Materialize Command Snapshots and run Extension build hooks before compiling. Default: true. */
@@ -835,7 +835,7 @@ async function buildPackageBundle(
 				outfile,
 				plan.minify,
 				runner,
-				(bundlePath) => execScriptBuild(target, entry, bundlePath, plan, runner, true),
+				(bundlePath) => execScriptBuild(target, entry, bundlePath, plan, runner),
 				async (launcherEntry) => {
 					await execScriptBuild(
 						target,
@@ -860,7 +860,7 @@ async function buildPackageBundle(
 		return launcherOf("code cache", codeCacheOff, outfile, [".js"]);
 	}
 	return bytecode
-		? launcherOf("bytecode", bytecodeOff, outfile, [".bytecode.js", ".bytecode.js.jsc", ".esm.js"])
+		? launcherOf("bytecode", bytecodeOff, outfile, [".bytecode.js", ".bytecode.js.jsc"])
 		: undefined;
 }
 
