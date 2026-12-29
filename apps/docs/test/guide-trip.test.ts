@@ -3,7 +3,7 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { createStarRefresh, mountTrip } from "../src/components/landing/guide-trip";
 
-it("animates a dragged toast back to the workbench from its release point", () => {
+it.each([200, 10])("animates the toast back from a %i px horizontal offset", (distance) => {
 	vi.useFakeTimers();
 	const controller = new AbortController();
 	const stage = document.createElement("div");
@@ -34,20 +34,20 @@ it("animates a dragged toast back to the workbench from its release point", () =
 	update(true);
 	const dock = toast.style.transform;
 	const offset = () => new DOMMatrixReadOnly(toast.style.transform).m41;
-	const pointer = (type: string, clientX: number) => {
-		const event = new PointerEvent(type, { isPrimary: true, pointerId: 1, clientX, clientY: 260 });
+	const pointer = (type: string, clientX: number, clientY: number) => {
+		const event = new PointerEvent(type, { isPrimary: true, pointerId: 1, clientX, clientY });
 		toast.dispatchEvent(event);
 	};
 
-	pointer("pointerdown", 164);
-	pointer("pointermove", 364);
-	expect(offset()).toBe(200);
+	pointer("pointerdown", 164, 260);
+	pointer("pointermove", 164 + distance, 410);
+	expect(offset()).toBe(distance);
 	vi.advanceTimersByTime(100); // Pause before release so the drag has no throw velocity.
-	pointer("pointerup", 364);
-	expect(offset()).toBe(200);
+	pointer("pointerup", 164 + distance, 410);
+	expect(offset()).toBe(distance);
 	vi.advanceTimersByTime(240);
 	expect(offset()).toBeGreaterThan(0);
-	expect(offset()).toBeLessThan(200);
+	expect(offset()).toBeLessThan(distance);
 	vi.advanceTimersByTime(1200);
 	expect(toast.style.transform).toBe(dock);
 });

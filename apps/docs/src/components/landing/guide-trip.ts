@@ -254,8 +254,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			if (t < 1) {
 				const arc = 4 * t * (1 - t);
 				const ease = t * t * (3 - 2 * t);
-				const direction = returning.x > origin.x ? -1 : 1;
-				x = returning.x + (origin.x - returning.x) * ease + direction * arc * 40;
+				const dx = origin.x - returning.x;
+				const direction = dx < 0 ? -1 : 1;
+				// Narrow the arc for nearly vertical drops beside the viewport edge.
+				x = returning.x + dx * ease + arc * limit(dx / 4, -40, 40);
 				const lift = Math.min(150, Math.max(0, origin.y - ceiling) + 50);
 				y = returning.y + (origin.y - returning.y) * t - arc * lift;
 				draw(direction * ease * 360, 1 + (returning.width / size - 1) * (1 - ease));
