@@ -47,7 +47,7 @@ jobs:
         run: |
           pnpm check:types
           pnpm test --run
-          pnpm build
+          pnpm run build:deploy
 
       - name: Deploy to Cloudflare
         working-directory: apps/${{ inputs.app }}

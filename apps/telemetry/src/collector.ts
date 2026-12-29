@@ -223,7 +223,7 @@ type TelemetryBindings = {
 export async function collect(
 	request: Request,
 	{ token, allow, waitUntil }: TelemetryBindings,
-	pages: ReadonlySet<string>,
+	catalogs: ReadonlyArray<ReadonlySet<string>>,
 ) {
 	if (new URL(request.url).pathname !== "/api/telemetry") {
 		return new Response(null, { status: 404 });
@@ -254,13 +254,16 @@ export async function collect(
 	const send = sender(token, waitUntil);
 	if ("action" in data) {
 		const { action } = data;
-		if ("page" in action && action.page !== "/" && !pages.has(action.page)) {
-			return new Response(null, { status: 400 });
-		}
-		if (
-			action.event === "search_completed" &&
-			(action.result_count > pages.size || (action.selected && !pages.has(action.selected_page)))
-		) {
+		// One site version must account for the whole action, including the result count.
+		const valid = catalogs.some((pages) => {
+			if (action.event === "search_completed") {
+				return (
+					action.result_count <= pages.size && (!action.selected || pages.has(action.selected_page))
+				);
+			}
+			return !("page" in action) || action.page === "/" || pages.has(action.page);
+		});
+		if (!valid) {
 			return new Response(null, { status: 400 });
 		}
 		const { event, ...properties } = action;

@@ -2,10 +2,13 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite-plus";
 
 import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
-import { docsPages } from "./docs-pages.ts";
+import { docsPages, publishedPages } from "./docs-pages.ts";
 
-export default defineConfig(({ mode }) => ({
-	define: { DOCS_PAGES: JSON.stringify(docsPages()) },
+export default defineConfig(async ({ mode }) => ({
+	define: {
+		DOCS_PAGES: JSON.stringify(docsPages()),
+		PUBLISHED_PAGES: JSON.stringify(mode === "deploy" ? await publishedPages() : []),
+	},
 	plugins: mode === "test" ? [] : [cloudflare()],
 	build: { minify: true },
 	test: { tags: testTags, env: testEnv },
@@ -17,7 +20,7 @@ export default defineConfig(({ mode }) => ({
 				dependsOn: [upstreamBuild, "cf-typegen"],
 			},
 			"build:task": {
-				command: "vp build && wrangler deploy --dry-run",
+				command: "vp build",
 				dependsOn: [upstreamBuild],
 				cache: false,
 			},

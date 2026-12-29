@@ -10,7 +10,8 @@
     "check:types": "vp run check:types:task",
     "test": "vp run test:task",
     "translate": "node translation-sync.ts",
-    "deploy": "pnpm run build && pnpm run deploy:built",
+    "build:deploy": "pnpm run build && wrangler deploy --dry-run",
+    "deploy": "pnpm run build:deploy && pnpm run deploy:built",
     "deploy:built": "wrangler deploy",
     "cf-typegen": "wrangler types src/worker/worker-configuration.d.ts && tsc -b src/worker --force"
   },

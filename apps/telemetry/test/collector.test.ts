@@ -6,10 +6,11 @@ import { z } from "zod";
 
 import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
+import { publishedPages } from "../docs-pages";
 import { collect } from "../src/collector";
 
 const origin = "https://crustjs.com";
-const pages = new Set(["/docs"]);
+const catalogs = [new Set(["/docs"])];
 const feedback = { locale: "ja", action: { event: "docs_feedback", helpful: true, page: "/docs" } };
 const command = {
 	event: "command_finished",
@@ -43,6 +44,7 @@ function receive(
 	token = "test",
 	success = true,
 	headers: Record<string, string> = {},
+	pages = catalogs,
 ) {
 	const body = typeof data === "string" ? data : JSON.stringify(data);
 	const request = new Request(origin + "/api/telemetry", {
@@ -75,8 +77,8 @@ it("only accepts POST requests to the telemetry endpoint", async () => {
 	const allow = vi.fn(async () => true);
 	const bindings = { token: "test", allow, waitUntil };
 	const wrongPath = new Request(origin + "/api/other", { method: "POST" });
-	expect((await collect(wrongPath, bindings, pages)).status).toBe(404);
-	const get = await collect(new Request(origin + "/api/telemetry"), bindings, pages);
+	expect((await collect(wrongPath, bindings, catalogs)).status).toBe(404);
+	const get = await collect(new Request(origin + "/api/telemetry"), bindings, catalogs);
 	expect(get.status).toBe(405);
 	expect(get.headers.get("Allow")).toBe("POST");
 	expect(allow).not.toHaveBeenCalled();
@@ -153,6 +155,48 @@ const selection = {
 	selected_page: "/docs",
 	selected_position: 1,
 };
+
+it("accepts live and incoming pages without combining their search results", async () => {
+	const xml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+		<url><loc>https://crustjs.com/docs</loc></url>
+		<url><loc>https://crustjs.com/docs/old</loc></url>
+		<url><loc>https://crustjs.com/docs/removed</loc></url>
+		<url><loc>https://other.example/docs/private</loc></url>
+		<url><loc>https://crustjs.com/es/docs/old</loc></url>
+		<url><loc>https://crustjs.com/docs/private?key=value</loc></url>
+	</urlset>`;
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(xml)));
+	const published = new Set(await publishedPages());
+	expect(published).toEqual(new Set(["/docs", "/docs/old", "/docs/removed"]));
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const sites = [new Set(["/docs", "/docs/new"]), published];
+	const post = (action: unknown) => receive({ locale: "en", action }, "test", true, {}, sites);
+	for (const page of ["/docs/old", "/docs/removed", "/docs/new"]) {
+		expect((await post({ ...feedback.action, page })).status).toBe(204);
+	}
+	expect((await post({ ...selection, result_count: 3, selected_page: "/docs/old" })).status).toBe(
+		204,
+	);
+	expect((await post({ ...selection, result_count: 3, selected_page: "/docs/new" })).status).toBe(
+		400,
+	);
+	expect((await post({ ...selection, result_count: 4 })).status).toBe(400);
+	expect((await post({ ...feedback.action, page: "/docs/private" })).status).toBe(400);
+	expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("stops deployment instead of silently dropping the published allowlist", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(new Response("<urlset/>")),
+	);
+	await expect(publishedPages()).rejects.toThrow("503");
+	await expect(publishedPages()).rejects.toThrow("Missing published docs");
+});
 
 it.each(["package", "binary"] as const)(
 	"accepts the CLI's actual %s preview after a cache fallback",

@@ -3,10 +3,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vp run build:task",
+    "build": "vp run build:task && wrangler deploy --dry-run",
+    "build:deploy": "vp run build:task --mode deploy && wrangler deploy --dry-run",
     "check:types": "vp run check:types:task",
     "test": "vp run test:task",
-    "deploy": "pnpm run build && pnpm run deploy:built",
+    "deploy": "pnpm run build:deploy && pnpm run deploy:built",
     "deploy:built": "wrangler deploy",
     "cf-typegen": "wrangler types src/worker-configuration.d.ts"
   },
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.3",
+    "@oozcitak/dom": "3.0.1",
     "@types/node": "^26.6.12",
     "crustjs": "workspace:*",
     "fumadocs-core": "16.20.6",
