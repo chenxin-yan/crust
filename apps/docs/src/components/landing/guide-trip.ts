@@ -331,6 +331,16 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		draw();
 	};
 
+	const returnToDock = () => {
+		const launch = { x, y, width: size, start: performance.now() };
+		playing = false;
+		drop();
+		if (!reduce.matches) {
+			returning = launch;
+			frame(launch.start);
+		}
+	};
+
 	const update = (enabled: boolean) => {
 		if (!enabled) {
 			if (active) {
@@ -344,13 +354,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		// Enter once in Distribution. On the way back, wait until the dock is visible.
 		const enter = distribution.getBoundingClientRect().top < innerHeight * 0.57;
 		if (playing && !enter && origin.y >= header.offsetHeight + guide.offsetHeight * 0.8) {
-			const launch = { x, y, width: size, start: performance.now() };
-			playing = false;
-			drop();
-			if (!reduce.matches) {
-				returning = launch;
-				frame(launch.start);
-			}
+			returnToDock();
 			return;
 		}
 		if (!active || (!playing && enter)) {
@@ -456,6 +460,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 				return;
 			}
 			dragged = grab.moved;
+			if (dragged && !playing) {
+				returnToDock();
+				return;
+			}
 			if (e.timeStamp - grab.last > 75) {
 				vx = vy = 0;
 			}
