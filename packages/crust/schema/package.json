@@ -77,9 +77,8 @@
 					}
 				},
 				"codeCache": {
-					"description": "Run a runtime package's bundle with a code cache kept in the user's cache directory, so runs after the first two skip compiling it: V8's for Node, Bun's own compile cache for Bun, where --bytecode takes precedence. Default true. The build turns it off for a command, and says why, when the bundle cannot run in a function (a static import of a crust.external package, an export from the entry). Other forms do not use it: a Node single executable embeds its own code cache when its build can, and its build line says so.",
-					"type": "boolean",
-					"default": true
+					"description": "Cache compiled code for repeated launches of a runtime package. Defaults to true for Node.js (V8 caches the bundle) and false for Bun. On Bun the second launch is slower and the cache can retain source from modules loaded at runtime, including user config files. --bytecode takes precedence. Ineligible bundles stay plain. Does not apply to standalone binaries.",
+					"type": "boolean"
 				},
 				"define": {
 					"description": "Build-time constants. Each key is an expression to replace, an identifier or a dotted path such as process.env.APP_RELEASE; each value is the constant that replaces it in the built output and in the entry while `crust build` prepares its Command Snapshot, whatever the environment holds. `--define KEY=VALUE` overrides a key. A process.env.NAME value is a string, since the build also sets it as that variable. process.env.PUBLIC_* and process.env.CRUST_INTERNAL_* keys, __CRUST_BUILT__ and __CRUST_ENTRY__ are rejected.",

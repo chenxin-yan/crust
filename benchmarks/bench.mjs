@@ -110,10 +110,20 @@ function label(library) {
 }
 // The runtime packages `crust build` stages, for each checkout; `id` names the directory one is
 // built in.
+const packageModes = [
+	{ kind: "node", runtime: "node", short: "Node.js", title: "`crust build`" },
+	{ kind: "bun", runtime: "bun", short: "Bun", title: "`crust build`" },
+	{
+		kind: "bun-cache",
+		runtime: "bun",
+		short: "Bun (codeCache: true)",
+		title: "`crust build` (`codeCache: true`)",
+		codeCache: true,
+	},
+];
 let crustBuilds = trees.flatMap((tree) =>
 	[
-		{ kind: "node", runtime: "node", flags: [], title: "`crust build`" },
-		{ kind: "bun", runtime: "bun", flags: [], title: "`crust build`" },
+		...packageModes,
 		// Off by default for a Bun package: only the Bun version that built it reads the bytecode.
 		{
 			kind: "bun-bytecode",
@@ -122,6 +132,7 @@ let crustBuilds = trees.flatMap((tree) =>
 			title: "`crust build --bytecode`",
 		},
 	].map((build) => ({
+		flags: [],
 		...build,
 		tree,
 		id: `${tree.key}${build.kind}`,
@@ -173,7 +184,7 @@ const modes = [
 		crustBuilds: ["node"],
 	},
 	// Left out of `compare`, where every row is Crust's and these would repeat another: a
-	// `crust build` package keeps its own code cache, on Node.js and on Bun.
+	// Node.js package has its own cache, and the Bun package is timed below.
 	...(comparing
 		? []
 		: [
@@ -192,11 +203,11 @@ const modes = [
 				},
 			]),
 	{
-		// A table of its own: no other row here has bytecode, so it is not ranked among them.
-		title: "Bun, Crust alone with `crust build --bytecode`",
+		// Compare opt-in builds only with Crust, not with other libraries.
+		title: "Bun, Crust alone: default, compile cache and bytecode",
 		short: "Bun",
 		runtime: "bun",
-		crustBuilds: ["bun", "bun-bytecode"],
+		crustBuilds: ["bun", "bun-cache", "bun-bytecode"],
 	},
 	// Left out of `compare`: Crust ships bundled.
 	...(comparing
@@ -315,7 +326,7 @@ function buildArtifact(built, workload) {
 			private: true,
 			type: "module",
 			bin: { bench: "src/crust.ts" },
-			crust: { runtime, artifact },
+			crust: { runtime, artifact, codeCache: built.codeCache },
 		}),
 	);
 	compilePackage(built);
@@ -336,9 +347,9 @@ function compilePackage({ id, flags, tree }) {
 }
 
 function workloadModes(workload) {
-	return ["node", "bun"].map((runtime) => {
-		const short = runtime === "node" ? "Node.js" : "Bun";
+	return packageModes.map(({ kind, runtime, short, codeCache }) => {
 		const mode = {
+			kind,
 			runtime,
 			short,
 			title: `${short} · ${workload.name}`,
@@ -348,10 +359,12 @@ function workloadModes(workload) {
 			sessionPackages: [],
 		};
 		for (const tree of trees) {
-			const id = [tree.key + runtime, workload === direct ? "direct" : workload.source].join("-");
+			const id = [tree.key + kind, workload === direct ? "direct" : workload.source].join("-");
 			const built = {
 				runtime,
-				kind: runtime,
+				kind,
+				short,
+				codeCache,
 				tree,
 				id,
 				flags: [],
@@ -642,7 +655,7 @@ function startup(checks = modes) {
 		if (mode.workload === direct) continue;
 		const twin =
 			mode.workload === large
-				? checks.find((other) => other.workload === direct && other.runtime === mode.runtime)
+				? checks.find((other) => other.workload === direct && other.kind === mode.kind)
 				: undefined;
 		const primary = targets(mode);
 		for (const scenario of mode.scenarios ?? scenarios) {
@@ -729,7 +742,7 @@ function size() {
 			gzip: gzipSync(code).length,
 		};
 	});
-	const sized = comparing ? ["node"] : ["node", "bun-bytecode"];
+	const sized = comparing ? ["node"] : ["node", "bun-cache", "bun-bytecode"];
 	for (const built of crustBuilds.filter((entry) => sized.includes(entry.kind))) {
 		const files = readdirSync(crustBuildBin(built.id)).map((file) =>
 			readFileSync(join(crustBuildBin(built.id), file)),
@@ -807,7 +820,7 @@ function elapsed(run) {
 	return performance.now() - start;
 }
 
-function cacheCycle({ id, runtime }, workload) {
+function cacheCycle({ id, runtime, short }, workload) {
 	const home = mkdtempSync(join(dist, "cold-"));
 	const env = environment({ env: { XDG_CACHE_HOME: home, LOCALAPPDATA: home } });
 	const file = join(crustBuildBin(id), "bench.js");
@@ -823,7 +836,7 @@ function cacheCycle({ id, runtime }, workload) {
 		if (runtime === "bun") {
 			// The warm startup table never sees the launch that writes the compile cache.
 			const { args } = workload?.scenarios[0] ?? scenarios[0];
-			const label = `Bun · ${workload ? workload.name + " · " : ""}${args[0]}`;
+			const label = `${short} · ${workload ? workload.name + " · " : ""}${args[0]}`;
 			return {
 				[`${label} · first launch`]: launch(args),
 				[`${label} · second launch`]: launch(args),
@@ -874,7 +887,7 @@ function buildCycle(built) {
 		steps.push({ args: flags, ms });
 		result[flags.length ? "unchecked" : "validated"] = ms;
 	}
-	const label = `${built.runtime === "bun" ? "Bun" : "Node.js"} · ${large.name}`;
+	const label = `${built.short} · ${large.name}`;
 	return {
 		steps,
 		[`${label} · validated`]: result.validated,
@@ -935,7 +948,7 @@ function durationRows(packages, repetitions, measure) {
 	});
 }
 
-function cacheRows(workloads) {
+function nodeCacheRows(workloads) {
 	return [
 		...durationRows(
 			crustBuilds.filter((built) => built.kind === "node"),
@@ -948,6 +961,23 @@ function cacheRows(workloads) {
 				: [],
 		),
 	];
+}
+
+function bunCacheRows(workloads) {
+	return packageModes
+		.filter(({ runtime }) => runtime === "bun")
+		.flatMap(({ kind }) => [
+			...durationRows(
+				crustBuilds.filter((built) => built.kind === kind),
+				runsPerRound,
+				cacheCycle,
+			),
+			...workloads.flatMap((mode) =>
+				mode.kind === kind && (mode.workload === large || mode.workload === openapi)
+					? durationRows(mode.packages, runsPerRound, (built) => cacheCycle(built, mode.workload))
+					: [],
+			),
+		]);
 }
 
 // These tables measure Crust alone. Do not rank them against the three-command fixtures.
@@ -963,11 +993,8 @@ function workloadReport(workloads) {
 			ms(app.p90),
 		];
 	});
-	const cache = cacheRows(workloads).map(({ name, pr, timing }) => [
-		name,
-		ms(pr),
-		ms(timing.prIqr),
-	]);
+	const cache = (measurements) =>
+		measurements.map(({ name, pr, timing }) => [name, ms(pr), ms(timing.prIqr)]);
 	return `## Crust workloads
 
 Built runtime packages, timed after warm-up. The API call uses a local fixture and a simulated response, not the network.
@@ -978,7 +1005,13 @@ ${table(["Workload", "Runtime", "Command", "median (ms)", "over floor (ms)", "p9
 
 Whole-process wall times, each sequence starting with a fresh cache. IQR is the width of the middle half of the samples.
 
-${table(["Launch or session", "median (ms)", "IQR (ms)"], cache)}
+${table(["Launch or session", "median (ms)", "IQR (ms)"], cache(nodeCacheRows(workloads)))}
+
+### Bun cache
+
+Three launches per fresh cache, without warm-up. Only the opt-in package writes the compile cache on launch 2.
+
+${table(["Launch", "median (ms)", "IQR (ms)"], cache(bunCacheRows(workloads)))}
 
 `;
 }
@@ -998,7 +1031,10 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 		pr: after,
 		...more,
 	});
-	const builds = { plain: "plain bundle", node: "`crust build`", bun: "`crust build`" };
+	const builds = {
+		plain: "plain bundle",
+		...Object.fromEntries(packageModes.map(({ kind, title }) => [kind, title])),
+	};
 	builds["bun-bytecode"] = "`crust build --bytecode`";
 	const timed = [];
 	const memory = [];
@@ -1010,7 +1046,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			timed.push(
 				row(name, "ms", before?.overFloor, after.overFloor, { timing: timing(before, after) }),
 			);
-			if (kind === "bun" && direct.scenarios.includes(scenario)) {
+			if (mode.runtime === "bun" && direct.scenarios.includes(scenario)) {
 				memory.push(row(name, "rss", before?.medianPeakRss, after.medianPeakRss));
 			}
 		}
@@ -1085,25 +1121,14 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 			notes: [
 				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Each mixed session sums sequential launches sharing one cache.`,
 			],
-			rows: cacheRows(workloads),
+			rows: nodeCacheRows(workloads),
 		},
 		{
 			title: "Bun cache",
 			notes: [
-				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Three consecutive launches without warm-up. Eligible packages write the cache on launch 2 and reuse it on launch 3.`,
+				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Three launches without warm-up. Only codeCache: true requests caching (ignored on older bases). Eligible packages write on launch 2 and reuse on launch 3.`,
 			],
-			rows: [
-				...durationRows(
-					crustBuilds.filter((built) => built.kind === "bun"),
-					runsPerRound,
-					cacheCycle,
-				),
-				...workloads.flatMap(({ runtime, packages, workload }) =>
-					runtime === "bun" && (workload === large || workload === openapi)
-						? durationRows(packages, runsPerRound, (built) => cacheCycle(built, workload))
-						: [],
-				),
-			],
+			rows: bunCacheRows(workloads),
 		},
 		{
 			title: "Build time",

@@ -760,7 +760,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		aot,
 		trim,
 		bytecode: runtime === "bun" && !aot && (options.bytecode ?? artifact === "binary"),
-		codeCache: artifact === "package" && (config.codeCache ?? true),
+		codeCache: artifact === "package" && (config.codeCache ?? runtime === "node"),
 	};
 }
 
@@ -819,7 +819,12 @@ async function buildPackageBundle(
 			runner,
 		);
 	};
-	let off = bytecode || plan.codeCache ? undefined : "crust.codeCache is false";
+	let off =
+		bytecode || plan.codeCache
+			? undefined
+			: target === "bun"
+				? "set crust.codeCache to true to enable it"
+				: "crust.codeCache is false";
 	if (off === undefined) {
 		try {
 			if (target === "node") {

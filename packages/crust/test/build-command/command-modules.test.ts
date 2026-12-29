@@ -238,7 +238,7 @@ ${kind === "man" ? 'import { man } from "crustjs/man";' : ""}
 await execute(defineCommand("ship", {version: "1.0.0"})${kind === "man" ? ".extend(man())" : ""}.action(() => {}));`,
 			});
 			await build({ cwd: dir, typecheck: false });
-			const text = readFileSync(join(dir, ".crust", "root", "bin", "_ship.cjs"), "utf8");
+			const text = readFileSync(join(dir, ".crust", "root", "bin", "ship.js"), "utf8");
 			expect(text.includes("WeakRef")).toBe(false);
 		},
 		60_000,

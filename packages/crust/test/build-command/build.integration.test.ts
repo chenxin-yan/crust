@@ -345,6 +345,7 @@ await execute(defineCommand("release-cli", { version: release })
 			bin: { "release-cli": "src/release-cli.ts" },
 			crust: {
 				artifact: "package",
+				codeCache: true,
 				define: {
 					"process.env.APP_RELEASE": "from-package-json",
 					"process.env.APP_CHANNEL": "stable",

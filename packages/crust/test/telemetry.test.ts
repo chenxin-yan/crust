@@ -199,7 +199,7 @@ it.each(["node", "bun"] as const)(
 				name: "example",
 				version: "1.0.0",
 				bin: { one: "one.ts", two: "two.ts" },
-				crust: { runtime, artifact: "package" },
+				crust: { runtime, artifact: "package", codeCache: true },
 			}),
 		);
 		writeFileSync(join(cwd, "one.ts"), "console.log(1);");

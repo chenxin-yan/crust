@@ -124,8 +124,9 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 	const bin = join(tmpDir, ".crust", "root", "bin");
 	const shipped = ["_pre.bytecode.js", "_pre.bytecode.js.jsc"];
 	/** The plain bundle, which either launcher must behave as. */
-	const plainBuild = { bunPlugins: ["./plugin.ts"], codeCache: false };
-	const plainLine = ["code cache off: crust.codeCache is false"];
+	const plainBuild = { codeCache: false };
+	const cachedBuild = { codeCache: true };
+	const plainLine = ["code cache off: set crust.codeCache to true to enable it"];
 
 	/** The bundle's first launches with a cache directory of its own: without, writing and reading the cache. */
 	const launches = (args: ReadonlyArray<string>, runtime: string) => {
@@ -196,9 +197,9 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 		});
 	};
 
-	it("caches code by default, ships bytecode on request, and prints what the plain bundle prints", async () => {
+	it("ships a plain Bun bundle by default and preserves its output with caching or bytecode", async () => {
 		const files = { "cli.ts": APP, "greet.ts": GREET, "helper.ts": HELPER };
-		expect(await buildProject(files, { crust: plainBuild })).toEqual(plainLine);
+		expect(await buildProject(files)).toEqual(plainLine);
 		// Also a bin/ directory, so the bundle's import.meta reads the same.
 		const plainDir = join(`${tmpDir}-plain`, "bin");
 		rmSync(dirname(plainDir), { recursive: true, force: true });
@@ -211,14 +212,14 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 			);
 			expect(defined(plain[7], "the run of fail").stderr).toContain("failed on purpose");
 
-			expect(await buildProject(files)).toEqual(["code cache on"]);
+			expect(await buildProject(files, { crust: cachedBuild })).toEqual(["code cache on"]);
 			expect(readdirSync(bin).toSorted()).toEqual(["_pre.cjs", "pre.js"]);
 			for (const [i, argv] of ARGVS.entries()) {
 				expect(launches(argv, requireTool("bun"))).toEqual([plain[i], plain[i], plain[i]]);
 			}
 
 			// Bytecode asked for wins over the code cache, on or off.
-			expect(await buildProject(files, { bytecode: true, crust: plainBuild })).toEqual([
+			expect(await buildProject(files, { bytecode: true, crust: cachedBuild })).toEqual([
 				"bytecode on",
 			]);
 			expect(readdirSync(bin).toSorted()).toEqual([...shipped, "pre.js"]);
@@ -302,7 +303,9 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 				expect(asImported.stdout).not.toContain("ran as main");
 				expect(asImported).toEqual(imported(plainDir, runtime));
 			}
-			expect(await buildProject(files, { validate: false })).toEqual(["code cache on"]);
+			expect(await buildProject(files, { validate: false, crust: cachedBuild })).toEqual([
+				"code cache on",
+			]);
 			for (const runtime of runtimeBuns()) {
 				const { stdout } = run(plainDir, [], runtime);
 				for (const launch of launches([], runtime)) {
@@ -392,7 +395,9 @@ console.log(JSON.stringify({
 				});
 				expect(run(bin, [], runtime), `${runtime}, minify=${minify}`).toEqual(plain);
 			}
-			expect(await buildProject(files, { validate: false, minify })).toEqual(["code cache on"]);
+			expect(await buildProject(files, { validate: false, minify, crust: cachedBuild })).toEqual([
+				"code cache on",
+			]);
 			for (const runtime of runtimeBuns()) {
 				const plain = run(plainDir, [], runtime);
 				expect(launches([], runtime), `${runtime}, minify=${minify}`).toEqual([
@@ -462,7 +467,9 @@ console.log(JSON.stringify({
 				await buildProject(files, { ...options, crust: { ...options.crust, codeCache: false } }),
 			).toEqual(plainLine);
 			cpSync(bin, plainDir, { recursive: true });
-			expect(await buildProject(files, options)).toEqual(["code cache on"]);
+			expect(
+				await buildProject(files, { ...options, crust: { ...options.crust, codeCache: true } }),
+			).toEqual(["code cache on"]);
 			cpSync(bin, cachedDir, { recursive: true });
 			expect(await buildProject(files, { ...options, bytecode: true })).toContain("bytecode on");
 			cpSync(bin, bytecodeDir, { recursive: true });
@@ -564,7 +571,7 @@ describe.skipIf(bun === null)("code cache of a Bun package", () => {
 			JSON.stringify({
 				name: "pre",
 				version: "0.1.0",
-				crust: { runtime: "bun", artifact: "package" },
+				crust: { runtime: "bun", artifact: "package", codeCache: true },
 			}),
 		);
 		writeFileSync(join(root, "later.mjs"), 'export const value = "later";\n');
