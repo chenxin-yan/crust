@@ -1,6 +1,6 @@
 {
   "include": ["**/*.ts", "**/*.tsx"],
-  "exclude": ["dist", "src/worker", "worker-configuration.d.ts"],
+  "exclude": ["dist", "src/worker"],
   "references": [{ "path": "./src/worker" }],
   "compilerOptions": {
     "strict": true,

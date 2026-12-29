@@ -6,11 +6,11 @@ import { z } from "zod";
 
 import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
-import { track } from "../src/lib/analytics";
-import { collect } from "../src/lib/collector";
+import { publishedPages } from "../docs-pages";
+import { collect } from "../src/collector";
 
 const origin = "https://crustjs.com";
-const pages = new Set(["/docs"]);
+const catalogs = [new Set(["/docs"])];
 const feedback = { locale: "ja", action: { event: "docs_feedback", helpful: true, page: "/docs" } };
 const command = {
 	event: "command_finished",
@@ -44,6 +44,7 @@ function receive(
 	token = "test",
 	success = true,
 	headers: Record<string, string> = {},
+	pages = catalogs,
 ) {
 	const body = typeof data === "string" ? data : JSON.stringify(data);
 	const request = new Request(origin + "/api/telemetry", {
@@ -71,6 +72,17 @@ function forwardedEvent([, init]: Parameters<typeof fetch>) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("only accepts POST requests to the telemetry endpoint", async () => {
+	const allow = vi.fn(async () => true);
+	const bindings = { token: "test", allow, waitUntil };
+	const wrongPath = new Request(origin + "/api/other", { method: "POST" });
+	expect((await collect(wrongPath, bindings, catalogs)).status).toBe(404);
+	const get = await collect(new Request(origin + "/api/telemetry"), bindings, catalogs);
+	expect(get.status).toBe(405);
+	expect(get.headers.get("Allow")).toBe("POST");
+	expect(allow).not.toHaveBeenCalled();
+});
 
 it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
@@ -111,7 +123,7 @@ it("sends one new, unlinked US event per accepted request without browser metada
 			},
 		},
 	]);
-	expect(events[0].distinct_id).not.toBe(events[1].distinct_id);
+	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
 });
 
 it("accepts cancellations before planning and distinguishes install copies and the star link", async () => {
@@ -143,6 +155,53 @@ const selection = {
 	selected_page: "/docs",
 	selected_position: 1,
 };
+
+it("accepts live and incoming pages without combining their search results", async () => {
+	const xml = `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+		<url><loc>https://crustjs.com/docs</loc></url>
+		<url><loc>https://crustjs.com/docs/old</loc></url>
+		<url><loc>https://crustjs.com/docs/removed</loc></url>
+		<url><loc>https://other.example/docs/private</loc></url>
+		<url><loc>https://crustjs.com/es/docs/old</loc></url>
+		<url><loc>https://crustjs.com/docs/private?key=value</loc></url>
+	</urlset>`;
+	vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(xml)));
+	const published = new Set(await publishedPages());
+	expect(published).toEqual(new Set(["/docs", "/docs/old", "/docs/removed"]));
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const sites = [new Set(["/docs", "/docs/new"]), published];
+	const post = (action: unknown) => receive({ locale: "en", action }, "test", true, {}, sites);
+	for (const page of ["/docs/old", "/docs/removed", "/docs/new"]) {
+		expect((await post({ ...feedback.action, page })).status).toBe(204);
+	}
+	expect((await post({ ...selection, result_count: 3, selected_page: "/docs/old" })).status).toBe(
+		204,
+	);
+	expect((await post({ ...selection, result_count: 3, selected_page: "/docs/new" })).status).toBe(
+		400,
+	);
+	expect((await post({ ...selection, result_count: 4 })).status).toBe(400);
+	expect((await post({ ...feedback.action, page: "/docs/private" })).status).toBe(400);
+	expect(send).toHaveBeenCalledTimes(4);
+});
+
+it("stops deployment instead of silently dropping the published allowlist", async () => {
+	vi.stubGlobal(
+		"fetch",
+		vi
+			.fn()
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockResolvedValueOnce(new Response("<urlset/>"))
+			.mockResolvedValueOnce(
+				new Response(`<urlset><url><loc>https://crustjs.com/docs</loc></url>
+					<url><loc>https://crustjs.com/docs/modules/au`),
+			),
+	);
+	await expect(publishedPages()).rejects.toThrow("503");
+	await expect(publishedPages()).rejects.toThrow("Missing published docs");
+	await expect(publishedPages()).rejects.toThrow(/unclosed xml tag/i);
+});
 
 it.each(["package", "binary"] as const)(
 	"accepts the CLI's actual %s preview after a cache fallback",
@@ -417,29 +476,4 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 	expect(events[0]?.properties).toEqual(privacy);
 	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
 	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
-});
-
-it("omits the browser URL, cookies and search text and respects browser privacy signals", () => {
-	const send = vi.fn<typeof fetch>().mockRejectedValue(new Error("offline"));
-	vi.stubGlobal("fetch", send);
-	vi.stubGlobal("location", new URL(origin + "/es/docs?key=secret"));
-	vi.stubGlobal("navigator", {});
-	const search = { event: "search_completed", result_count: 0, selected: false } as const;
-	track(search);
-	expect(send).toHaveBeenCalledWith(
-		"/api/telemetry",
-		expect.objectContaining({
-			credentials: "omit",
-			referrerPolicy: "no-referrer",
-			body: JSON.stringify({ locale: "es", action: search }),
-		}),
-	);
-	vi.stubGlobal("navigator", { doNotTrack: "1" });
-	track(search);
-	vi.stubGlobal("navigator", { globalPrivacyControl: true });
-	track(search);
-	vi.stubGlobal("navigator", {});
-	vi.stubGlobal("location", new URL("https://preview.example/"));
-	track(search);
-	expect(send).toHaveBeenCalledTimes(1);
 });

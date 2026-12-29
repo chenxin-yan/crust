@@ -1,0 +1,35 @@
+name: Deploy telemetry
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/telemetry/**"
+      # Only English filenames and the locale list feed the allowlist.
+      - "apps/docs/content/docs/**/*.mdx"
+      - "!apps/docs/content/docs/**/*.*.mdx"
+      - "apps/docs/gt.config.json"
+      - "packages/crust/**"
+      - "package.json"
+      - "mise.toml"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "tsconfig.base.json"
+      - "build-constant.d.ts"
+      - "vite.config.ts"
+      - "vite.shared.ts"
+      - ".github/workflows/deploy.yml"
+      - ".github/workflows/deploy-telemetry.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: $/.github/workflows/deploy.yml
+    with:
+      app: telemetry
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

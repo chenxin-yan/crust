@@ -1,0 +1,57 @@
+name: Deploy Worker
+
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && (inputs.app == 'docs' || inputs.app == 'telemetry')
+    concurrency:
+      group: deploy-${{ inputs.app }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Docs follow the published commit, even on a rerun. Telemetry follows main.
+          ref: ${{ inputs.app == 'telemetry' && 'refs/heads/main' || github.sha }}
+          persist-credentials: false
+          # Fumadocs reads each page's last modification date for the sitemap.
+          fetch-depth: 0
+
+      - name: Setup runtimes
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          install_args: bun node pnpm
+          cache: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check, test and build the Worker
+        working-directory: apps/${{ inputs.app }}
+        run: |
+          pnpm check:types
+          pnpm test --run
+          pnpm run build:deploy
+
+      - name: Deploy to Cloudflare
+        working-directory: apps/${{ inputs.app }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: pnpm run deploy:built

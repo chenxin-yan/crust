@@ -1,9 +1,7 @@
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
 import { z } from "zod";
 
-import type { telemetryBindings } from "@/worker/bindings.server";
-
-import { i18n } from "./locales";
+import gt from "../../docs/gt.config.json" with { type: "json" };
 
 const cliFault = z.strictObject({
 	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
@@ -12,7 +10,7 @@ const cliFault = z.strictObject({
 	column: z.int().positive().max(10_000_000),
 });
 const version = z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,4}$/);
-const locale = z.enum(i18n.languages);
+const locale = z.enum([gt.defaultLocale, ...gt.locales]);
 const page = z.string().max(150);
 const docs = z.union([
 	z.strictObject({
@@ -195,7 +193,7 @@ const payload = z.union([
 
 // Bound the actual input, including requests with no Content-Length.
 async function readEvent(request: Request) {
-	const reader = request.body?.getReader();
+	const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = request.body?.getReader();
 	if (!reader) {
 		return null;
 	}
@@ -216,13 +214,23 @@ async function readEvent(request: Request) {
 	}
 }
 
-type TelemetryBindings = ReturnType<typeof telemetryBindings>;
+type TelemetryBindings = {
+	token: string | undefined;
+	allow: (key: string) => Promise<boolean>;
+	waitUntil: (task: Promise<unknown>) => void;
+};
 
 export async function collect(
 	request: Request,
 	{ token, allow, waitUntil }: TelemetryBindings,
-	pages: ReadonlySet<string>,
+	catalogs: ReadonlyArray<ReadonlySet<string>>,
 ) {
+	if (new URL(request.url).pathname !== "/api/telemetry") {
+		return new Response(null, { status: 404 });
+	}
+	if (request.method !== "POST") {
+		return new Response(null, { status: 405, headers: { Allow: "POST" } });
+	}
 	if (!token || request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") {
 		return new Response(null, { status: 204 });
 	}
@@ -246,13 +254,16 @@ export async function collect(
 	const send = sender(token, waitUntil);
 	if ("action" in data) {
 		const { action } = data;
-		if ("page" in action && action.page !== "/" && !pages.has(action.page)) {
-			return new Response(null, { status: 400 });
-		}
-		if (
-			action.event === "search_completed" &&
-			(action.result_count > pages.size || (action.selected && !pages.has(action.selected_page)))
-		) {
+		// One site version must account for the whole action, including the result count.
+		const valid = catalogs.some((pages) => {
+			if (action.event === "search_completed") {
+				return (
+					action.result_count <= pages.size && (!action.selected || pages.has(action.selected_page))
+				);
+			}
+			return !("page" in action) || action.page === "/" || pages.has(action.page);
+		});
+		if (!valid) {
 			return new Response(null, { status: 400 });
 		}
 		const { event, ...properties } = action;

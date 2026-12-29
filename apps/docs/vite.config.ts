@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
@@ -15,6 +16,9 @@ import { landingTwoslash } from "./vite/landing-twoslash.ts";
 export default defineConfig(({ mode }) => ({
 	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
 	test: {
+		...(mode === "prerender"
+			? { include: ["test/prerender.test.ts"] }
+			: { exclude: [...configDefaults.exclude, "test/prerender.test.ts"] }),
 		tags: testTags,
 		env: testEnv,
 		// The fumadocs-mdx plugin compiles a page with source.config.ts and its remark plugins, and lists
@@ -45,11 +49,10 @@ export default defineConfig(({ mode }) => ({
 			},
 		},
 	},
-	// `vp test` (mode "test") imports site modules directly and compiles the docs collection like the
-	// site; the Cloudflare and TanStack Start plugins serve only dev and build.
+	// Both Vitest modes import modules directly. Only dev and build need the site plugins.
 	plugins: lazyPlugins(() => [
 		fumadocsMdx(),
-		...(mode === "test"
+		...(mode === "test" || mode === "prerender"
 			? []
 			: [
 					{
@@ -86,7 +89,7 @@ export default defineConfig(({ mode }) => ({
 			},
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
-				command: "vp build && bun check-links.mjs",
+				command: "vp build && vp test run --mode prerender",
 				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
