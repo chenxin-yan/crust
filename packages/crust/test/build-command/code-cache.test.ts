@@ -19,42 +19,46 @@ import { join } from "node:path";
 
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
-import { installCodeCacheLauncher, toScriptBody } from "../../src/code-cache.ts";
+import {
+	installCodeCacheLauncher,
+	readImportMetaFromLauncher,
+	toScriptBody,
+} from "../../src/code-cache.ts";
 import { defined } from "../support/helpers.ts";
 
 describe("toScriptBody", () => {
 	it.each([
-		`eval('import("node:os")')`,
+		`eval("typeof arguments")`,
+		`function read() { return () => (eval)("arguments"); }`,
+		String.raw`\u0065val("1")`,
+	])(
+		"keeps a plain bundle for a direct eval, which would see the launcher's scope: %s",
+		(source) => {
+			expect(toScriptBody(source)).toEqual({ reason: "it calls eval directly" });
+			expect(readImportMetaFromLauncher(source)).toEqual({ reason: "it calls eval directly" });
+		},
+	);
+
+	it.each([
 		`(0, eval)('import("node:os")')`,
-		`new Function('return import("node:os")')()`,
-		`new globalThis.Function('s', 'return import(s)')('node:os')`,
-		`const F = Function; new F('s', 'return import(s)')('node:os')`,
+		`new Function("specifier", "return import(specifier)")("node:os")`,
+		`globalThis.Function("s", "return import(s)")("node:os")`,
+		"globalThis['Function'](`return import(${name})`)()",
 		`Function.call(null, 'return import("node:os")')()`,
-		`obj[eval]`,
-		String.raw`const F = Func\u0074ion;`,
-		String.raw`const F = \u{46}unction;`,
-		String.raw`globalThis["\x46unction"]`,
-		String.raw`globalThis["e\u0076al"]`,
-		String.raw`globalThis["ev\al"]`,
-		`globalThis["Func\\\ntion"]`,
-		`globalThis.Function.prototype`,
-		`globalThis.// receiver\nFunction.prototype`,
-		`const { Function: F } = globalThis; F('return import("node:os")')()`,
-		`const F = global["Function"]; new F('return import("node:os")')()`,
-		`const g = globalThis; const F = g.Function; F('return import("node:os")')()`,
-		`const token = { Function }; token.Function('return import("node:os")')()`,
-		`let t = {}; t = globalThis; const F = t.Function;`,
-		`const t = {}; function capture(t) { return t.Function; } capture(globalThis);`,
-		`globalThis["Function"]('return import("node:os")')()`,
-	])("keeps a plain bundle for code the launcher cannot rewrite: %s", (source) => {
-		expect(toScriptBody(source)).toEqual({ reason: "it references eval or Function" });
+		`(globalThis?.Function)('return import("node:os")')()`,
+		String.raw`new Function("return\timport('node:os')")()`,
+	])("keeps a plain bundle for an import() it passes to eval or Function: %s", (source) => {
+		expect(toScriptBody(source)).toEqual({ reason: "it passes an import to eval or Function" });
 	});
 
-	it("keeps the cache for data properties named Function or eval", () => {
-		const source = `const token = { Function: 26, eval: 27, Literal: 28 };
-			const runtime = globalThis;
-			console.log(runtime.Bun, runtime.token, token.Literal, token.Function, token["eval"], await import("node:os"));`;
-		expect(toScriptBody(source)).toMatchObject({ hasDynamicImport: true });
+	it.each([
+		`new Function("a", "return a")(1); await import("node:os");`,
+		`const F = Function; F("")();`,
+		`new Function("return 'important'")()`,
+		`(0, eval)("typeof arguments"); eval?.("1"); globalThis.eval("2");`,
+		`const token = { Function: 26, eval: 27 }; console.log(token.Function, "import(x)");`,
+	])("keeps the cache for other uses of eval and Function: %s", (source) => {
+		expect(toScriptBody(source)).toHaveProperty("body");
 	});
 
 	it("reserves escaped helper names even when no imports need rewriting", () => {
@@ -67,10 +71,6 @@ describe("toScriptBody", () => {
 		expect(toScriptBody("__crustImport[await import('node:os')];")).toMatchObject({
 			body: expect.stringContaining("__crustImport[await __crustImport1('node:os')]"),
 		});
-	});
-
-	it("keeps the cache for ordinary prototype reads", () => {
-		expect(toScriptBody("const proto = Function.prototype;")).toHaveProperty("body");
 	});
 
 	it("wraps a bundle that compiles as a script and names why any other cannot be one", () => {
@@ -440,16 +440,23 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(inspect().twin).toBe(true);
 	});
 
-	it("resolves imports in code generated indirectly at runtime on cold and cached starts", async () => {
+	it("runs generated code, warning only when it imports in a way the build cannot see", async () => {
 		const { bin, inspect, run } = await install(
-			`const load = (() => {}).constructor("name", "return import(name)");
-console.log((await load("./later.mjs")).value);`,
+			`const sum = new Function("a", "b", "return a + b")(1, (0, eval)("2"));
+const F = Function;
+const loaded = process.argv[2] === "import" ? (await F("s", "return import(s)")("./later.mjs")).value : "none";
+console.log(sum, loaded);`,
 		);
 		writeFileSync(join(bin, "..", "later.mjs"), 'export const value = "loaded";');
 		for (let i = 0; i < 3; i++) {
-			expect(run()).toMatchObject({ status: 0, stdout: "loaded\n" });
+			expect(run()).toMatchObject({ status: 0, stdout: "3 none\n", stderr: "" });
 		}
 		expect(inspect().twin).toBe(true);
+		expect(run(["import"])).toMatchObject({
+			status: 0,
+			stdout: "3 loaded\n",
+			stderr: expect.stringContaining("vm.USE_MAIN_CONTEXT_DEFAULT_LOADER"),
+		});
 	});
 
 	it("caches bundles that call dynamic import() and resolves specifiers relative to the launcher", async () => {
