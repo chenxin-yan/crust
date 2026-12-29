@@ -479,6 +479,7 @@ function environment(mode = {}) {
 	for (const name of [
 		"BENCH_SAMPLES_OUT",
 		"BUN_OPTIONS",
+		"BUN_INSPECT_PRELOAD",
 		"NODE_COMPILE_CACHE",
 		"NODE_DISABLE_COMPILE_CACHE",
 		"NODE_ENV",
@@ -805,19 +806,29 @@ function elapsed(run) {
 	return performance.now() - start;
 }
 
-function cacheCycle({ id }, workload) {
+function cacheCycle({ id, runtime }, workload) {
 	const home = mkdtempSync(join(dist, "cold-"));
 	const env = environment({ env: { XDG_CACHE_HOME: home, LOCALAPPDATA: home } });
 	const file = join(crustBuildBin(id), "bench.js");
 	const launch = (args) =>
 		elapsed(() =>
-			execFileSync(executables.node, [file, ...args], {
+			execFileSync(executables[runtime], [file, ...args], {
 				env,
 				stdio: ["ignore", "ignore", "inherit"],
 				timeout: 10_000,
 			}),
 		);
 	try {
+		if (runtime === "bun") {
+			// The warm startup table never sees the launch that writes the compile cache.
+			const { args } = workload?.scenarios[0] ?? scenarios[0];
+			const label = `Bun · ${workload ? workload.name + " · " : ""}${args[0]}`;
+			return {
+				[`${label} · first launch`]: launch(args),
+				[`${label} · second launch`]: launch(args),
+				[`${label} · third launch`]: launch(args),
+			};
+		}
 		if (workload) {
 			const steps = workload.session.map(({ args }) => ({ args, ms: launch(args) }));
 			const total = steps.reduce((sum, step) => sum + step.ms, 0);
@@ -1074,6 +1085,24 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Each mixed session sums sequential launches sharing one cache.`,
 			],
 			rows: cacheRows(workloads),
+		},
+		{
+			title: "Bun cache",
+			notes: [
+				`Median wall time · ${rounds * runsPerRound} fresh caches per workload and checkout. Three consecutive launches without warm-up. Eligible packages write the cache on launch 2 and reuse it on launch 3.`,
+			],
+			rows: [
+				...durationRows(
+					crustBuilds.filter((built) => built.kind === "bun"),
+					runsPerRound,
+					cacheCycle,
+				),
+				...workloads.flatMap(({ runtime, packages, workload }) =>
+					runtime === "bun" && (workload === large || workload === openapi)
+						? durationRows(packages, runsPerRound, (built) => cacheCycle(built, workload))
+						: [],
+				),
+			],
 		},
 		{
 			title: "Build time",
