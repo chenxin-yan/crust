@@ -35,6 +35,8 @@ const report = (
 		"50 in one .add()": wide,
 		"60 Contexts in one call": 1000,
 		"60 Extensions in one call": 1000,
+		"100 commands, run() each": 20_000,
+		"200 commands, run() each": 40_000,
 		"100 scoped commands": 20_000,
 		"200 scoped commands": 40_000,
 		OpenAPI: 30_000,
@@ -112,6 +114,9 @@ describe("type performance report", () => {
 		expect(recipes.match(/^void run\(app, \[/gm)).toHaveLength(5);
 		expect(recipes).toContain('void at(app, ["cmd-0", "n-0"]);');
 
+		const each = generateConsumerSource(10, false, false, false, "direct", 10);
+		expect(new Set(each.match(/^void run\(app, \["command-\d+"\]/gm))).toHaveLength(10);
+
 		const legacy = generateConsumerSource(10, false, false, false, "methods");
 		expect(legacy.match(/^void app\.run\(\[/gm)).toHaveLength(5);
 		expect(legacy).toContain('void app.at(["cmd-0", "n-0"]);');
@@ -183,7 +188,7 @@ describe("type performance report", () => {
 				title: "Type checking",
 				notes: [
 					expect.stringContaining("TypeScript "),
-					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `OpenAPI` (TS2305).",
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 commands, run() each` (TS2305), `200 commands, run() each` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `OpenAPI` (TS2305).",
 				],
 				rows: [
 					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
@@ -193,6 +198,8 @@ describe("type performance report", () => {
 					{ name: "Instantiations · 50 in one .add()", unit: "count", pr: counted },
 					{ name: "Instantiations · 60 Contexts in one call", unit: "count", pr: counted },
 					{ name: "Instantiations · 60 Extensions in one call", unit: "count", pr: counted },
+					{ name: "Instantiations · 100 commands, run() each", unit: "count", pr: counted },
+					{ name: "Instantiations · 200 commands, run() each", unit: "count", pr: counted },
 					{ name: "Instantiations · 100 scoped commands", unit: "count", pr: counted },
 					{ name: "Instantiations · 200 scoped commands", unit: "count", pr: counted },
 					{ name: "Instantiations · OpenAPI", unit: "count", pr: counted },
@@ -205,6 +212,12 @@ describe("type performance report", () => {
 				expect(pr, name).toBeGreaterThan(previous);
 				previous = pr;
 			}
+			// Twice the commands, Contexts and calls: about 2.3 times the work, and 2.8 when checking a
+			// path costs an instantiation per command.
+			const [run100 = 0, run200 = Infinity] = area.rows
+				.filter(({ name }) => name.endsWith("run() each"))
+				.map(({ pr }) => pr);
+			expect(run200 / run100).toBeLessThan(2.5);
 
 			// A head that cannot compile is no measurement.
 			const failed = await compare(built, broken);

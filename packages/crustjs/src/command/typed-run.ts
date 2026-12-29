@@ -142,6 +142,8 @@ type CommandPathContinuations<
 
 // Whether `Path` is one of `CommandPath<Tree>`, answered by stepping through the tree: building
 // that union to relate one path against it costs every path of the application on each call.
+// `Child` is inferred because a second `Tree[Head]` costs one instantiation per sibling command on
+// each path.
 type PathInTree<
 	Path extends ReadonlyArray<string>,
 	Tree extends object,
@@ -152,8 +154,8 @@ type PathInTree<
 		? true
 		: Path extends readonly [infer Head extends string, ...infer Tail extends ReadonlyArray<string>]
 			? Head extends keyof Tree
-				? Tree[Head] extends CommandShape
-					? PathInTree<Tail, Tree[Head]["children"], readonly [...Depth, unknown]>
+				? Tree[Head] extends infer Child extends CommandShape
+					? PathInTree<Tail, Child["children"], readonly [...Depth, unknown]>
 					: false
 				: false
 			: true;
