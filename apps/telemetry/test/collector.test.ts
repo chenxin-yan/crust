@@ -192,10 +192,15 @@ it("stops deployment instead of silently dropping the published allowlist", asyn
 		vi
 			.fn()
 			.mockResolvedValueOnce(new Response(null, { status: 503 }))
-			.mockResolvedValueOnce(new Response("<urlset/>")),
+			.mockResolvedValueOnce(new Response("<urlset/>"))
+			.mockResolvedValueOnce(
+				new Response(`<urlset><url><loc>https://crustjs.com/docs</loc></url>
+					<url><loc>https://crustjs.com/docs/modules/au`),
+			),
 	);
 	await expect(publishedPages()).rejects.toThrow("503");
 	await expect(publishedPages()).rejects.toThrow("Missing published docs");
+	await expect(publishedPages()).rejects.toThrow(/unclosed xml tag/i);
 });
 
 it.each(["package", "binary"] as const)(

@@ -17,8 +17,8 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.3",
-    "@oozcitak/dom": "3.0.1",
     "@types/node": "^26.6.12",
+    "@xmldom/xmldom": "0.9.12",
     "crustjs": "workspace:*",
     "fumadocs-core": "16.20.6",
     "typescript": "catalog:",

@@ -1,7 +1,7 @@
 import { globSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { DOMParser } from "@oozcitak/dom";
+import { DOMParser, onWarningStopParsing } from "@xmldom/xmldom";
 import { createGetUrl, getSlugs } from "fumadocs-core/source";
 
 // Resolve public URLs from filenames, without compiling MDX or loading the docs router.
@@ -25,7 +25,8 @@ export async function publishedPages() {
 	if (!response.ok) {
 		throw new Error(`Published sitemap returned ${response.status}`);
 	}
-	const document = new DOMParser().parseFromString(await response.text(), "application/xml");
+	const parser = new DOMParser({ onError: onWarningStopParsing });
+	const document = parser.parseFromString(await response.text(), "application/xml");
 	const pages = new Set<string>();
 	for (const loc of document.getElementsByTagName("loc")) {
 		const url = new URL(loc.textContent ?? "");
