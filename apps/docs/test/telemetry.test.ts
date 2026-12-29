@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { BuildMeasurements } from "../../../packages/crust/src/measurements.ts";
 import { measureCommand, usageTelemetry } from "../../../packages/crust/src/telemetry.ts";
 import { track } from "../src/lib/analytics";
-import { collect } from "../src/lib/collector";
+import { collect } from "../telemetry/collector";
 
 const origin = "https://crustjs.com";
 const pages = new Set(["/docs"]);
@@ -71,6 +71,17 @@ function forwardedEvent([, init]: Parameters<typeof fetch>) {
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("only accepts POST requests to the telemetry endpoint", async () => {
+	const allow = vi.fn(async () => true);
+	const bindings = { token: "test", allow, waitUntil };
+	const wrongPath = new Request(origin + "/api/other", { method: "POST" });
+	expect((await collect(wrongPath, bindings, pages)).status).toBe(404);
+	const get = await collect(new Request(origin + "/api/telemetry"), bindings, pages);
+	expect(get.status).toBe(405);
+	expect(get.headers.get("Allow")).toBe("POST");
+	expect(allow).not.toHaveBeenCalled();
+});
 
 it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());

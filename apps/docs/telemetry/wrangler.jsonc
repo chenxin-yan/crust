@@ -1,0 +1,21 @@
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "crust-telemetry",
+  "main": "index.ts",
+  "minify": true,
+  "compatibility_date": "2026-02-17",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "dependencies_instrumentation": { "enabled": false },
+  // Invocation logs can contain client IPs.
+  "observability": { "enabled": false },
+  "ratelimits": [
+    {
+      "name": "TELEMETRY_LIMIT",
+      "namespace_id": "731094",
+      "simple": { "limit": 60, "period": 60 },
+    },
+  ],
+  "routes": [{ "pattern": "crustjs.com/api/telemetry", "zone_name": "crustjs.com" }],
+}

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { globSync, readFileSync, statSync } from "node:fs";
+import { globSync, readFileSync, statSync, writeFileSync } from "node:fs";
 
 import { i18n, localeFromPath, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
 import { absoluteUrl, siteConfig } from "./src/lib/seo.ts";
@@ -76,3 +76,10 @@ for (const { path, url } of links) {
 if (broken.size) {
 	throw new Error(`Broken docs links:\n${[...broken].join("\n")}`);
 }
+
+// The collector checks canonical English page paths without loading the docs router.
+const docs = [...pages.keys()].filter((path) => path === "/docs" || path.startsWith("/docs/"));
+writeFileSync(
+	"dist/telemetry-pages.txt",
+	docs.toSorted((a, b) => a.localeCompare(b, "en")).join("\n"),
+);

@@ -38,10 +38,16 @@ Wait for the latest release refresh and **CI passed**, including **Docs build**,
 
 ## Telemetry
 
-See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](src/lib/collector.ts).
+See the [CLI notice](content/docs/modules/crust.mdx#telemetry), [website notice](src/routes/%7B-%24lang%7D/privacy.tsx) and [accepted events](telemetry/collector.ts).
 
-**First rollout:** deploy the collector and notices from the reviewed release checkout before publishing the CLIs. The normal release workflow deploys docs afterward.
+`crust-telemetry` handles `crustjs.com/api/telemetry` before the `crust-docs` custom domain. The docs build generates its page allowlist and dry-runs Wrangler. Run `pnpm -C apps/docs run deploy` to build and deploy both Workers, collector first.
 
-Deploying with `POSTHOG_PROJECT_TOKEN` set enables forwarding. Use a project token, never a personal key. Remove the secret to stop forwarding.
+**First rollout:** grant the deploy token Workers Routes Edit for `crustjs.com`. Set the PostHog project token (never a personal key) on the new Worker before switching traffic:
 
-Before deployment, verify IP discard, retention, access and rate limits. Keep automatic source retrieval off. Test with delivery intercepted. Get approval before uploading source maps or enabling notifications.
+```sh
+pnpm -C apps/docs exec wrangler secret put POSTHOG_PROJECT_TOKEN --config telemetry/wrangler.jsonc
+```
+
+Verify the route before removing the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Deploy collector schema changes before publishing CLIs that require them: the release workflow deploys both Workers after npm publication.
+
+Verify IP discard, retention, access and rate limits. Keep invocation logs and automatic source retrieval off. Test with delivery intercepted. Get approval before uploading source maps or enabling notifications.

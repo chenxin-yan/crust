@@ -1,9 +1,7 @@
 import { BUN_TARGET_NAMES, NODE_TARGET_NAMES } from "@crustjs/cli/metadata";
 import { z } from "zod";
 
-import type { telemetryBindings } from "@/worker/bindings.server";
-
-import { i18n } from "./locales";
+import { i18n } from "../src/lib/locales";
 
 const cliFault = z.strictObject({
 	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
@@ -195,7 +193,7 @@ const payload = z.union([
 
 // Bound the actual input, including requests with no Content-Length.
 async function readEvent(request: Request) {
-	const reader = request.body?.getReader();
+	const reader: ReadableStreamDefaultReader<Uint8Array> | undefined = request.body?.getReader();
 	if (!reader) {
 		return null;
 	}
@@ -216,13 +214,23 @@ async function readEvent(request: Request) {
 	}
 }
 
-type TelemetryBindings = ReturnType<typeof telemetryBindings>;
+type TelemetryBindings = {
+	token: string | undefined;
+	allow: (key: string) => Promise<boolean>;
+	waitUntil: (task: Promise<unknown>) => void;
+};
 
 export async function collect(
 	request: Request,
 	{ token, allow, waitUntil }: TelemetryBindings,
 	pages: ReadonlySet<string>,
 ) {
+	if (new URL(request.url).pathname !== "/api/telemetry") {
+		return new Response(null, { status: 404 });
+	}
+	if (request.method !== "POST") {
+		return new Response(null, { status: 405, headers: { Allow: "POST" } });
+	}
 	if (!token || request.headers.get("Sec-GPC") === "1" || request.headers.get("DNT") === "1") {
 		return new Response(null, { status: 204 });
 	}

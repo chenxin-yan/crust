@@ -166,8 +166,11 @@ it("checks prerendered links, fragments, canonical URLs, titles and search index
 			join(root, "docs/index.html"),
 			head("/docs", "Docs") + '<h1 id="intro">Intro</h1>',
 		);
-		await mkdir(join(root, "ja"));
+		await mkdir(join(root, "docs/guide"));
+		await writeFile(join(root, "docs/guide/index.html"), head("/docs/guide", "Guide"));
+		await mkdir(join(root, "ja/docs"), { recursive: true });
 		await writeFile(join(root, "ja/index.html"), head("/ja", "Home"));
+		await writeFile(join(root, "ja/docs/index.html"), head("/ja/docs", "Docs"));
 		const check = async (html: string) => {
 			await writeFile(join(root, "index.html"), html);
 			return spawnSync("bun", [fileURLToPath(new URL("../check-links.mjs", import.meta.url))], {
@@ -195,6 +198,9 @@ it("checks prerendered links, fragments, canonical URLs, titles and search index
 			home + '<a href="/docs#intro">Intro</a><a href="/docs/#intro">Intro</a>',
 		);
 		expect(valid.status, valid.stderr).toBe(0);
+		expect(await readFile(join(cwd, "dist/telemetry-pages.txt"), "utf8")).toBe(
+			"/docs\n/docs/guide",
+		);
 
 		await rm(join(root, "api/search/es.json"));
 		const missing = await check(home);

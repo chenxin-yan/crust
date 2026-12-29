@@ -82,11 +82,13 @@ export default defineConfig(({ mode }) => ({
 			...toolingTasks,
 			"check:types:task": {
 				...toolingTasks["check:types:task"],
+				command: "tsc --noEmit && tsc --noEmit -p telemetry",
 				dependsOn: [upstreamBuild, "cf-typegen"],
 			},
 			// The site build (prerender) and dev server always run fresh.
 			"build:task": {
-				command: "vp build && bun check-links.mjs",
+				command:
+					"vp build && bun check-links.mjs && wrangler deploy --dry-run --config telemetry/wrangler.jsonc",
 				dependsOn: [upstreamBuild, "cf-typegen"],
 				cache: false,
 			},
