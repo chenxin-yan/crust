@@ -316,6 +316,20 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 		}
 	}, 120_000);
 
+	it("rewrites import.meta expressions but not literals on cold and cached launches", async () => {
+		const files = {
+			"cli.ts": 'console.log(import.meta.file, "import.meta.file", /import.meta/.source);',
+		};
+		expect(await buildProject(files, { validate: false })).toEqual(["code cache on"]);
+		for (const launch of launches([], requireTool("bun"))) {
+			expect(launch).toEqual({
+				stdout: "pre.js import.meta.file import.meta\n",
+				stderr: "",
+				status: 0,
+			});
+		}
+	});
+
 	it("reads import.meta from the launcher through a bundle's binding of the same name, on every Bun", async () => {
 		const files = {
 			"cli.ts":

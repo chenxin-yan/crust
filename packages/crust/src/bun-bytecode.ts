@@ -3,16 +3,16 @@ import { mkdtemp, readdir, readFile, rename, rm, writeFile } from "node:fs/promi
 import { basename, dirname, join } from "node:path";
 
 import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
-import { parse } from "acorn";
 
 import { runBuildProcess } from "./bundle.ts";
 import {
 	cacheDirectorySource,
 	compileAsFunctionBody,
+	needsBindingCheck,
 	readImportMetaFromLauncher,
 	scriptErrorReason,
 } from "./code-cache.ts";
-import { readBunBuiltins } from "./compilers.ts";
+import { evaluateWithRunner, readBunBuiltins } from "./compilers.ts";
 import type { BuildRunner } from "./compilers.ts";
 
 type WrappedBundle = {
@@ -25,45 +25,62 @@ type WrappedBundle = {
 };
 
 /**
- * The bundle Bun wrote at `bundlePath` as a function its launcher calls, or why it cannot be one
- * ({@link compileAsFunctionBody}). The function takes the launcher's `import.meta` and the bindings
- * of the bundle's static imports of Bun's built-ins, which the launcher imports: only a real import
- * gives a built-in's default export and namespace, and fails before any code runs when an export is
- * missing. An import of a package stays where it is and fails to compile, since its bindings can
- * change after the launcher has read them.
+ * Most built CLIs need only import.meta rewritten. Use the selected Bun's parser on the
+ * finished bundle, after it has resolved each module's import.meta.main. Leave binding
+ * checks, static imports and unminified source to the lossless syntax-tree rewrite.
  */
+async function launcherBody(
+	code: string,
+	bundlePath: string,
+	runner: BuildRunner,
+	minify: boolean,
+) {
+	if (
+		minify &&
+		code.includes("import.meta") &&
+		!/\bimport\b(?!\.meta\b)/.test(code) &&
+		!needsBindingCheck(code)
+	) {
+		const { value } = await evaluateWithRunner(
+			runner,
+			`new Bun.Transpiler({ loader: 'js', target: 'bun', minifyWhitespace: true, define: { 'import.meta': '__crustImportMeta' } }).transformSync(require('node:fs').readFileSync(process.env.CRUST_INTERNAL_BUNDLE, 'utf8'))`,
+			{ cwd: dirname(bundlePath), env: { ...runner.env, CRUST_INTERNAL_BUNDLE: bundlePath } },
+		);
+		if (value !== undefined) {
+			return { code: value, name: "__crustImportMeta", imports: [] };
+		}
+	}
+	return readImportMetaFromLauncher(code);
+}
+
+/** Keep built-in imports in the ESM launcher for their default exports, namespace identity
+ * and link errors. External packages can have live bindings, so those bundles stay plain. */
 async function wrapBundle(
 	bundlePath: string,
 	runner: BuildRunner,
+	minify: boolean,
 ): Promise<WrappedBundle | { reason: string }> {
-	const read = readImportMetaFromLauncher(await readFile(bundlePath, "utf8"));
-	if ("reason" in read) {
-		return read;
-	}
-	const output = read.code.replace(/^#![^\n]*\n/, "");
+	const output = (await readFile(bundlePath, "utf8")).replace(/^#![^\n]*\n/, "");
 	if (!output.startsWith("// @bun\n")) {
 		return { reason: "Bun did not mark the bundle as Bun code (// @bun)" };
 	}
-	let body = output.slice("// @bun\n".length);
+	const code = output.slice("// @bun\n".length);
+	const read = await launcherBody(code, bundlePath, runner, minify);
+	if ("reason" in read) {
+		return read;
+	}
+	const body = read.code;
 	const imports: Array<string> = [];
 	const names: Array<string> = [];
-	// Bun writes no static import without this keyword; acorn decides whether it is one.
-	if (body.includes("import")) {
-		const declarations = parse(body, { ecmaVersion: "latest", sourceType: "module" }).body.filter(
-			(node) => node.type === "ImportDeclaration",
-		);
-		const specifiers = new Set(declarations.map(({ source }) => String(source.value)));
-		const builtins =
-			specifiers.size === 0
-				? specifiers
-				: await readBunBuiltins(runner, dirname(bundlePath), [...specifiers]);
-		// Last first, so the positions of the ones before stay right.
-		for (const { source, specifiers: bindings, start, end } of declarations.toReversed()) {
-			if (builtins.has(String(source.value))) {
-				imports.unshift(body.slice(start, end));
-				names.unshift(...bindings.map(({ local }) => local.name));
-				body = body.slice(0, start) + body.slice(end);
+	if (read.imports.length) {
+		const specifiers = new Set(read.imports.map(({ source }) => String(source.value)));
+		const builtins = await readBunBuiltins(runner, dirname(bundlePath), [...specifiers]);
+		for (const { source, specifiers: bindings, start, end } of read.imports) {
+			if (!builtins.has(String(source.value))) {
+				return { reason: `it imports ${source.value} statically` };
 			}
+			imports.push(code.slice(start, end));
+			names.push(...bindings.map(({ local }) => local.name));
 		}
 	}
 	// The bindings of a built-in change only through this call.
@@ -87,9 +104,6 @@ async function wrapBundle(
 
 /** How a Bun package starts faster than from its plain bundle. */
 type BunLauncherKind = "bytecode" | "code cache";
-
-const COMMONJS_START =
-	"// @bun @bun-cjs\n(function(exports, require, module, __filename, __dirname) {";
 
 /**
  * Turns a Bun package's bundle into a launcher at `outfile` and a CommonJS file beside it that
@@ -124,71 +138,68 @@ export async function installBunLauncher(
 	try {
 		const bundlePath = join(workDir, basename(outfile));
 		await buildBundle(bundlePath);
-		const wrapped = await wrapBundle(bundlePath, runner);
+		const wrapped = await wrapBundle(bundlePath, runner, minify && !bytecode);
 		if ("reason" in wrapped) {
 			return wrapped.reason;
 		}
-		const wrapper = join(workDir, "wrapper.js");
-		await writeFile(wrapper, wrapped.source);
-		const outdir = join(workDir, "out");
-		const metafile = join(workDir, "meta.json");
-		try {
-			await runBuildProcess(
-				runner,
-				[
-					"build",
-					"--target",
-					"bun",
-					"--format",
-					"cjs",
-					...(bytecode ? ["--bytecode"] : []),
-					"--outdir",
-					outdir,
-					"--entry-naming",
-					bundleName,
-					`--metafile=${metafile}`,
-					// Whatever the bundle still imports is loaded at run time, as the plain bundle loads it.
-					"--external=*",
-					...(minify ? ["--minify"] : []),
-					wrapper,
-				],
-				outfile,
-				workDir,
-			);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			return `Bun did not compile it to ${bytecode ? "bytecode" : "CommonJS"} (${message.split("\n").slice(1).join(" ").trim()})`;
-		}
-		const meta = parseJsonText(await readFile(metafile, "utf8"));
-		if (
-			!isJsonObject(meta) ||
-			!isJsonObject(meta.inputs) ||
-			Object.keys(meta.inputs).length !== 1
-		) {
-			return `the ${bytecode ? "bytecode" : "CommonJS"} build bundled more than the bundle itself`;
-		}
-		const outputs = (await readdir(outdir)).toSorted();
-		if (outputs.join() !== shipped.join()) {
-			return `Bun wrote ${outputs.join(", ")} instead of ${shipped.join(" and ")}`;
-		}
-		const built = await readFile(join(outdir, bundleName), "utf8");
-		let launcher = bytecodeLauncherSource(bundleName, wrapped);
-		if (bytecode) {
+		let launcher: string;
+		if (!bytecode) {
+			// The wrapper is already CommonJS. A second build would add Bun's no-cache marker.
+			await writeFile(join(binDir, bundleName), wrapped.source);
+			const buildKey = createHash("sha256").update(wrapped.source).digest("hex").slice(0, 16);
+			launcher = codeCacheLauncherSource(command, bundleName, buildKey, wrapped);
+		} else {
+			const wrapper = join(workDir, "wrapper.js");
+			await writeFile(wrapper, wrapped.source);
+			const outdir = join(workDir, "out");
+			const metafile = join(workDir, "meta.json");
+			try {
+				await runBuildProcess(
+					runner,
+					[
+						"build",
+						"--target",
+						"bun",
+						"--format",
+						"cjs",
+						"--bytecode",
+						"--outdir",
+						outdir,
+						"--entry-naming",
+						bundleName,
+						`--metafile=${metafile}`,
+						// Whatever the bundle still imports is loaded at run time, as the plain bundle loads it.
+						"--external=*",
+						...(minify ? ["--minify"] : []),
+						wrapper,
+					],
+					outfile,
+					workDir,
+				);
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return `Bun did not compile it to bytecode (${message.split("\n").slice(1).join(" ").trim()})`;
+			}
+			const meta = parseJsonText(await readFile(metafile, "utf8"));
+			if (
+				!isJsonObject(meta) ||
+				!isJsonObject(meta.inputs) ||
+				Object.keys(meta.inputs).length !== 1
+			) {
+				return "the bytecode build bundled more than the bundle itself";
+			}
+			const outputs = (await readdir(outdir)).toSorted();
+			if (outputs.join() !== shipped.join()) {
+				return `Bun wrote ${outputs.join(", ")} instead of ${shipped.join(" and ")}`;
+			}
+			const built = await readFile(join(outdir, bundleName), "utf8");
 			if (!built.startsWith("// @bun @bytecode @bun-cjs\n")) {
 				return "Bun's bytecode build does not start with its // @bun @bytecode @bun-cjs line";
 			}
-		} else {
-			const end = built.lastIndexOf("})");
-			if (!built.startsWith(COMMONJS_START) || built.slice(end).trim() !== "})") {
-				return "Bun's CommonJS build is not one // @bun @bun-cjs function";
+			for (const name of outputs) {
+				await rename(join(outdir, name), join(binDir, name));
 			}
-			const body = `${built.slice(COMMONJS_START.length, end)}\n`;
-			await writeFile(join(outdir, bundleName), body);
-			const buildKey = createHash("sha256").update(body).digest("hex").slice(0, 16);
-			launcher = codeCacheLauncherSource(command, bundleName, buildKey, wrapped);
-		}
-		for (const name of outputs) {
-			await rename(join(outdir, name), join(binDir, name));
+			launcher = bytecodeLauncherSource(bundleName, wrapped);
 		}
 		const launcherEntry = join(workDir, "launcher.js");
 		await writeFile(launcherEntry, launcher);

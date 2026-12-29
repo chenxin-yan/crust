@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
 import { parse } from "acorn";
-import type { AnyNode, Program } from "acorn";
+import type { AnyNode, ImportDeclaration, Program } from "acorn";
 
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 
@@ -23,11 +23,10 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
-// A negative filter only: Acorn still decides every rewrite, but parsing a bundle takes most of
-// the launcher's build time. The import keyword cannot be escaped; an identifier that spells eval
-// or a launcher parameter can, with escapes of letters and `_`. Most bundles have other escapes.
-function needsSyntaxTree(code: string): boolean {
-	return /import|\beval\b|__crustImportMeta|\\u(?:\{|00(?:[46][1-9A-Fa-f]|5[\dAaFf]|7[\dAa]))/.test(
+// Acorn must check for direct eval and choose an unused parameter name in these bundles.
+// Identifiers can spell letters and "_" with Unicode escapes. Ignore e.g. ANSI and emoji escapes.
+export function needsBindingCheck(code: string): boolean {
+	return /\beval\b|__crustImportMeta|\\u(?:\{0*[0-7][\da-fA-F]\}|00(?:[46][1-9A-Fa-f]|5[\dAaFf]|7[\dAa]))/.test(
 		code,
 	);
 }
@@ -54,10 +53,18 @@ function generatesCode(callee: AnyNode | undefined): boolean {
 
 function rewriteLauncherSyntax(
 	code: string,
-	rewriteDynamicImport: boolean,
-): { code: string; metaName: string; importName: string | undefined } | { reason: string } {
-	if (!needsSyntaxTree(code)) {
-		return { code, metaName: "__crustImportMeta", importName: undefined };
+	target: "node" | "bun",
+):
+	| {
+			code: string;
+			metaName: string;
+			importName: string | undefined;
+			imports: Array<ImportDeclaration>;
+	  }
+	| { reason: string } {
+	const imports: Array<ImportDeclaration> = [];
+	if (!code.includes("import") && !needsBindingCheck(code)) {
+		return { code, metaName: "__crustImportMeta", importName: undefined, imports };
 	}
 	let program: Program;
 	try {
@@ -69,7 +76,9 @@ function rewriteLauncherSyntax(
 	}
 	// Acorn decodes escapes in identifiers, and sees imports even across comments.
 	const names = new Set<string>();
-	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
+	const edits: Array<
+		Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" | "ImportDeclaration" }>
+	> = [];
 	const pending: Array<AnyNode> = [program];
 	for (let node = pending.pop(); node; node = pending.pop()) {
 		if (node.type === "Identifier") {
@@ -80,7 +89,10 @@ function rewriteLauncherSyntax(
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
 			continue;
-		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
+		} else if (
+			(target === "node" && node.type === "ImportExpression") ||
+			(target === "bun" && node.type === "ImportDeclaration")
+		) {
 			edits.push(node);
 		} else if (
 			node.type === "CallExpression" &&
@@ -91,7 +103,7 @@ function rewriteLauncherSyntax(
 			// Its code reads the scope it is in, where a module has no arguments or launcher parameter.
 			return { reason: "it calls eval directly" };
 		} else if (
-			rewriteDynamicImport &&
+			target === "node" &&
 			(node.type === "CallExpression" || node.type === "NewExpression") &&
 			generatesCode(node.callee) &&
 			// The code is in a string, where an escape such as \n can come right before the keyword.
@@ -119,7 +131,13 @@ function rewriteLauncherSyntax(
 	let offset = 0;
 	for (const edit of edits.toSorted((a, b) => a.start - b.start)) {
 		rewritten += code.slice(offset, edit.start);
-		if (edit.type === "ImportExpression") {
+		if (edit.type === "ImportDeclaration") {
+			// Only Bun can move static imports to the launcher. Their offsets refer to the
+			// original bundle, even after an earlier import.meta has changed length.
+			imports.push(edit);
+			rewritten += ";";
+			offset = edit.end;
+		} else if (edit.type === "ImportExpression") {
 			// Replace only the keyword: the arguments can contain further imports.
 			importName ??= uniqueName(names, "__crustImport");
 			rewritten += importName;
@@ -129,14 +147,15 @@ function rewriteLauncherSyntax(
 			offset = edit.end;
 		}
 	}
-	return { code: rewritten + code.slice(offset), metaName, importName };
+	return { code: rewritten + code.slice(offset), metaName, importName, imports };
 }
 
 /**
  * `code`, a one-file bundle as Bun wrote it, with every `import.meta` in it (not a string or a
  * comment that mentions it) read from the launcher's, or why not. The function the bundle runs in
  * takes the launcher's `import.meta` as `name`, `__crustImportMeta` with the first number that
- * makes it an unused identifier, so no binding of the bundle hides it.
+ * makes it an unused identifier, so no binding of the bundle hides it. Static imports are returned
+ * separately for the Bun launcher, in source order.
  *
  * Each read keeps the value it has in the plain bundle, which is the same output of Bun:
  * - Bun has already resolved what it resolves per module (it folds an imported module's
@@ -149,12 +168,12 @@ function rewriteLauncherSyntax(
  */
 export function readImportMetaFromLauncher(
 	code: string,
-): { code: string; name: string } | { reason: string } {
-	const rewritten = rewriteLauncherSyntax(code, false);
+): { code: string; name: string; imports: Array<ImportDeclaration> } | { reason: string } {
+	const rewritten = rewriteLauncherSyntax(code, "bun");
 	if ("reason" in rewritten) {
 		return rewritten;
 	}
-	return { code: rewritten.code, name: rewritten.metaName };
+	return { code: rewritten.code, name: rewritten.metaName, imports: rewritten.imports };
 }
 
 /**
@@ -192,7 +211,7 @@ export function toScriptBody(
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
 	);
-	const read = rewriteLauncherSyntax(bundled, true);
+	const read = rewriteLauncherSyntax(bundled, "node");
 	if ("reason" in read) {
 		return read;
 	}

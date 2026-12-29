@@ -26,6 +26,26 @@ import {
 } from "../../src/code-cache.ts";
 import { defined } from "../support/helpers.ts";
 
+it("keeps Bun import positions in the original bundle across import.meta rewrites", () => {
+	const code = [
+		"const before = import.meta.url;",
+		'import { sep as __crustImportMeta } from "node:path";',
+		'console.log("import.meta", import.meta.main);',
+		'import * as fs from "node:fs";',
+	].join("\n");
+	const read = readImportMetaFromLauncher(code);
+	if ("reason" in read) {
+		throw new Error(read.reason);
+	}
+	expect(read.name).toBe("__crustImportMeta1");
+	expect(read.imports.map(({ start, end }) => code.slice(start, end))).toEqual([
+		'import { sep as __crustImportMeta } from "node:path";',
+		'import * as fs from "node:fs";',
+	]);
+	expect(read.code).toContain('console.log("import.meta", __crustImportMeta1.main);');
+	expect(read.code).not.toContain("node:");
+});
+
 describe("toScriptBody", () => {
 	it.each([
 		`eval("typeof arguments")`,
