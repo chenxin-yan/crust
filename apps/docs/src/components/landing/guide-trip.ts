@@ -254,8 +254,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			if (t < 1) {
 				const arc = 4 * t * (1 - t);
 				const ease = t * t * (3 - 2 * t);
-				const direction = returning.x > origin.x ? -1 : 1;
-				x = returning.x + (origin.x - returning.x) * ease + direction * arc * 40;
+				const dx = origin.x - returning.x;
+				const direction = dx < 0 ? -1 : 1;
+				// Narrow the arc for nearly vertical drops beside the viewport edge.
+				x = returning.x + dx * ease + arc * limit(dx / 4, -40, 40);
 				const lift = Math.min(150, Math.max(0, origin.y - ceiling) + 50);
 				y = returning.y + (origin.y - returning.y) * t - arc * lift;
 				draw(direction * ease * 360, 1 + (returning.width / size - 1) * (1 - ease));
@@ -331,6 +333,16 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		draw();
 	};
 
+	const returnToDock = () => {
+		const launch = { x, y, width: size, start: performance.now() };
+		playing = false;
+		drop();
+		if (!reduce.matches) {
+			returning = launch;
+			frame(launch.start);
+		}
+	};
+
 	const update = (enabled: boolean) => {
 		if (!enabled) {
 			if (active) {
@@ -344,13 +356,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		// Enter once in Distribution. On the way back, wait until the dock is visible.
 		const enter = distribution.getBoundingClientRect().top < innerHeight * 0.57;
 		if (playing && !enter && origin.y >= header.offsetHeight + guide.offsetHeight * 0.8) {
-			const launch = { x, y, width: size, start: performance.now() };
-			playing = false;
-			drop();
-			if (!reduce.matches) {
-				returning = launch;
-				frame(launch.start);
-			}
+			returnToDock();
 			return;
 		}
 		if (!active || (!playing && enter)) {
@@ -456,6 +462,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 				return;
 			}
 			dragged = grab.moved;
+			if (dragged && !playing) {
+				returnToDock();
+				return;
+			}
 			if (e.timeStamp - grab.last > 75) {
 				vx = vy = 0;
 			}
