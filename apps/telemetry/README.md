@@ -16,11 +16,10 @@ The build uses English MDX filenames and the configured locales, not translated 
 
 [Deploy telemetry](../../.github/workflows/deploy-telemetry.yml) runs independently of docs and npm on relevant pushes to `main` or manually on `main`. Keep schemas compatible with installed clients. Verify new fields are accepted before releasing clients that use them.
 
-**Before the first merge**, grant the deploy token Workers Routes Edit for `crustjs.com`. Set the PostHog project token (never a personal key) on the new Worker, then deploy the collector from the reviewed checkout before removing the old handler:
+**Before the first merge**, grant the deploy token Workers Routes Edit for `crustjs.com` and set the PostHog project token (never a personal key) on the new Worker. Its route takes precedence over the existing docs handler as soon as it deploys.
 
 ```sh
 pnpm -C apps/telemetry exec wrangler secret put POSTHOG_PROJECT_TOKEN
-pnpm -C apps/telemetry run deploy
 ```
 
-Verify the route, IP discard, retention, access and rate limits before removing the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Get approval before uploading source maps or enabling notifications.
+After merging, verify the route, IP discard, retention, access and rate limits before the next docs release removes the old handler. Then remove the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Get approval before uploading source maps or enabling notifications.

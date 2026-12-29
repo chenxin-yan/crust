@@ -28,7 +28,7 @@ pnpm -C apps/docs test --run
 pnpm -C apps/docs build
 ```
 
-Use full Git history for sitemap dates. For stale Worker types in your editor, run `pnpm -C apps/docs run cf-typegen`. Don’t edit generated declarations.
+The build runs [prerender tests](test/prerender.test.ts) against the generated HTML and search indexes. Normal unit tests don’t need a site build. Use full Git history for sitemap dates. For stale Worker types in your editor, run `pnpm -C apps/docs run cf-typegen`. Don’t edit generated declarations.
 
 ## Translations and releases
 
@@ -38,8 +38,8 @@ Wait for the latest release refresh and **CI passed**, including **Docs build**,
 
 ## Deployment
 
-[Deploy docs](../../.github/workflows/deploy-docs.yml) runs on relevant pushes to `main` or manually on `main`. It checks and builds the latest `main` with checked-in translations. The build runs [prerender tests](test/prerender.test.ts) against the generated HTML and search indexes. Normal unit tests don't need a site build.
+The [release workflow](../../.github/workflows/release.yml) deploys the site only after publishing packages and creating GitHub releases. It builds the released commit with its checked-in translations, not the current tip of `main`. Docs-only changes wait for the next release.
 
-English docs can describe unreleased changes. Edited translations can lag until the release PR merges. Fix stale translations through the release PR, not by deploying CI’s English copies.
+To redeploy without publishing packages again, re-run only the `deploy-docs` job of the latest published release. GitHub allows reruns for 30 days. After that, use `pnpm -C apps/docs run deploy` from a clean checkout of the released commit.
 
 The [telemetry Worker](../telemetry/README.md) deploys separately. See the [CLI notice](content/docs/modules/crust.mdx#telemetry) and [website notice](src/routes/%7B-%24lang%7D/privacy.tsx).

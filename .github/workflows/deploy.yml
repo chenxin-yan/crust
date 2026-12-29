@@ -27,8 +27,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # A queued run or rerun must not roll back a newer deployment.
-          ref: refs/heads/main
+          # Docs follow the published commit, even on a rerun. Telemetry follows main.
+          ref: ${{ inputs.app == 'telemetry' && 'refs/heads/main' || github.sha }}
           persist-credentials: false
           # Fumadocs reads each page's last modification date for the sitemap.
           fetch-depth: 0

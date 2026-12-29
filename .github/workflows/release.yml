@@ -178,6 +178,8 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+    outputs:
+      published: ${{ steps.tags.outputs.published }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -196,6 +198,7 @@ jobs:
 
       # Tag the full cohort even when a retry found every version already uploaded.
       - name: Create tags and GitHub releases
+        id: tags
         uses: changesets/action/publish@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           script: pnpm exec changeset git-tag
@@ -211,3 +214,15 @@ jobs:
     uses: $/.github/workflows/perf-report.yml
     with:
       pr: ${{ needs.version.outputs.prNumber }}
+
+  deploy-docs:
+    needs: finalize
+    if: needs.finalize.outputs.published == 'true'
+    permissions:
+      contents: read
+    uses: $/.github/workflows/deploy.yml
+    with:
+      app: docs
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
