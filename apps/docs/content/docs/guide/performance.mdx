@@ -51,7 +51,7 @@ Time the [built CLI](/docs/guide/build-and-distribution#choose-an-artifact-to-sh
 
 - Measure both the command you changed and a frequently used command, before and after the change.
 - Keep the runtime and inputs the same across runs.
-- For a [Bun runtime package](/docs/guide/build-and-distribution#bun-package-startup), compare builds with `crust.codeCache` on and off. Start with a fresh cache and time the whole sequence of commands a user runs between updates. Warm-up runs hide the cost of writing the cache on the second launch.
+- For runtime packages, compare builds with `crust.codeCache` on and off. The default is `true` for [Node.js](/docs/guide/build-and-distribution#nodejs-package-startup) and `false` for [Bun](/docs/guide/build-and-distribution#bun-package-startup). Start with a fresh cache and time the whole sequence of commands a user runs between updates. Warm-up runs hide the cost of writing the cache on the second launch.
 - Use a local fixture when network latency would hide startup differences.
 
 For repeatable measurements, see the [benchmark method](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

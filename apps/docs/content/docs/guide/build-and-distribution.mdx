@@ -157,11 +157,26 @@ A [dynamic import inside an action](/docs/guide/performance#load-expensive-depen
 
 ### Node.js package startup
 
-Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
+Crust enables a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) by default for Node.js runtime packages. Keep it on when users run the same installed CLI repeatedly, especially if it bundles large dependencies. For a one-off installer or a CI job that runs only once or twice with a fresh cache, set [`crust.codeCache`](/docs/modules/crust#packagejson-configuration) to `false` in `package.json` and rebuild:
 
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "codeCache": false
+  }
+}
+```
+
+The first launch writes a small header. The second saves compiled code to disk on exit. Later launches can reuse that code, even across commands in the same bundle. In our Linux tests on Node.js 24 and 26, the second launch cost an extra 12–29 ms. Total startup time fell below that of the plain package after about 3–6 launches. A different build, installation path or Node.js version can require a new cache.
+
+Caching adds a launcher and can increase build time. Crust caches only the bundle, not modules the CLI imports at runtime. It stores two copies of the compiled data to detect corruption. The cache file ranged from about 270 kB for a small CLI to 7 MB for one bundling TypeScript in our tests.
+
+- Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
 - Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. For a Bun package, only a direct `eval` does this.
 - Cache location: `$XDG_CACHE_HOME/crust-code-cache` (default `~/.cache/crust-code-cache`) or `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows.
-- To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node's experimental loader warning for imports in dynamically generated code.
+- Users can bypass the cache with `NODE_DISABLE_COMPILE_CACHE=1`. This still runs the launcher. To avoid Node's experimental loader warning for imports in dynamically generated code, ship the plain bundle instead.
 
 ### Bun package startup
 
