@@ -9,6 +9,7 @@ runs:
       with:
         # The default cache key does not include idiomatic pins in package.json.
         cache_key: "{{default}}-${{ hashFiles('package.json') }}"
+        cache_save: ${{ github.event_name != 'pull_request' }}
 
     - name: Locate the pnpm store
       id: pnpm-store
