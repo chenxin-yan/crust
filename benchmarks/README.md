@@ -124,7 +124,7 @@ The small CLI is timed for both `greet` and `--help`:
 | Bun, Crust with bytecode   | `crust build --bytecode`, beside `crust build` and the empty script |
 | Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules` |
 
-Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `BUN_OPTIONS`, `BUN_INSPECT_PRELOAD`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
+Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `BUN_OPTIONS`, `BUN_INSPECT_PRELOAD`, `BUN_RUNTIME_TRANSPILER_CACHE_PATH`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
 
 Crust has a row for each way it is built:
 

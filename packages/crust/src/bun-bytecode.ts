@@ -33,21 +33,28 @@ async function launcherBody(
 	code: string,
 	bundlePath: string,
 	runner: BuildRunner,
-	minify: boolean,
+	nativeRewrite: boolean,
 ) {
 	if (
-		minify &&
+		nativeRewrite &&
 		code.includes("import.meta") &&
 		!/\bimport\b(?!\.meta\b)/.test(code) &&
 		!needsBindingCheck(code)
 	) {
-		const { value } = await evaluateWithRunner(
+		// The first build can inline a local alias of process.env. Don't fold the
+		// resulting runtime reads into constants when rewriting import.meta.
+		const result = await evaluateWithRunner(
 			runner,
-			`new Bun.Transpiler({ loader: 'js', target: 'bun', minifyWhitespace: true, define: { 'import.meta': '__crustImportMeta' } }).transformSync(require('node:fs').readFileSync(process.env.CRUST_INTERNAL_BUNDLE, 'utf8'))`,
+			"new Bun.Transpiler({ loader: 'js', target: 'bun', minifyWhitespace: true, define: {" +
+				"'import.meta': '__crustImportMeta'," +
+				"'process.env.NODE_ENV': 'process.env.NODE_ENV'," +
+				"'process.env.BUN_ENV': 'process.env.BUN_ENV'," +
+				"'process.browser': 'process.browser'" +
+				"} }).transformSync(require('node:fs').readFileSync(process.env.CRUST_INTERNAL_BUNDLE, 'utf8'))",
 			{ cwd: dirname(bundlePath), env: { ...runner.env, CRUST_INTERNAL_BUNDLE: bundlePath } },
-		);
-		if (value !== undefined) {
-			return { code: value, name: "__crustImportMeta", imports: [] };
+		).catch(() => undefined);
+		if (result?.value !== undefined) {
+			return { code: result.value, name: "__crustImportMeta", imports: [] };
 		}
 	}
 	return readImportMetaFromLauncher(code);
@@ -58,14 +65,14 @@ async function launcherBody(
 async function wrapBundle(
 	bundlePath: string,
 	runner: BuildRunner,
-	minify: boolean,
+	nativeRewrite: boolean,
 ): Promise<WrappedBundle | { reason: string }> {
 	const output = (await readFile(bundlePath, "utf8")).replace(/^#![^\n]*\n/, "");
 	if (!output.startsWith("// @bun\n")) {
 		return { reason: "Bun did not mark the bundle as Bun code (// @bun)" };
 	}
 	const code = output.slice("// @bun\n".length);
-	const read = await launcherBody(code, bundlePath, runner, minify);
+	const read = await launcherBody(code, bundlePath, runner, nativeRewrite);
 	if ("reason" in read) {
 		return read;
 	}
@@ -138,6 +145,7 @@ export async function installBunLauncher(
 	try {
 		const bundlePath = join(workDir, basename(outfile));
 		await buildBundle(bundlePath);
+		// The bytecode compiler already transforms its input. Preserve unminified source lines.
 		const wrapped = await wrapBundle(bundlePath, runner, minify && !bytecode);
 		if ("reason" in wrapped) {
 			return wrapped.reason;

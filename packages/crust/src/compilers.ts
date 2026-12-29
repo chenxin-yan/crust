@@ -105,7 +105,7 @@ export async function evaluateWithRunner(
 			[
 				...(options.flags ?? []),
 				"-e",
-				`require("node:fs").writeFileSync(process.env.CRUST_INTERNAL_VALUE_FILE, String(${expression}))`,
+				`require('node:fs').writeFileSync(process.env.CRUST_INTERNAL_VALUE_FILE, String(${expression}))`,
 			],
 			{
 				env: { ...(options.env ?? runner.env), CRUST_INTERNAL_VALUE_FILE: file },

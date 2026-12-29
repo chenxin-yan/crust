@@ -20,7 +20,7 @@ import { pathToFileURL } from "node:url";
 
 import type { JsonObject } from "@crustjs/utils/json";
 import { which } from "@crustjs/utils/process";
-import { afterAll, describe, expect, it } from "vite-plus/test";
+import { afterAll, describe, expect, it, vi } from "vite-plus/test";
 
 import { testEnv } from "../../../../vite.shared.ts";
 import { build } from "../../src/build.ts";
@@ -315,20 +315,6 @@ describe.skipIf(bun === null || process.platform === "win32")("launchers of a Bu
 			rmSync(importer, { force: true });
 		}
 	}, 120_000);
-
-	it("rewrites import.meta expressions but not literals on cold and cached launches", async () => {
-		const files = {
-			"cli.ts": 'console.log(import.meta.file, "import.meta.file", /import.meta/.source);',
-		};
-		expect(await buildProject(files, { validate: false })).toEqual(["code cache on"]);
-		for (const launch of launches([], requireTool("bun"))) {
-			expect(launch).toEqual({
-				stdout: "pre.js import.meta.file import.meta\n",
-				stderr: "",
-				status: 0,
-			});
-		}
-	});
 
 	it("reads import.meta from the launcher through a bundle's binding of the same name, on every Bun", async () => {
 		const files = {
@@ -629,6 +615,44 @@ describe.skipIf(bun === null)("code cache of a Bun package", () => {
 						: [],
 				)
 			: [];
+
+	it(
+		"preserves runtime reads through the native import.meta rewrite and its fallback",
+		{
+			tags: ["windows", "macos"],
+			timeout: 60_000,
+		},
+		async () => {
+			// Minification can turn the local alias into a direct process.env.NODE_ENV read.
+			const source = `function mode() { const env = process.env; return env.NODE_ENV; }
+function bunMode() { const env = process.env; return env.BUN_ENV; }
+console.log(import.meta.file, "import.meta.file", /import.meta/.source, mode(), bunMode());`;
+			const transform = vi.spyOn(await import("../../src/compilers.ts"), "evaluateWithRunner");
+			const fallback = vi.spyOn(
+				await import("../../src/code-cache.ts"),
+				"readImportMetaFromLauncher",
+			);
+			try {
+				for (const rejected of [false, true]) {
+					if (rejected) {
+						transform.mockRejectedValueOnce(new Error("could not start the optional transform"));
+					}
+					await stage(source);
+					expect(fallback).toHaveBeenCalledTimes(rejected ? 1 : 0);
+					for (const mode of ["production", "test", "staging"]) {
+						expect(launch({ NODE_ENV: mode, BUN_ENV: "bun-" + mode })).toEqual({
+							stdout: `pre.js import.meta.file import.meta ${mode} bun-${mode}\n`,
+							stderr: "",
+							status: 0,
+						});
+					}
+				}
+			} finally {
+				transform.mockRestore();
+				fallback.mockRestore();
+			}
+		},
+	);
 
 	const SOURCE = `import { readFileSync } from "node:fs";
 await 0;
