@@ -6,6 +6,7 @@ Use `crustjs` in the app and `@crustjs/cli` as a local dev dependency. The build
 
 - Map each `bin` key to its executable source entry. The key must match the corresponding `defineCommand(name)` root. Keep definitions deterministic: preparation needs to discover the same commands as a normal run. Move network calls, credential reads and costly action-only imports into the action or lazy Context setup.
 - Choose `crust.runtime` for the actual runtime (Node or Bun). Set `crust.artifact` to `"package"` when users supply it, or `"binary"` to embed it. Declare release `crust.targets` for binaries. Use `crust.external` only for runtime packages that need dependencies installed separately, such as native addons. Keep the framework bundled.
+- Runtime packages cache compiled code by default on Node.js, not Bun. Set `crust.codeCache: true` for a Bun CLI users run often between updates, not one-shot tools or CLIs that import sensitive configuration. The second launch pays for compilation, and Bun can retain source from runtime imports. `--bytecode` takes precedence.
 - Ship static directories via `crust.include` using project-relative paths. Resolve the shipped copy with `artifactPath("templates/base")` from `crustjs`. The user's working directory is for user input, not package assets.
 
 ## Generate discovery material from the tree

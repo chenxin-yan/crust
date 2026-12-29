@@ -30,7 +30,7 @@ import type { ArtifactKind } from "./artifact-kinds.ts";
 import { mergeEntryArtifacts } from "./artifacts.ts";
 import type { ArtifactOwner } from "./artifacts.ts";
 import { commandTreeLines, formatDuration, generatedLines, stepLine } from "./build-output.ts";
-import { installBytecodeLauncher } from "./bun-bytecode.ts";
+import { installBunLauncher } from "./bun-bytecode.ts";
 import { DEFINE_ENV_KEY, execBuild, execScriptBuild } from "./bundle.ts";
 import type { BunTrim } from "./bundle.ts";
 import { installCodeCacheLauncher } from "./code-cache.ts";
@@ -625,7 +625,7 @@ type CommonBuildPlan = DistributeBuildPlan & {
 	bytecode: boolean;
 	aot: boolean;
 	trim: BunTrim | undefined;
-	/** Run a Node package bundle with a V8 code cache (`crust.codeCache`). */
+	/** Run a package bundle with a code cache on the user's machine (`crust.codeCache`). */
 	codeCache: boolean;
 };
 
@@ -760,7 +760,7 @@ export function planBuild(options: PlanOptions, cwd: string): BuildPlan {
 		aot,
 		trim,
 		bytecode: runtime === "bun" && !aot && (options.bytecode ?? artifact === "binary"),
-		codeCache: runtime === "node" && artifact === "package" && (config.codeCache ?? true),
+		codeCache: artifact === "package" && (config.codeCache ?? runtime === "node"),
 	};
 }
 
@@ -796,72 +796,65 @@ const failureLine = (error: unknown): string =>
 		.split("\n")[0] ?? "";
 
 /**
- * Bundles a runtime package entry to `outfile`. A Node bundle that can run as a script gets a code
- * cache launcher ({@link installCodeCacheLauncher}), and with `--bytecode` a Bun bundle that can
- * run in a function gets a bytecode launcher ({@link installBytecodeLauncher}); any other is built
- * as without it. Returns what the bundle's line says of the launcher and its files.
+ * Bundles a runtime package entry to `outfile`. A bundle that can run in a function gets a launcher:
+ * with a code cache for Node ({@link installCodeCacheLauncher}) and for Bun, or with `--bytecode`
+ * for Bun ({@link installBunLauncher}); any other is built as without it. Returns what the bundle's
+ * line says of the launcher and its files.
  */
 async function buildPackageBundle(
 	entry: string,
 	outfile: string,
 	plan: BuildPlan,
 	runner: BuildRunner,
-): Promise<BundleOutput | undefined> {
+): Promise<BundleOutput> {
 	const { runtime: target, bytecode } = plan;
-	let codeCacheOff = !plan.codeCache ? "crust.codeCache is false" : undefined;
-	let bytecodeOff: string | undefined;
-	if (target === "node" && codeCacheOff === undefined) {
+	const kind = bytecode ? "bytecode" : "code cache";
+	const buildLauncher = async (launcherEntry: string) => {
+		await execScriptBuild(
+			target,
+			launcherEntry,
+			outfile,
+			// Crust's own code: a project constant must not replace what the launcher reads.
+			{ ...plan, bunPlugins: [], external: [], define: {} },
+			runner,
+		);
+	};
+	let off =
+		bytecode || plan.codeCache
+			? undefined
+			: target === "bun"
+				? "set crust.codeCache to true to enable it"
+				: "crust.codeCache is false";
+	if (off === undefined) {
 		try {
-			await execScriptBuild(target, entry, outfile, plan, runner, true);
-			codeCacheOff = await installCodeCacheLauncher(outfile, async (launcherEntry) => {
-				await execScriptBuild(
-					"node",
-					launcherEntry,
+			if (target === "node") {
+				await execScriptBuild(target, entry, outfile, plan, runner, true);
+				off = await installCodeCacheLauncher(outfile, buildLauncher);
+			} else {
+				off = await installBunLauncher(
+					kind,
 					outfile,
-					// Crust's own code: a project constant must not replace what the launcher reads.
-					{ ...plan, bunPlugins: [], external: [], define: {} },
+					plan.minify,
 					runner,
+					(bundlePath) => execScriptBuild(target, entry, bundlePath, plan, runner),
+					buildLauncher,
 				);
-			});
+			}
 		} catch (error) {
 			// The build below reports the entry's own errors.
-			codeCacheOff = `its code cache build failed (${failureLine(error)})`;
-			rmSync(join(dirname(outfile), `_${basename(outfile)}`), { force: true });
+			off = `its ${kind} build failed (${failureLine(error)})`;
+			if (target === "node") {
+				rmSync(join(dirname(outfile), `_${basename(outfile)}`), { force: true });
+			}
 		}
 	}
-	if (bytecode) {
-		try {
-			bytecodeOff = await installBytecodeLauncher(
-				outfile,
-				plan.minify,
-				runner,
-				(bundlePath) => execScriptBuild(target, entry, bundlePath, plan, runner),
-				async (launcherEntry) => {
-					await execScriptBuild(
-						target,
-						launcherEntry,
-						outfile,
-						{ ...plan, bunPlugins: [], external: [], define: {} },
-						runner,
-					);
-				},
-			);
-		} catch (error) {
-			// The build below reports the entry's own errors.
-			bytecodeOff = `its bytecode build failed (${failureLine(error)})`;
-		}
-	}
-	const launched =
-		target === "node" ? codeCacheOff === undefined : bytecode && bytecodeOff === undefined;
-	if (!launched) {
+	if (off !== undefined) {
 		await execScriptBuild(target, entry, outfile, plan, runner);
 	}
-	if (target === "node") {
-		return launcherOf("code cache", codeCacheOff, outfile, [".js"]);
-	}
-	return bytecode
-		? launcherOf("bytecode", bytecodeOff, outfile, [".bytecode.js", ".bytecode.js.jsc"])
-		: undefined;
+	const suffixes = bytecode
+		? [".bytecode.js", ".bytecode.js.jsc"]
+		: [target === "node" ? ".js" : ".cjs"];
+	return launcherOf(kind, off, outfile, suffixes);
 }
 
 // The Bun snapshot need not describe a Node or plugin-transformed bundle. Standalone

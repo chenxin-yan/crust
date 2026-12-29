@@ -131,7 +131,7 @@ const build = command
 		if (v.bytecode && v.runtime !== "bun") {
 			return false;
 		}
-		if (v.code_cache !== undefined && (v.runtime !== "node" || v.artifact !== "package")) {
+		if (v.code_cache !== undefined && (v.bytecode || v.artifact !== "package")) {
 			return false;
 		}
 		if (v.bytecode_applied && (!v.bytecode || v.outcome !== "completed")) {
@@ -140,8 +140,7 @@ const build = command
 		if (
 			v.code_cache_applied &&
 			(v.outcome !== "completed" ||
-				v.runtime !== "node" ||
-				(v.artifact === "package" && !v.code_cache))
+				(v.artifact === "package" ? !v.code_cache : v.runtime !== "node"))
 		) {
 			return false;
 		}

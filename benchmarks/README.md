@@ -41,7 +41,9 @@ The OpenAPI type check uses the [same CLI](./workloads/openapi.ts) as the runtim
 
 The standalone `defineApi` size fixture measures the defaults of each version. For equivalent features across the change to opt-in raw commands, use the OpenAPI **runtime package** sizes: that app always includes preview.
 
-**Build time** compares the deferred 100-command package with and without validation on both targets. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.
+**Bun cache** compares the plain default and `crust.codeCache: true` separately. Each sequence starts with a fresh cache and repeats one command three times without warm-up: `greet`, `deploy-project` on the deferred 100-command CLI, or OpenAPI `status`. The opt-in rows include the cost of writing the cache on the second launch, which the warm startup tables exclude. Both checkouts get the same settings. On a base that ignores `codeCache` for Bun, the opt-in baseline is also plain.
+
+**Build time** compares the deferred 100-command package with and without validation on Node.js and on Bun, including a separate Bun build with `crust.codeCache: true`. Each round runs one clean `crust build --no-typecheck` per configuration per checkout, removing the previous stage before timing. `--no-validate` also skips snapshots and generated artifacts, so the difference is not the isolated cost of validation.
 
 A time that misses the threshold is inconclusive, not proof of equal performance. Performance changes never fail CI. A failed build or measurement step does. For Core releases before the imported runners, the type fixtures make the same five typed calls to `app.run()` and one to `app.at()` on the base. The PR must support the current API. If a fixture compiles on the PR but not on the base, the report shows `n/a` for the base and the step can still pass.
 
@@ -114,21 +116,22 @@ A CLI's cost is paid once per invocation, so this is the measurement that matter
 
 The small CLI is timed for both `greet` and `--help`:
 
-| Table                      | Build                                                               |
-| -------------------------- | ------------------------------------------------------------------- |
-| Node.js, one bundled file  | `Bun.build`, `target: "node"`, minified                             |
-| the same, compile cache on | the same file run with `NODE_COMPILE_CACHE`, after warm-up          |
-| Bun, one bundled file      | `Bun.build`, `target: "bun"`, minified                              |
-| Bun, Crust with bytecode   | `crust build --bytecode`, beside `crust build` and the empty script |
-| Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules` |
+| Table                      | Build                                                                                         |
+| -------------------------- | --------------------------------------------------------------------------------------------- |
+| Node.js, one bundled file  | `Bun.build`, `target: "node"`, minified                                                       |
+| the same, compile cache on | the same file run with `NODE_COMPILE_CACHE`, after warm-up                                    |
+| Bun, one bundled file      | `Bun.build`, `target: "bun"`, minified                                                        |
+| Bun, Crust only            | Default `crust build`, `crust.codeCache: true`, `crust build --bytecode` and the empty script |
+| Node.js, not bundled       | only the fixture is compiled; the library loads from `node_modules`                           |
 
-Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
+Every bundle is built for production (`process.env.NODE_ENV` is `"production"`), and the measured runs do not inherit `NODE_ENV`, `NODE_OPTIONS`, `BUN_OPTIONS`, `BUN_INSPECT_PRELOAD`, `BUN_RUNTIME_TRANSPILER_CACHE_PATH`, `NODE_COMPILE_CACHE` or `NODE_DISABLE_COMPILE_CACHE` from the shell that starts the benchmark.
 
 Crust has a row for each way it is built:
 
 - **crust** is built exactly like the others. All bundles define `__CRUST_BUILT__`, which is how Crust's docs tell a CLI bundled without `crust build` to leave out its from-source definition checks; no other library reads it. The "not bundled" table cannot define it inside `node_modules`, so there Crust runs those checks on every start. Crust does not ship that way.
-- **crust, built with `crust build`** uses the runtime package defaults, not the standalone binary. On Node.js it carries one V8 code cache per bundle, written when the second run exits; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent.
-- **crust, built with `crust build --bytecode`** is the Bun package with the bytecode `crust build` leaves off by default, because only the Bun version that built a package reads its bytecode. It has a table of its own: no other row has bytecode (Bun writes it for an ES module only into a standalone executable, and `crust build` wraps the bundle to get it), so ranking it among them would not be a like-for-like comparison. It ships its bytecode beside the bundle, which the bundle size table shows.
+- **crust, built with `crust build`** uses the runtime package defaults, not the standalone binary. Node.js keeps a V8 code cache per bundle; a table's warm-up runs write it. The compile-cache table gives every other library the equivalent on Node.js. The default Bun package has no compile cache.
+- **crust, built with `crust build` (`codeCache: true`)** opts into Bun's compile cache. The Crust-only startup table compares this build with the default and bytecode builds. The larger workloads also show the default and opt-in Bun packages separately.
+- **crust, built with `crust build --bytecode`** ships bytecode beside the bundle. Only the Bun version that built it reads the bytecode. Neither opt-in build is ranked against the other libraries.
 
 Each warm table trains the cache on the command it times. In real use, Node's shared cache holds code compiled on the second launch, which may have run a different command. See the fresh-cache sequences below.
 
@@ -148,6 +151,10 @@ Both the full run and `compare` verify these workloads outside the workspace. Th
 - **[100 commands](./workloads/large.ts):** Time the same `deploy-project` action and root help with all bodies declared directly and with `.defer()`. Both variants run in each shuffled round and share an empty-script baseline. In the raw samples, each variant has its own `mode`; the single shared floor is recorded under `deferred`. The deferred variant also exercises `deploy-project --help`, `completion bash`, `search rotate-key`, `schema deploy-project` and `--llms`.
 - **[Generated OpenAPI commands](./workloads/openapi.ts):** A file spec with 100 operations in ten groups. Run a local `status` action and preview a generated request, verifying its method and URL.
 - **[Authenticated API call](./workloads/active.ts):** Run `projects show web` under a scoped Extension, once with the organization from a config file and once with `--org demo`. A Context supplies credentials for a handwritten `call()` against a file spec with 100 operations and shared references. The injected transport checks the bearer token and returns the method and URL for verification. No network or real credentials.
+
+### Bun cache
+
+The default and opt-in packages run the same [three-launch sequences](#in-ci) as in CI. Times include the whole process. A fresh cache does not flush the OS file cache.
 
 ### Node.js cache
 

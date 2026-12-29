@@ -10,6 +10,7 @@ import { defineCommand } from "crustjs";
 import { captureExecute } from "crustjs/testing";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vite-plus/test";
 
+import { testEnv } from "../../../../vite.shared.ts";
 import { buildCommand } from "../../src/commands/build.ts";
 import { readPublishManifest } from "../../src/publish.ts";
 import { BUN_TARGETS } from "../../src/targets.ts";
@@ -344,6 +345,7 @@ await execute(defineCommand("release-cli", { version: release })
 			bin: { "release-cli": "src/release-cli.ts" },
 			crust: {
 				artifact: "package",
+				codeCache: true,
 				define: {
 					"process.env.APP_RELEASE": "from-package-json",
 					"process.env.APP_CHANNEL": "stable",
@@ -361,7 +363,11 @@ await execute(defineCommand("release-cli", { version: release })
 			const run = await runBoundedProcess(
 				requireTool("bun"),
 				[join(tmpDir, ".crust", "root", "bin", "release-cli.js")],
-				{ cwd: tmpDir, env: { APP_RELEASE: "run-time", APP_CHANNEL: "run-time" }, timeout: 10_000 },
+				{
+					cwd: tmpDir,
+					env: { ...testEnv, APP_RELEASE: "run-time", APP_CHANNEL: "run-time" },
+					timeout: 10_000,
+				},
 			);
 			expect(run.exitCode, run.stderr).toBe(0);
 			return parseJsonText(run.stdout.trim());

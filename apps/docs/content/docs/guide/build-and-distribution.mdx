@@ -157,17 +157,56 @@ A [dynamic import inside an action](/docs/guide/performance#load-expensive-depen
 
 ### Node.js package startup
 
-Node.js runtime packages can reuse a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) after two runs. Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
+Crust enables a [V8 code cache](https://nodejs.org/api/vm.html#scriptcreatecacheddata) by default for Node.js runtime packages. Keep it on when users run the same installed CLI repeatedly, especially if it bundles large dependencies. For a one-off installer or a CI job that runs only once or twice with a fresh cache, set [`crust.codeCache`](/docs/modules/crust#packagejson-configuration) to `false` in `package.json` and rebuild:
 
-- Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. With `--bytecode`, only a direct `eval` does this.
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "codeCache": false
+  }
+}
+```
+
+The first launch writes a small header. The second saves compiled code to disk on exit. Later launches can reuse that code, even across commands in the same bundle. In our Linux tests on Node.js 24 and 26, the second launch cost an extra 12–29 ms. Total startup time fell below that of the plain package after about 3–6 launches. A different build, installation path or Node.js version can require a new cache.
+
+Caching adds a launcher and can increase build time. Crust caches only the bundle, not modules the CLI imports at runtime. It stores two copies of the compiled data to detect corruption. The cache file ranged from about 270 kB for a small CLI to 7 MB for one bundling TypeScript in our tests.
+
+- Check the build's `Bundle` line to see whether caching is on or why Crust kept the plain bundle.
+- Code generated at runtime: a bundle that calls `eval` directly, or visibly passes an `import()` to `eval` or `Function`, stays plain. For a Bun package, only a direct `eval` does this.
 - Cache location: `$XDG_CACHE_HOME/crust-code-cache` (default `~/.cache/crust-code-cache`) or `%LOCALAPPDATA%\crust-code-cache\Cache` on Windows.
-- To bypass the cache at runtime, set `NODE_DISABLE_COMPILE_CACHE=1`. To ship a plain bundle, set `"codeCache": false` in `crust`. This also avoids Node's experimental loader warning for imports in dynamically generated code.
+- Users can bypass the cache with `NODE_DISABLE_COMPILE_CACHE=1`. This still runs the launcher. To avoid Node's experimental loader warning for imports in dynamically generated code, ship the plain bundle instead.
+
+### Bun package startup
+
+Bun runtime packages ship a plain bundle by default. Enable [Bun's compile cache](https://bun.com/reference/node/module/default/enableCompileCache) when users run the same installed CLI many times between updates and keep their cache between runs. Leave it off for a one-off installer or a CI job that starts with an empty cache and runs only a few commands.
+
+**What Bun stores:** Unlike the [Node.js launcher](#nodejs-package-startup), which caches only the bundle, Bun can cache the source of other modules the CLI imports at runtime, including a user's `config.ts`. Set `"codeCache": false` if those files can contain secrets.
+
+To opt in, set [`crust.codeCache`](/docs/modules/crust#packagejson-configuration) to `true` in `package.json` and rebuild. [Node.js packages](#nodejs-package-startup) enable their own cache by default. This setting does not affect standalone binaries.
+
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "bun",
+    "artifact": "package",
+    "codeCache": true
+  }
+}
+```
+
+Caching adds a launcher to the package and takes longer to build. The first eligible launch prepares the cache directory. The second compiles and saves the code. Later launches reuse it. In our Linux tests, the second launch took about two to five times as long as a plain launch. Total startup time with caching fell below the plain package after about 7–9 launches. A different build, installation path or Bun version can require a new cache.
+
+- **Check your build.** The `Bundle` line reports whether Crust installed the cache launcher. A static import of an external package keeps the bundle plain. Ship all files beside `bin/<command>.js`, including `bin/_<command>.cjs` when present.
+- **Check where users run it.** A `bunfig.toml` in the working directory, Bun flags, `BUN_OPTIONS`, preloaded modules or importing the CLI from another program bypass the cache. The launcher still runs. Users can also bypass caching with `NODE_DISABLE_COMPILE_CACHE=1`.
+- **Cache location and cleanup.** Bun uses the [same cache root as Node.js](#nodejs-package-startup). Crust can reset the cache once it holds about 1,000 files and is at least a day old. When a CLI creates a cache, Crust can remove other entries older than 30 days. Files can remain longer if cleanup does not run.
 
 ### Bun package bytecode
 
-Use `--bytecode` (or `bytecode: true` in `build()`) to precompile a Bun runtime package. Ship all files beside `bin/<command>.js`, including the bundle and its `.jsc` bytecode.
+If you control the Bun version and need a fast first launch, use `--bytecode` (or `bytecode: true` in `build()`). It takes precedence over `codeCache`. Precompiling can make the package about five times larger and only helps users on the Bun version that built it. Ship all files beside `bin/<command>.js`, including the bundle and its `.jsc` bytecode.
 
-Only the Bun version that built the package uses its bytecode. Any other Bun runs the same bundle from source, at about the speed of a build without `--bytecode`. Bundles that cannot run inside a wrapper function (such as those with static imports of external packages) stay as plain bundles; the `Bundle` line reports why.
+Any other Bun runs the same bundle from source, without the compile cache. Bundles that cannot run inside a wrapper function (such as those with static imports of external packages) stay as plain bundles; the `Bundle` line reports why.
 
 ### Node.js binaries
 

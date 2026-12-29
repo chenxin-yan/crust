@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { Script } from "node:vm";
 
 import { parse } from "acorn";
-import type { AnyNode, Program } from "acorn";
+import type { AnyNode, ImportDeclaration, Program } from "acorn";
 
 import { NODE_BUILTIN_MODULES } from "./node-builtins.ts";
 
@@ -23,11 +23,10 @@ function uniqueName(names: ReadonlySet<string>, base: string): string {
 	return name;
 }
 
-// A negative filter only: Acorn still decides every rewrite, but parsing a bundle takes most of
-// the launcher's build time. The import keyword cannot be escaped; an identifier that spells eval
-// or a launcher parameter can, with escapes of letters and `_`. Most bundles have other escapes.
-function needsSyntaxTree(code: string): boolean {
-	return /import|\beval\b|__crustImportMeta|\\u(?:\{|00(?:[46][1-9A-Fa-f]|5[\dAaFf]|7[\dAa]))/.test(
+// Acorn must check for direct eval and choose an unused parameter name in these bundles.
+// Identifiers can spell letters and "_" with Unicode escapes. Ignore e.g. ANSI and emoji escapes.
+export function needsBindingCheck(code: string): boolean {
+	return /\beval\b|__crustImportMeta|\\u(?:\{0*[0-7][\da-fA-F]\}|00(?:[46][1-9A-Fa-f]|5[\dAaFf]|7[\dAa]))/.test(
 		code,
 	);
 }
@@ -54,10 +53,18 @@ function generatesCode(callee: AnyNode | undefined): boolean {
 
 function rewriteLauncherSyntax(
 	code: string,
-	rewriteDynamicImport: boolean,
-): { code: string; metaName: string; importName: string | undefined } | { reason: string } {
-	if (!needsSyntaxTree(code)) {
-		return { code, metaName: "__crustImportMeta", importName: undefined };
+	target: "node" | "bun",
+):
+	| {
+			code: string;
+			metaName: string;
+			importName: string | undefined;
+			imports: Array<ImportDeclaration>;
+	  }
+	| { reason: string } {
+	const imports: Array<ImportDeclaration> = [];
+	if (!code.includes("import") && !needsBindingCheck(code)) {
+		return { code, metaName: "__crustImportMeta", importName: undefined, imports };
 	}
 	let program: Program;
 	try {
@@ -69,7 +76,9 @@ function rewriteLauncherSyntax(
 	}
 	// Acorn decodes escapes in identifiers, and sees imports even across comments.
 	const names = new Set<string>();
-	const edits: Array<Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" }>> = [];
+	const edits: Array<
+		Extract<AnyNode, { type: "MetaProperty" | "ImportExpression" | "ImportDeclaration" }>
+	> = [];
 	const pending: Array<AnyNode> = [program];
 	for (let node = pending.pop(); node; node = pending.pop()) {
 		if (node.type === "Identifier") {
@@ -80,7 +89,10 @@ function rewriteLauncherSyntax(
 		} else if (node.type === "MetaProperty" && node.meta.name === "import") {
 			edits.push(node);
 			continue;
-		} else if (rewriteDynamicImport && node.type === "ImportExpression") {
+		} else if (
+			(target === "node" && node.type === "ImportExpression") ||
+			(target === "bun" && node.type === "ImportDeclaration")
+		) {
 			edits.push(node);
 		} else if (
 			node.type === "CallExpression" &&
@@ -91,7 +103,7 @@ function rewriteLauncherSyntax(
 			// Its code reads the scope it is in, where a module has no arguments or launcher parameter.
 			return { reason: "it calls eval directly" };
 		} else if (
-			rewriteDynamicImport &&
+			target === "node" &&
 			(node.type === "CallExpression" || node.type === "NewExpression") &&
 			generatesCode(node.callee) &&
 			// The code is in a string, where an escape such as \n can come right before the keyword.
@@ -119,7 +131,13 @@ function rewriteLauncherSyntax(
 	let offset = 0;
 	for (const edit of edits.toSorted((a, b) => a.start - b.start)) {
 		rewritten += code.slice(offset, edit.start);
-		if (edit.type === "ImportExpression") {
+		if (edit.type === "ImportDeclaration") {
+			// Only Bun can move static imports to the launcher. Their offsets refer to the
+			// original bundle, even after an earlier import.meta has changed length.
+			imports.push(edit);
+			rewritten += ";";
+			offset = edit.end;
+		} else if (edit.type === "ImportExpression") {
 			// Replace only the keyword: the arguments can contain further imports.
 			importName ??= uniqueName(names, "__crustImport");
 			rewritten += importName;
@@ -129,14 +147,15 @@ function rewriteLauncherSyntax(
 			offset = edit.end;
 		}
 	}
-	return { code: rewritten + code.slice(offset), metaName, importName };
+	return { code: rewritten + code.slice(offset), metaName, importName, imports };
 }
 
 /**
  * `code`, a one-file bundle as Bun wrote it, with every `import.meta` in it (not a string or a
  * comment that mentions it) read from the launcher's, or why not. The function the bundle runs in
  * takes the launcher's `import.meta` as `name`, `__crustImportMeta` with the first number that
- * makes it an unused identifier, so no binding of the bundle hides it.
+ * makes it an unused identifier, so no binding of the bundle hides it. Static imports are returned
+ * separately for the Bun launcher, in source order.
  *
  * Each read keeps the value it has in the plain bundle, which is the same output of Bun:
  * - Bun has already resolved what it resolves per module (it folds an imported module's
@@ -149,12 +168,12 @@ function rewriteLauncherSyntax(
  */
 export function readImportMetaFromLauncher(
 	code: string,
-): { code: string; name: string } | { reason: string } {
-	const rewritten = rewriteLauncherSyntax(code, false);
+): { code: string; name: string; imports: Array<ImportDeclaration> } | { reason: string } {
+	const rewritten = rewriteLauncherSyntax(code, "bun");
 	if ("reason" in rewritten) {
 		return rewritten;
 	}
-	return { code: rewritten.code, name: rewritten.metaName };
+	return { code: rewritten.code, name: rewritten.metaName, imports: rewritten.imports };
 }
 
 /**
@@ -192,7 +211,7 @@ export function toScriptBody(
 		(_, name: string | undefined) =>
 			`const{createRequire:${name ?? "createRequire"}}=process.getBuiltinModule("node:module");`,
 	);
-	const read = rewriteLauncherSyntax(bundled, true);
+	const read = rewriteLauncherSyntax(bundled, "node");
 	if ("reason" in read) {
 		return read;
 	}
@@ -279,6 +298,69 @@ export async function installCodeCacheLauncher(
 }
 
 /**
+ * What the Node and Bun launchers share: where a user's caches are, which directories to trust, and
+ * when an entry goes. Reads the launcher's `fs`, `path` and `filename`.
+ */
+export const cacheDirectorySource = (command: string): string => `
+// Whether \`dir\` is a directory, not a link to one, that only this user can write to; undefined
+// when nothing is there.
+function isPrivateDirectory(dir) {
+	// Without throwing: a thrown fs error costs more than the call.
+	const stat = fs.lstatSync(dir, { throwIfNoEntry: false });
+	return stat && stat.isDirectory() && (process.platform === "win32" || (stat.uid === process.getuid() && (stat.mode & 0o022) === 0));
+}
+
+// The path of this bundle's entry in the user's private cache directory, and whether that was just
+// created; undefined where there is no directory to trust.
+function openCacheDirectory() {
+	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
+	const windows = process.platform === "win32";
+	const configured = process.env[windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"];
+	const home = full(configured) ? undefined : process.getBuiltinModule("node:os").homedir();
+	const base = home === undefined ? configured : full(home) ? path.join(home, ...(windows ? ["AppData", "Local"] : [".cache"])) : undefined;
+	if (base === undefined) return;
+	const dir = path.join(base, "crust-code-cache", ...(windows ? ["Cache"] : []));
+	const found = isPrivateDirectory(dir);
+	if (found === undefined) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+	if (!(found ?? isPrivateDirectory(dir))) return;
+	let hash = 0x811c9dc5;
+	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
+	return { created: found === undefined, entry: path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16)) };
+}
+
+// Removes the entries other than \`kept\` written over 30 days ago, on the first call of a day: a
+// Node bundle's file or its temporary file, a Bun bundle's directory, and nothing else.
+function pruneCacheDirectory(kept) {
+	try {
+		const dir = path.dirname(kept);
+		const now = Date.now();
+		const day = 86_400_000;
+		const today = Math.floor(now / day);
+		// Only one writer claims the sweep. A killed writer cannot block tomorrow's.
+		fs.writeFileSync(path.join(dir, today + ".prune"), "", { flag: "wx", mode: 0o600 });
+		const stale = now - 30 * day;
+		for (const name of fs.readdirSync(dir)) {
+			const entry = path.join(dir, name);
+			try {
+				const stamp = /^(\\d+)\\.prune$/.exec(name);
+				if (stamp) {
+					if (Number(stamp[1]) < today) fs.unlinkSync(entry);
+					continue;
+				}
+				const own = /-[0-9a-f]{1,8}(\\.bun|\\.\\d+-[0-9a-z]+\\.tmp)?$/.exec(name);
+				if (own === null || entry === kept) continue;
+				const stat = fs.lstatSync(entry);
+				if (stat.mtimeMs >= stale) continue;
+				if (own[1] === ".bun") {
+					if (stat.isDirectory()) fs.rmSync(entry, { recursive: true });
+				} else if (stat.isFile()) fs.unlinkSync(entry);
+			} catch {}
+		}
+	} catch {}
+}
+`;
+
+/**
  * V8's module cache misses functions compiled during execution. Save the script cache
  * on exit, starting on the second run so one-shot commands only pay for a header.
  * V8 trusts cached bytes: require a private directory and two identical payload copies.
@@ -323,28 +405,13 @@ if (cache?.write || (cache?.data !== undefined && script.cachedDataRejected)) {
 ${invoke}
 
 function openCodeCache(stat) {
-	const full = (dir) => dir !== undefined && path.isAbsolute(dir) && (path.sep === "/" || path.parse(dir).root.length > 1);
-	const windows = process.platform === "win32";
-	const configured = process.env[windows ? "LOCALAPPDATA" : "XDG_CACHE_HOME"];
-	const home = full(configured) ? undefined : process.getBuiltinModule("node:os").homedir();
-	const base = home === undefined ? configured : full(home) ? path.join(home, ...(windows ? ["AppData", "Local"] : [".cache"])) : undefined;
-	if (base === undefined) return;
-	const dir = path.join(base, "crust-code-cache", ...(windows ? ["Cache"] : []));
-	// Without throwing: a thrown fs error costs more than the call.
-	let dirStat = fs.lstatSync(dir, { throwIfNoEntry: false });
-	const created = dirStat === undefined;
-	if (created) {
-		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-		dirStat = fs.lstatSync(dir);
-	}
-	if (!dirStat.isDirectory() || (!windows && (dirStat.uid !== process.getuid() || (dirStat.mode & 0o022) !== 0))) return;
-	let hash = 0x811c9dc5;
-	for (let i = 0; i < filename.length; i++) hash = Math.imul(hash ^ filename.charCodeAt(i), 0x01000193);
-	const file = path.join(dir, ${JSON.stringify(`${command}-`)} + (hash >>> 0).toString(16));
+	const opened = openCacheDirectory();
+	if (opened === undefined) return;
+	const file = opened.entry;
 	const header = \`crust-code-cache ${buildKey} \${process.version} \${process.arch} \${stat.ino} \${stat.size} \${stat.ctimeMs}\\n\`;
 	let data;
 	try {
-		if (!created) data = fs.readFileSync(file);
+		if (!opened.created) data = fs.readFileSync(file);
 	} catch {}
 	const cache = { file, header, data: undefined, write: false };
 	if (data === undefined || data.toString("latin1", 0, header.length) !== header) {
@@ -375,23 +442,7 @@ function writeCodeCache({ file, header }, payload) {
 		fs.rmSync(temporary, { force: true });
 		return;
 	}
-	if (payload === undefined) return;
-	try {
-		const dir = path.dirname(file);
-		const now = Date.now();
-		const day = 86_400_000;
-		const today = Math.floor(now / day);
-		// Only one writer claims the sweep. A killed writer cannot block tomorrow's.
-		fs.writeFileSync(path.join(dir, today + ".prune"), "", { flag: "wx", mode: 0o600 });
-		const stale = now - 30 * day;
-		for (const name of fs.readdirSync(dir)) {
-			const entry = path.join(dir, name);
-			try {
-				const stamp = /^(\\d+)\\.prune$/.exec(name);
-				if (stamp ? Number(stamp[1]) < today : entry !== file && fs.lstatSync(entry).mtimeMs < stale) fs.unlinkSync(entry);
-			} catch {}
-		}
-	} catch {}
+	if (payload !== undefined) pruneCacheDirectory(file);
 }
-`;
+${cacheDirectorySource(command)}`;
 }

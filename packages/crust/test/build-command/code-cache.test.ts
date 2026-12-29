@@ -26,6 +26,26 @@ import {
 } from "../../src/code-cache.ts";
 import { defined } from "../support/helpers.ts";
 
+it("keeps Bun import positions in the original bundle across import.meta rewrites", () => {
+	const code = [
+		"const before = import.meta.url;",
+		'import { sep as __crustImportMeta } from "node:path";',
+		'console.log("import.meta", import.meta.main);',
+		'import * as fs from "node:fs";',
+	].join("\n");
+	const read = readImportMetaFromLauncher(code);
+	if ("reason" in read) {
+		throw new Error(read.reason);
+	}
+	expect(read.name).toBe("__crustImportMeta1");
+	expect(read.imports.map(({ start, end }) => code.slice(start, end))).toEqual([
+		'import { sep as __crustImportMeta } from "node:path";',
+		'import * as fs from "node:fs";',
+	]);
+	expect(read.code).toContain('console.log("import.meta", __crustImportMeta1.main);');
+	expect(read.code).not.toContain("node:");
+});
+
 describe("toScriptBody", () => {
 	it.each([
 		`eval("typeof arguments")`,
@@ -372,12 +392,15 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		backdate("gone-0000aaaa", 31);
 		backdate("gone-0000aaaa.123-abc.tmp", 31);
 		backdate("recent-0000bbbb", 30);
+		// A Bun package's entry, and what is no launcher's.
+		backdate("gone-0000aaaa.bun", 31, true);
 		backdate("old-directory", 31, true);
+		backdate("notes.txt", 31);
 		const names = () => cacheEntries(cacheDir).toSorted();
 
 		// The run that leaves the header removes nothing.
 		expect(run(["a"], today)).toMatchObject(OUTPUT);
-		expect(readdirSync(cacheDir)).toHaveLength(5);
+		expect(readdirSync(cacheDir)).toHaveLength(7);
 		const own = defined(
 			names().find((name) => name.startsWith("cli-")),
 			"this bundle's cache file",
@@ -389,7 +412,7 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 			expect(statSync(file).size).toBeGreaterThan(header.length);
 		};
 		writePayload(today);
-		expect(names()).toEqual(["old-directory", own, "recent-0000bbbb"].toSorted());
+		expect(names()).toEqual([own, "notes.txt", "old-directory", "recent-0000bbbb"].toSorted());
 
 		backdate("gone-0000aaaa", 31);
 		writeFileSync(file, header);
@@ -400,8 +423,8 @@ describe.skipIf(process.platform === "win32")("installCodeCacheLauncher", () => 
 		expect(names()).toContain("gone-0000aaaa");
 		writeFileSync(file, header);
 		writePayload(later);
-		expect(names()).toEqual(["old-directory", own].toSorted());
-		expect(readdirSync(cacheDir)).toHaveLength(3); // Only the latest sweep stamp remains.
+		expect(names()).toEqual([own, "notes.txt", "old-directory"].toSorted());
+		expect(readdirSync(cacheDir)).toHaveLength(4); // Only the latest sweep stamp remains.
 	});
 
 	it("keeps a whole cache when runs start together or a writer dies before its rename", async () => {

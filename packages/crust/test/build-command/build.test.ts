@@ -195,7 +195,11 @@ describe("planBuild", () => {
 		expect(planBuild({ bytecode: true }, tmpDir)).toMatchObject({ bytecode: true });
 	});
 
-	it("plans a Node code cache unless crust.codeCache is false", () => {
+	it("defaults to caching Node packages but requires an opt-in for Bun packages", () => {
+		writePackageJson({ crust: { runtime: "bun", artifact: "package" } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: false });
+		writePackageJson({ crust: { runtime: "bun", artifact: "package", codeCache: true } });
+		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
 		writePackageJson({ crust: { runtime: "node", artifact: "package" } });
 		expect(planBuild(baseFlags, tmpDir)).toMatchObject({ codeCache: true });
 		writePackageJson({ crust: { runtime: "node", artifact: "package", codeCache: false } });
