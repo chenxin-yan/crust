@@ -8,7 +8,7 @@ import { Pixel } from "./Pixel";
 
 export function Benchmarks() {
 	const t = useGT();
-	const { date, runs, runtimes } = CRUST_BENCHMARKS;
+	const { date, runs, runtimes, ref } = CRUST_BENCHMARKS;
 	const metrics = [
 		{
 			key: "startup",
@@ -49,7 +49,7 @@ export function Benchmarks() {
 						Each CLI prints the same greeting. The <code>parseArgs</code> version uses no framework.
 					</T>
 				</p>
-				<a href={`${siteConfig.githubUrl}/blob/main/benchmarks/results.md`}>
+				<a href={`${siteConfig.githubUrl}/blob/${ref}/benchmarks/results.md`}>
 					<T>Full results</T> →
 				</a>
 			</div>

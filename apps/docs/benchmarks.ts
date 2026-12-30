@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 // Only the two plain-bundle tables belong on the landing page. See benchmarks/README.md
@@ -21,7 +22,7 @@ function measurements(report: string, runtime: string) {
 	const columns = cells(header ?? "");
 	const rows = lines.flatMap((line) => {
 		const values = cells(line);
-		const name = fixtures.get(values[1].replace(/ (?:\([a-f0-9]+\)|\d+\.\S+)$/, ""));
+		const name = fixtures.get(values[1].replace(/ (?:\([a-f0-9]+(?:, modified)?\)|\d+\.\S+)$/, ""));
 		if (!name) {
 			return [];
 		}
@@ -53,7 +54,14 @@ if (!run) {
 	throw new Error("Missing benchmark date or run count in benchmarks/results.md");
 }
 
+// The deployed site follows the release commit, not the latest report on main.
+const revision = spawnSync("git", ["rev-parse", "HEAD"], {
+	cwd: import.meta.dirname,
+	encoding: "utf8",
+});
+
 export const benchmarks = {
+	ref: revision.status === 0 ? revision.stdout.trim() : "main",
 	date: run[1],
 	runs: Number(run[2]),
 	runtimes: ["Node.js", "Bun"].map((runtime) => ({ runtime, rows: measurements(report, runtime) })),
