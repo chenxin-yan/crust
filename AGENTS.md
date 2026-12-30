@@ -32,7 +32,9 @@ Crust is a CLI framework and a TypeScript terminal ecosystem. Place features by 
 - Optimize the artifact shipped by `crust build`, not dev startup.
 - Bundlers drop unused imports, not methods or option branches. Ship optional features as separate imports. Reserve `Crust` members and action or hook context fields for needs shared by every CLI.
 - In Core, reach optional code through the value that needs it (see `contextRuntimeIn()`).
-- Prefer static imports from tree-shakeable modules. Reserve `import()` for dependencies with side effects or code needed to run but not describe a command.
+- Prefer static imports from tree-shakeable modules. Reserve `import()` for expensive or side-effectful dependencies and code needed to run but not describe a command. Load it in the branch that uses it.
+- In shipped runtime libraries, read Node built-ins where needed with `process.getBuiltinModule("node:fs")`. A single-file bundle can hoist a static import even from a helper loaded with `import()`.
+- Bare `require()` can work in a bundle but fails in Node ESM source. Prefer imports for CommonJS too. Reserve `createRequire(import.meta.url)` for synchronous access to packages installed at runtime.
 
 ## Paths
 
