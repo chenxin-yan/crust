@@ -1,15 +1,15 @@
 # Benchmarks
 
-[Results](./results.md) for one three-command CLI implemented with Crust, 12 alternatives and no framework. [Crust workloads](#crust-workloads) separately measure larger apps, cache use and binary distribution.
+[Results](./results.md) for [command scaling](#command-scaling) and a three-command CLI implemented with Crust, 13 alternatives and no framework. [Crust workloads](#crust-workloads) separately measure larger apps, cache use and binary distribution.
 
 ## Reading the results
 
 - **Compare frameworks** using the plain `crust` row and the same runtime, command and bundling mode. The median is the whole launch; “over floor” subtracts an empty script, not the time of the hand-written CLI. The p90 is the time by which 90% of launches finished.
-- **Bundle size** is the size of the single minified JavaScript file, including the CLI and its actions (1 kB = 1,000 bytes). The `greet` tables show it once per plain bundle. It excludes the runtime, launchers and caches.
+- **Bundle size** is the size of the single minified JavaScript file, including the CLI and its actions (1 kB = 1,000 bytes). The scaling details and `greet` tables show it once per plain bundle. It excludes the runtime, launchers and caches.
 - **Peak memory** is the highest resident set size (RSS) across timed launches, including the runtime (1 MB = 1,000,000 bytes). It is not memory added by the framework alone.
 - **Compare distribution choices** using the `crust build` rows. Node.js packages use a warm V8 cache by default. Bun packages do not. The Crust-only tables show Bun’s opt-in cache and bytecode, and the first three launches show the cost of writing a cache.
 
-The landing page reads startup time, bundle size and peak memory for the plain bundled `greet` command from [results.md](./results.md) at build time. The chart shows Crust, the no-framework reference and five selected alternatives. Each alternative dispatches commands, generates help and had at least 1 million weekly downloads and 500 dependents in [the December snapshot](#what-is-compared). [The PR report](#in-ci) separately tracks changes to Crust’s package sizes and type-checking cost.
+The landing page reads [results.md](./results.md) at build time. **Scaling** plots the separate declarations tables for Crust with `.defer()`, Commander, yargs, CAC, oclif and Clipanion. **Startup & size** compares `greet` times and minified bundle sizes for the same six frameworks, with `parseArgs` as an unranked reference. The `--help` timings stay in the full report. The full report also includes Citty and Crust without `.defer()`. These are different workloads: don’t splice the three-command result from one into the other. [The PR report](#in-ci) separately tracks changes to Crust’s package sizes and type-checking cost.
 
 ## Run
 
@@ -66,8 +66,7 @@ This directory is its own pnpm workspace, so the alternatives stay out of the re
 
 This is a selection, not a ranking of every eligible framework.
 
-- We kept CAC over Citty to show one lightweight command builder. Both handle these commands and generate help. CAC had more weekly downloads and npm dependents in the December snapshot. Citty infers more of the handler types. We omitted Citty’s rows from the December 30 run without changing the other measurements.
-- Sade met the adoption criteria and had the fastest plain bundled `greet` median on both runtimes in our December 29, 2026 run. We removed it before the December 30 run.
+Sade met the adoption criteria and had the fastest plain bundled `greet` median on both runtimes in our December 29, 2026 run. We removed it before the December 30 run.
 
 The original selection used a cutoff of 500,000 weekly npm downloads on 2026-12-10. Each alternative must support [the three commands](#the-cli), command-specific flags and generated help. Crust is the subject, not an alternative selected by popularity. Versions are pinned in [package.json](./package.json); the Crust row measures the checkout, not the npm release.
 
@@ -79,6 +78,7 @@ These are **package counts, not users**. Weekly downloads are [npm downloads](ht
 | `yargs`     | `yargs`                         |    408,939,920 |     42,628 | [Jest](https://github.com/jestjs/jest/blob/2642e549dda7777febe0b733526fecbf50b38574/packages/jest-cli/src/run.ts)          |
 | `argparse`  | `argparse`                      |    398,688,165 |      3,866 | —                                                                                                                          |
 | `cac`       | `cac`                           |     73,666,497 |      3,870 | [Vite](https://github.com/vitejs/vite/blob/744c1c3c6a98234674b51a081467c4c17e16337f/packages/vite/src/node/cli.ts)         |
+| `citty`     | `citty`                         |     49,630,700 |      2,391 | [Nuxt CLI](https://github.com/nuxt/cli/blob/ff175b2973a4c77f02ceb6278a978a59c2aad128/packages/nuxi/src/main.ts)            |
 | `brocli`    | `@drizzle-team/brocli`          |     41,882,495 |         64 | —                                                                                                                          |
 | `oclif`     | `@oclif/core`                   |     17,520,464 |      3,799 | [Salesforce CLI](https://github.com/salesforcecli/cli/blob/a8a904f36522516a73b440c034cd1f1aaa61b8ba/src/cli.ts)            |
 | `clipanion` | `clipanion`, `typanion`         |      6,746,133 |        536 | [Yarn](https://github.com/yarnpkg/berry/blob/195744d1cae6ff97a12374f0d8c1694f6b7ef8a5/packages/yarnpkg-cli/sources/lib.ts) |
@@ -102,6 +102,15 @@ Excluded in the original December 10 selection (weekly downloads at that time):
 - Frameworks under the line: `trpc-cli` (328,146), `cmd-ts` (315,699), `@effect/cli` (215,006).
 
 To add a library, write `src/<id>.ts` and add it to `allLibraries()` in `bench.mjs`.
+
+## Command scaling
+
+Each [scaling fixture](./workloads/scaling/) registers 3, 10, 25, 50, 100, 250, 500 or 1,000 sibling commands. Each has a name argument and the same three flags as `greet`. We time the last command, for example `bench task-500 World -g Hi --times 2 --shout`. It prints the task name and the same greeting in every implementation. Before timing we check the first, middle and last commands, every name in root help and all three flags in command help.
+
+- **Separate declarations** repeat the command definition in the source. The bundle grows with the number of definitions.
+- **Registration loop** reuses one definition in a loop over the same names. It measures growth with much less extra source.
+
+Both layouts use one minified file per runtime, without launchers, bytecode or opt-in caches. Crust's `.defer()` delays configuring each command body. Citty’s lazy variant uses a function that returns a definition. Neither splits the bundle. The tables show absolute median times, not time per command. Expand each table’s details for p90, peak process memory and minified JavaScript size. Compare command counts within one layout and runtime. These flat CLIs don't measure deep routing or the cost of importing different dependencies for each command.
 
 ## The CLI
 
@@ -171,7 +180,6 @@ The mixed sessions each sum sequential launches sharing a fresh cache: search �
 
 ## What this does not show
 
-- **Cross-library scaling.** The comparison with other libraries uses three commands. Only Crust runs the larger workloads.
 - **Features.** The fixtures differ in validation, completions, typo hints and agent output. The measurements don’t rate those features.
 - **Other binary targets.** The binary numbers cover startup on this host, not cross-compilation, size, downloads or installation.
 - **Parsing throughput.** A CLI parses one command line per process; startup time already includes it.

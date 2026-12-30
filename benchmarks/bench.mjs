@@ -65,6 +65,7 @@ function allLibraries() {
 		{ id: "argparse", packages: ["argparse"] },
 		{ id: "yargs", packages: ["yargs"] },
 		{ id: "cac", packages: ["cac"] },
+		{ id: "citty", packages: ["citty"] },
 		{ id: "brocli", packages: ["@drizzle-team/brocli"] },
 		{ id: "oclif", packages: ["@oclif/core"] },
 		{ id: "clipanion", packages: ["clipanion", "typanion"] },
@@ -260,6 +261,25 @@ function stage(dir, tree, workload) {
 	writeFileSync(file, cliFixture(source, dir, "@crustjs/core"));
 }
 
+async function bundle(source, folder) {
+	for (const target of ["node", "bun"]) {
+		await Bun.build({
+			...source,
+			outdir: join(folder, target),
+			target,
+			minify: true,
+			define: {
+				// How Crust's docs tell a CLI bundled without `crust build` to drop its from-source
+				// definition checks; no other library reads it.
+				__CRUST_BUILT__: "true",
+				// Bun writes "development" into a bundle otherwise, and oclif then looks for a
+				// TypeScript loader on every start.
+				"process.env.NODE_ENV": '"production"',
+			},
+		});
+	}
+}
+
 async function build() {
 	rmSync(dist, { recursive: true, force: true });
 	mkdirSync(join(shipped, "cache"), { recursive: true });
@@ -276,22 +296,7 @@ async function build() {
 			format: "esm",
 			naming: `${library.id}.mjs`,
 		};
-		for (const target of ["node", "bun"]) {
-			await Bun.build({
-				...source,
-				outdir: join(shipped, target),
-				target,
-				minify: true,
-				define: {
-					// How Crust's docs tell a CLI bundled without `crust build` to drop its from-source
-					// definition checks; no other library reads it.
-					__CRUST_BUILT__: "true",
-					// Bun writes "development" into a bundle otherwise, and oclif then looks for a
-					// TypeScript loader on every start.
-					"process.env.NODE_ENV": '"production"',
-				},
-			});
-		}
+		await bundle(source, shipped);
 		if (!comparing) {
 			await Bun.build({
 				...source,
@@ -450,6 +455,7 @@ function binaryMode() {
 }
 
 function targets(mode) {
+	if (mode.targets) return mode.targets;
 	if (mode.binaryTargets) return mode.binaryTargets;
 	const all = [
 		{ label: floorLabel, file: join(shipped, "floor.mjs"), fixture: false },
@@ -524,7 +530,7 @@ function verify(checks = modes, source = shipped) {
 					env.XDG_CACHE_HOME = env.LOCALAPPDATA = mkdtempSync(join(outside, "cold-"));
 				}
 				const [program, ...args] = command(mode, target, file);
-				for (const expected of mode.scenarios ?? cases) {
+				for (const expected of target.checks ?? mode.scenarios ?? cases) {
 					const result = spawnSync(program, [...args, ...expected.args], {
 						encoding: "utf8",
 						env,
@@ -601,7 +607,7 @@ function benchmark(mode, scenario, batch, round) {
 			`--export-json=${output}`,
 			// Hyperfine splits a command as a shell would.
 			...batch.map((target) =>
-				[...command(mode, target), ...scenario.args]
+				[...command(mode, target), ...(target.args ?? scenario.args)]
 					.map((word) => `'${word.replaceAll("'", "'\\''")}'`)
 					.join(" "),
 			),
@@ -729,6 +735,141 @@ function startupReport(tables) {
 			return `### ${mode.title}: ${scenario.title}\n\n${table(headers, values)}\n\n`;
 		})
 		.join("");
+}
+
+// Keep one typed registration per fixture. Unroll it for separately declared
+// commands, or change only the list of names to measure a shared registration loop.
+function scaleSource(fixture, names, loop) {
+	const source = readFileSync(join(root, "workloads/scaling", fixture + ".ts"), "utf8").replaceAll(
+		"\r\n",
+		"\n",
+	);
+	const registration = /^for \(const task of \["task-001"\]\) \{\n([\s\S]*?)\n\}/m;
+	if (!registration.test(source)) throw new Error(`Missing command template: ${fixture}`);
+	return source.replace(registration, (_, body) =>
+		loop
+			? `for (const task of ${JSON.stringify(names)}) {\n${body}\n}`
+			: names.map((name) => `{ const task = ${JSON.stringify(name)};\n${body}\n}`).join("\n"),
+	);
+}
+
+const counts = [3, 10, 25, 50, 100, 250, 500, 1000];
+const scaleFixtures = [
+	["crust-deferred", "Crust (.defer())", "crustjs"],
+	["crust", "Crust", "crustjs"],
+	["commander", "Commander", "commander"],
+	["yargs", "yargs", "yargs"],
+	["cac", "CAC", "cac"],
+	["citty", "Citty", "citty"],
+	["citty-lazy", "Citty (lazy)", "citty"],
+	["oclif", "oclif", "@oclif/core"],
+	["clipanion", "Clipanion", "clipanion"],
+];
+
+async function buildScaling() {
+	const dir = join(dist, "scaling");
+	const folder = join(shipped, "scaling");
+	mkdirSync(dir, { recursive: true });
+	const groups = [];
+	for (const [layout, title] of [
+		["static", "separate declarations"],
+		["loop", "registration loop"],
+	]) {
+		const layouts = ["node", "bun"].map((runtime) => ({
+			runtime,
+			title: `${runtime === "node" ? "Node.js" : "Bun"} · ${title}`,
+			targets: [],
+		}));
+		for (const count of counts) {
+			const names = Array.from(
+				{ length: count },
+				(_, i) => "task-" + String(i + 1).padStart(3, "0"),
+			);
+			const last = names.at(-1);
+			const middle = names[Math.floor((count - 1) / 2)];
+			const checks = [
+				{ args: [last, ...cases[0].args.slice(1)], stdout: last + " " + cases[0].stdout },
+				{ args: [names[0], "Amy"], stdout: names[0] + " Hello, Amy!\n" },
+				{ args: [middle, "Cat", "-s"], stdout: middle + " HELLO, CAT!\n" },
+				{ args: ["--help"], includes: names },
+				{ args: [last, "--help"], includes: ["greeting", "times", "shout"] },
+			];
+			for (const [fixture, label] of scaleFixtures) {
+				const name = `${layout}-${fixture}-${count}`;
+				const file = join(dir, name + ".ts");
+				writeFileSync(file, scaleSource(fixture, names, layout === "loop"));
+				await bundle(
+					{ entrypoints: [file], root: dir, format: "esm", naming: name + ".mjs" },
+					folder,
+				);
+				for (const mode of layouts) {
+					mode.targets.push({
+						label,
+						file: join(folder, mode.runtime, name + ".mjs"),
+						fixture: true,
+						checks,
+						args: checks[0].args,
+						times: [],
+						peak: 0,
+					});
+				}
+			}
+		}
+		groups.push(...layouts);
+	}
+	verify(groups, folder);
+	return groups;
+}
+
+function scalingReport(groups) {
+	// Interleave sizes within a round so a change in host load doesn't favor one size.
+	for (let round = 1; round <= rounds; round++) {
+		for (const mode of shuffled(groups)) {
+			const batch = shuffled(mode.targets);
+			const results = benchmark(mode, { args: [] }, batch, round);
+			batch.forEach((target, index) => {
+				target.times.push(...results[index].times);
+				target.peak = Math.max(target.peak, ...results[index].rss);
+			});
+		}
+	}
+	const headers = ["Framework", "Version", ...counts.map((n) => n + " commands")];
+	const tables = groups.map(({ title, targets }) => {
+		const metric = (value) =>
+			table(
+				headers,
+				scaleFixtures.map(([, label, pkg]) => [
+					label,
+					pkg === "crustjs" ? crustCommit : manifest.dependencies[pkg],
+					...targets.filter((target) => target.label === label).map(value),
+				]),
+			);
+		return `### ${title}
+
+${metric(({ times }) => ms(median(times)))}
+
+<details>
+<summary>p90, peak memory and bundle size</summary>
+
+**p90 (ms)**
+
+${metric(({ times }) => ms(quantile(times, 0.9)))}
+
+**Peak memory (MB)**
+
+${metric(({ peak }) => (peak / 1e6).toFixed(0))}
+
+**Bundle (kB)**
+
+${metric(({ file }) => (statSync(file).size / 1000).toFixed(1))}
+
+</details>`;
+	});
+	return `## Command scaling
+
+Median launch-to-exit time in milliseconds for the last command in each plain bundle. Each command takes the same argument and three flags. Lower is faster. See [how the commands are declared](./README.md#command-scaling).
+
+${tables.join("\n\n")}\n\n`;
 }
 
 // Only the PR report measures package size and type instantiations.
@@ -1184,6 +1325,8 @@ if (comparing) {
 	process.exit(0);
 }
 
+const scaling = await buildScaling();
+const binary = binaryMode();
 const report = `# Results
 
 Generated by \`bun bench.mjs\`; [README.md](./README.md) states the method. Every number is from one machine: compare rows, not machines.
@@ -1193,11 +1336,11 @@ Generated by \`bun bench.mjs\`; [README.md](./README.md) states the method. Ever
 - Node.js ${version(executables.node)}, Bun ${version(executables.bun)}, ${version("hyperfine")}
 - ${new Date().toISOString().slice(0, 10)}, ${rounds * runsPerRound} timed runs per command
 
-## Startup time
+${scalingReport(scaling)}## Startup time
 
 Compare the plain bundles within each table. Times cover launch to exit after warm-up. "Over floor" subtracts an empty script. Peak memory includes the runtime; bundle size counts only the minified JavaScript. The Node.js \`crust build\` row uses its own warm cache, distinct from Node’s module cache.
 
-${startupReport(startup([...modes, binaryMode()]))}${workloadReport(workloads)}`.trimEnd();
+${startupReport(startup([...modes, binary]))}${workloadReport(workloads)}`.trimEnd();
 
 if (process.env.BENCH_ROUNDS !== undefined || process.env.BENCH_RUNS !== undefined) {
 	console.log(report);
