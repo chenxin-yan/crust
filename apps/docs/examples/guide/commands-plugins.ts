@@ -1,5 +1,3 @@
-import { spawnSync } from "node:child_process";
-
 import { execute, defineCommand, unknownCommand } from "crustjs";
 
 const tool = defineCommand("tool")
@@ -10,6 +8,7 @@ const tool = defineCommand("tool")
 	)
 	.add(defineCommand("build").action(({ stdout }) => stdout("building")))
 	.action(({ args, command, exitCode }) => {
+		const { spawnSync } = process.getBuiltinModule("node:child_process");
 		const child = spawnSync(`tool-${args.plugin}`, args.argv, { stdio: "inherit" });
 		// No `tool-<name>` on PATH: fail as for any unknown command, with a suggestion.
 		if (child.error && "code" in child.error && child.error.code === "ENOENT") {

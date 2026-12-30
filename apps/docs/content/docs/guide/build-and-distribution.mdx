@@ -153,7 +153,7 @@ Both features are experimental in Bun, and AOT is opt-in. With AOT enabled, trim
 
 ### Defer work until a command runs
 
-A [dynamic import inside an action](/docs/guide/performance#load-expensive-dependencies-on-demand) delays initialization, but the code still ships in the bundle. To leave a package out of the bundle, [keep it external](#keep-dependencies-external).
+A [dynamic import inside an action](/docs/guide/performance#load-expensive-dependencies-on-demand) can delay initialization, but the code still ships in the bundle. To leave a package out of the bundle, [keep it external](#keep-dependencies-external).
 
 ### Node.js package startup
 
@@ -366,7 +366,7 @@ Runtime packages bundle every dependency by default. `crust.external` leaves nam
 ```
 
 - **When to use it:** native addons (`better-sqlite3`), packages spawned or read from disk (`typescript`'s `tsc`), or large dependencies you'd rather install than bundle.
-- **Optional externals:** load them dynamically with `await import("pkg")` or `require("pkg")` so they aren't required at startup.
+- **Load on first use:** call `await import("pkg")` in the action that needs the package. It still belongs in `dependencies`. Node.js ES modules have no bare `require()`, even if the call works after bundling.
 - **Binary builds:** setting `crust.artifact` to `"binary"` alongside `crust.external` is an error. Overriding a package build with `--artifact binary` ignores the list and bundles those dependencies instead. See [`crust.external` rules](/docs/modules/crust#packagejson-configuration).
 
 ### Read `name` and `version` from `package.json`
