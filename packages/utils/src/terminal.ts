@@ -1,4 +1,5 @@
 import type { AsyncLocalStorage } from "node:async_hooks";
+import type fs from "node:fs";
 import type { Readable } from "node:stream";
 
 import { isErrnoException } from "./error.ts";
@@ -181,6 +182,7 @@ function writeStream(stream: NodeJS.WriteStream, text: string | Uint8Array): voi
 	}
 }
 
+let outputFs: typeof fs | undefined;
 let retryPause: Int32Array | undefined;
 
 /**
@@ -192,7 +194,7 @@ let retryPause: Int32Array | undefined;
  * whose `cause` is `"SIGPIPE"`; any other error (`ENOSPC`, `EBADF`, `EIO`) as it is.
  */
 function writeFd(fd: 1 | 2, text: string | Uint8Array): void {
-	const { writeSync } = process.getBuiltinModule("node:fs");
+	const { writeSync } = (outputFs ??= process.getBuiltinModule("node:fs"));
 	const buffer = typeof text === "string" ? Buffer.from(text) : text;
 	let offset = 0;
 	while (offset < buffer.length) {
