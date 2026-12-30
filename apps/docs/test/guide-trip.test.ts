@@ -3,12 +3,16 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { createStarRefresh, mountTrip } from "../src/components/landing/guide-trip";
 
-it.each([200, 10])("animates the toast back from a %i px horizontal offset", (distance) => {
+function setupTrip() {
 	vi.useFakeTimers();
 	const controller = new AbortController();
 	const stage = document.createElement("div");
 	stage.className = "toast-stage";
-	stage.innerHTML = '<nav id="nd-nav"></nav><div class="install-tabs"></div>';
+	stage.innerHTML = '<nav id="nd-nav"></nav>';
+	const install = document.createElement("section");
+	install.id = "create";
+	install.innerHTML = '<div class="install-tabs"></div>';
+	install.getBoundingClientRect = () => new DOMRect(0, innerHeight, 400, 300);
 	const distribution = document.createElement("section");
 	distribution.id = "distribution";
 	const guide = document.createElement("div");
@@ -16,7 +20,7 @@ it.each([200, 10])("animates the toast back from a %i px horizontal offset", (di
 	const toast = document.createElement("button");
 	toast.className = "travel-toast";
 	guide.append(toast);
-	stage.append(guide, distribution);
+	stage.append(guide, distribution, install);
 	document.body.append(stage);
 	onTestFinished(() => {
 		controller.abort();
@@ -31,6 +35,37 @@ it.each([200, 10])("animates the toast back from a %i px horizontal offset", (di
 		matchMedia("(prefers-reduced-motion: reduce)"),
 		controller.signal,
 	);
+	return {
+		update,
+		toast,
+		distribution,
+		install,
+		invite: guide.querySelector<HTMLElement>(".star-invite"),
+	};
+}
+
+it("keeps the baker above the chart and cancels its idle invitation past the install area", () => {
+	const { update, toast, distribution, install, invite } = setupTrip();
+	distribution.getBoundingClientRect = () => new DOMRect(0, -300, 400, 300);
+	install.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
+	update(true);
+	vi.advanceTimersByTime(1800);
+	expect(toast.hasAttribute("data-free")).toBe(true);
+	expect(new DOMMatrixReadOnly(toast.style.transform).m42).toBeLessThan(300);
+
+	install.getBoundingClientRect = () => new DOMRect(0, -300, 400, 300);
+	update(true);
+	vi.advanceTimersByTime(3000);
+	expect(toast.hasAttribute("data-free")).toBe(false);
+	expect(invite?.hidden).toBe(true);
+
+	install.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
+	update(true);
+	expect(toast.hasAttribute("data-free")).toBe(true);
+});
+
+it.each([200, 10])("animates the toast back from a %i px horizontal offset", (distance) => {
+	const { update, toast } = setupTrip();
 	update(true);
 	const dock = toast.style.transform;
 	const offset = () => new DOMMatrixReadOnly(toast.style.transform).m41;
