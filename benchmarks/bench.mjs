@@ -1,7 +1,6 @@
 // Benchmarks one CLI written with Crust and with each alternative. README.md states the method.
-// Usage: bun bench.mjs [size] [startup] [types]
+// Usage: bun bench.mjs                       # writes results.md; custom runs print to stdout
 //        bun bench.mjs compare <base> <head>
-// Without a section it runs all three and writes results.md; with sections it prints them.
 // `compare` measures Crust alone as two built checkouts of this repository have it and prints
 // the difference. It installs nothing: not the other libraries, and not this workspace.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -13,6 +12,7 @@ import {
 	readdirSync,
 	readFileSync,
 	rmSync,
+	statSync,
 	symlinkSync,
 	writeFileSync,
 } from "node:fs";
@@ -30,11 +30,9 @@ const shipped = join(dist, "shipped");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 const comparing = process.argv[2] === "compare";
-if (comparing && process.argv.length !== 5) {
-	throw new Error("Usage: bun bench.mjs compare <base checkout> <head checkout>");
+if (process.argv.length !== (comparing ? 5 : 2)) {
+	throw new Error("Usage: bun bench.mjs [compare <base checkout> <head checkout>]");
 }
-const sections = comparing ? [] : process.argv.slice(2);
-const wanted = (section) => sections.length === 0 || sections.includes(section);
 // The checkouts whose Crust is measured: this one, or the two `compare` is given.
 const trees = comparing
 	? [
@@ -70,7 +68,6 @@ function allLibraries() {
 		{ id: "citty", packages: ["citty"] },
 		{ id: "brocli", packages: ["@drizzle-team/brocli"] },
 		{ id: "oclif", packages: ["@oclif/core"] },
-		{ id: "sade", packages: ["sade"] },
 		{ id: "clipanion", packages: ["clipanion", "typanion"] },
 		{ id: "stricli", packages: ["@stricli/core"] },
 		{ id: "optique", packages: ["@optique/core", "@optique/run"] },
@@ -178,6 +175,7 @@ const scenarios = [
 const modes = [
 	{
 		title: "Node.js, one bundled file",
+		reportSize: true,
 		short: "Node.js",
 		runtime: "node",
 		dir: join(shipped, "node"),
@@ -197,6 +195,7 @@ const modes = [
 				},
 				{
 					title: "Bun, one bundled file",
+					reportSize: true,
 					runtime: "bun",
 					dir: join(shipped, "bun"),
 					crustBuilds: ["bun"],
@@ -262,6 +261,25 @@ function stage(dir, tree, workload) {
 	writeFileSync(file, cliFixture(source, dir, "@crustjs/core"));
 }
 
+async function bundle(source, folder) {
+	for (const target of ["node", "bun"]) {
+		await Bun.build({
+			...source,
+			outdir: join(folder, target),
+			target,
+			minify: true,
+			define: {
+				// How Crust's docs tell a CLI bundled without `crust build` to drop its from-source
+				// definition checks; no other library reads it.
+				__CRUST_BUILT__: "true",
+				// Bun writes "development" into a bundle otherwise, and oclif then looks for a
+				// TypeScript loader on every start.
+				"process.env.NODE_ENV": '"production"',
+			},
+		});
+	}
+}
+
 async function build() {
 	rmSync(dist, { recursive: true, force: true });
 	mkdirSync(join(shipped, "cache"), { recursive: true });
@@ -278,22 +296,7 @@ async function build() {
 			format: "esm",
 			naming: `${library.id}.mjs`,
 		};
-		for (const target of ["node", "bun"]) {
-			await Bun.build({
-				...source,
-				outdir: join(shipped, target),
-				target,
-				minify: true,
-				define: {
-					// How Crust's docs tell a CLI bundled without `crust build` to drop its from-source
-					// definition checks; no other library reads it.
-					__CRUST_BUILT__: "true",
-					// Bun writes "development" into a bundle otherwise, and oclif then looks for a
-					// TypeScript loader on every start.
-					"process.env.NODE_ENV": '"production"',
-				},
-			});
-		}
+		await bundle(source, shipped);
 		if (!comparing) {
 			await Bun.build({
 				...source,
@@ -452,6 +455,7 @@ function binaryMode() {
 }
 
 function targets(mode) {
+	if (mode.targets) return mode.targets;
 	if (mode.binaryTargets) return mode.binaryTargets;
 	const all = [
 		{ label: floorLabel, file: join(shipped, "floor.mjs"), fixture: false },
@@ -526,7 +530,7 @@ function verify(checks = modes, source = shipped) {
 					env.XDG_CACHE_HOME = env.LOCALAPPDATA = mkdtempSync(join(outside, "cold-"));
 				}
 				const [program, ...args] = command(mode, target, file);
-				for (const expected of mode.scenarios ?? cases) {
+				for (const expected of target.checks ?? mode.scenarios ?? cases) {
 					const result = spawnSync(program, [...args, ...expected.args], {
 						encoding: "utf8",
 						env,
@@ -567,7 +571,6 @@ function table(headers, rows) {
 		.join("\n");
 }
 
-const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 const ms = (value) => value.toFixed(1);
 
 function shuffled(items) {
@@ -604,7 +607,7 @@ function benchmark(mode, scenario, batch, round) {
 			`--export-json=${output}`,
 			// Hyperfine splits a command as a shell would.
 			...batch.map((target) =>
-				[...command(mode, target), ...scenario.args]
+				[...command(mode, target), ...(target.args ?? scenario.args)]
 					.map((word) => `'${word.replaceAll("'", "'\\''")}'`)
 					.join(" "),
 			),
@@ -706,67 +709,191 @@ const signed = (value) => `${value < 0 ? "" : "+"}${ms(value)}`;
 
 function startupReport(tables) {
 	return tables
-		.map(
-			({ mode, scenario, rows }) =>
-				`### ${mode.title}: ${scenario.title}\n\n${table(
-					[
-						"",
-						"median (ms)",
-						...(mode.binaryTargets ? [] : ["over floor (ms)"]),
-						"p90 (ms)",
-						"peak memory (MB)",
-					],
-					rows
-						.toSorted((a, b) => a.median - b.median)
-						.map((row) => [
-							row.label,
-							ms(row.median),
-							...(mode.binaryTargets ? [] : [row.fixture ? signed(row.overFloor) : ""]),
-							ms(row.p90),
-							(row.peak / 1e6).toFixed(0),
-						]),
-				)}\n\n`,
-		)
+		.map(({ mode, scenario, rows }) => {
+			// The same file runs both commands. Report its size once, alongside greet.
+			const showSize = mode.reportSize && scenario === scenarios[0];
+			const headers = [
+				"",
+				"median (ms)",
+				...(mode.binaryTargets ? [] : ["over floor (ms)"]),
+				"p90 (ms)",
+				"peak memory (MB)",
+				...(showSize ? ["bundle (kB)"] : []),
+			];
+			const values = rows
+				.toSorted((a, b) => a.median - b.median)
+				.map((row) => [
+					row.label,
+					ms(row.median),
+					...(mode.binaryTargets ? [] : [row.fixture ? signed(row.overFloor) : ""]),
+					ms(row.p90),
+					(row.peak / 1e6).toFixed(0),
+					...(showSize
+						? [row.kind === "plain" ? (statSync(row.file).size / 1000).toFixed(1) : ""]
+						: []),
+				]);
+			return `### ${mode.title}: ${scenario.title}\n\n${table(headers, values)}\n\n`;
+		})
 		.join("");
 }
 
-// A row for each bundle, and for the packages `crust build` stages: every file one ships for the
-// command, which is a launcher and a bundle, and with bytecode its bytecode.
-function size() {
-	// `compare` leaves the plain bundle to the package size report, which measures it per package.
-	const rows = (comparing ? [] : libraries).map((library) => {
-		const code = readFileSync(join(shipped, "node", `${library.id}.mjs`));
-		return {
-			label: label(library),
-			minified: code.length,
-			gzip: gzipSync(code).length,
-		};
-	});
-	const sized = comparing ? ["node"] : ["node", "bun-cache", "bun-bytecode"];
-	for (const built of crustBuilds.filter((entry) => sized.includes(entry.kind))) {
-		const files = readdirSync(crustBuildBin(built.id)).map((file) =>
-			readFileSync(join(crustBuildBin(built.id), file)),
-		);
-		rows.push({
-			label: built.kind === "node" ? built.label : `${built.label} (Bun)`,
-			tree: built.tree,
-			kind: built.kind,
-			minified: files.reduce((sum, code) => sum + code.length, 0),
-			gzip: files.reduce((sum, code) => sum + gzipSync(code).length, 0),
-		});
-	}
-	return rows;
+// Keep one typed registration per fixture. Unroll it for separately declared
+// commands, or change only the list of names to measure a shared registration loop.
+function scaleSource(fixture, names, loop) {
+	const source = readFileSync(join(root, "workloads/scaling", fixture + ".ts"), "utf8").replaceAll(
+		"\r\n",
+		"\n",
+	);
+	const registration = /^for \(const task of \["task-001"\]\) \{\n([\s\S]*?)\n\}/m;
+	if (!registration.test(source)) throw new Error(`Missing command template: ${fixture}`);
+	return source.replace(registration, (_, body) =>
+		loop
+			? `for (const task of ${JSON.stringify(names)}) {\n${body}\n}`
+			: names.map((name) => `{ const task = ${JSON.stringify(name)};\n${body}\n}`).join("\n"),
+	);
 }
 
-// `compare` runs outside an installed workspace, so it checks with the head checkout's compiler.
-const tsc = comparing
-	? join(trees[1].root, "node_modules", ".bin", "tsc")
-	: join(root, "node_modules", ".bin", "tsc");
+const counts = [3, 10, 25, 50, 100, 250, 500, 1000];
+const scaleFixtures = [
+	["crust-deferred", "Crust (.defer())", "crustjs"],
+	["crust", "Crust", "crustjs"],
+	["commander", "Commander", "commander"],
+	["yargs", "yargs", "yargs"],
+	["cac", "CAC", "cac"],
+	["citty", "Citty", "citty"],
+	["citty-lazy", "Citty (lazy)", "citty"],
+	["oclif", "oclif", "@oclif/core"],
+	["clipanion", "Clipanion", "clipanion"],
+];
+
+async function buildScaling() {
+	const dir = join(dist, "scaling");
+	const folder = join(shipped, "scaling");
+	mkdirSync(dir, { recursive: true });
+	const groups = [];
+	for (const [layout, title] of [
+		["static", "separate declarations"],
+		["loop", "registration loop"],
+	]) {
+		const layouts = ["node", "bun"].map((runtime) => ({
+			runtime,
+			title: `${runtime === "node" ? "Node.js" : "Bun"} · ${title}`,
+			targets: [],
+		}));
+		for (const count of counts) {
+			const names = Array.from(
+				{ length: count },
+				(_, i) => "task-" + String(i + 1).padStart(3, "0"),
+			);
+			const last = names.at(-1);
+			const middle = names[Math.floor((count - 1) / 2)];
+			const checks = [
+				{ args: [last, ...cases[0].args.slice(1)], stdout: last + " " + cases[0].stdout },
+				{ args: [names[0], "Amy"], stdout: names[0] + " Hello, Amy!\n" },
+				{ args: [middle, "Cat", "-s"], stdout: middle + " HELLO, CAT!\n" },
+				{ args: ["--help"], includes: names },
+				{ args: [last, "--help"], includes: ["greeting", "times", "shout"] },
+			];
+			for (const [fixture, label] of scaleFixtures) {
+				const name = `${layout}-${fixture}-${count}`;
+				const file = join(dir, name + ".ts");
+				writeFileSync(file, scaleSource(fixture, names, layout === "loop"));
+				await bundle(
+					{ entrypoints: [file], root: dir, format: "esm", naming: name + ".mjs" },
+					folder,
+				);
+				for (const mode of layouts) {
+					mode.targets.push({
+						label,
+						file: join(folder, mode.runtime, name + ".mjs"),
+						fixture: true,
+						checks,
+						args: checks[0].args,
+						times: [],
+						peak: 0,
+					});
+				}
+			}
+		}
+		groups.push(...layouts);
+	}
+	verify(groups, folder);
+	return groups;
+}
+
+function scalingReport(groups) {
+	// Interleave sizes within a round so a change in host load doesn't favor one size.
+	for (let round = 1; round <= rounds; round++) {
+		for (const mode of shuffled(groups)) {
+			const batch = shuffled(mode.targets);
+			const results = benchmark(mode, { args: [] }, batch, round);
+			batch.forEach((target, index) => {
+				target.times.push(...results[index].times);
+				target.peak = Math.max(target.peak, ...results[index].rss);
+			});
+		}
+	}
+	const headers = ["Framework", "Version", ...counts.map((n) => n + " commands")];
+	const tables = groups.map(({ title, targets }) => {
+		const metric = (value) =>
+			table(
+				headers,
+				scaleFixtures.map(([, label, pkg]) => [
+					label,
+					pkg === "crustjs" ? crustCommit : manifest.dependencies[pkg],
+					...targets.filter((target) => target.label === label).map(value),
+				]),
+			);
+		return `### ${title}
+
+${metric(({ times }) => ms(median(times)))}
+
+<details>
+<summary>p90, peak memory and bundle size</summary>
+
+**p90 (ms)**
+
+${metric(({ times }) => ms(quantile(times, 0.9)))}
+
+**Peak memory (MB)**
+
+${metric(({ peak }) => (peak / 1e6).toFixed(0))}
+
+**Bundle (kB)**
+
+${metric(({ file }) => (statSync(file).size / 1000).toFixed(1))}
+
+</details>`;
+	});
+	return `## Command scaling
+
+Median launch-to-exit time in milliseconds for the last command in each plain bundle. Each command takes the same argument and three flags. Lower is faster. See [how the commands are declared](./README.md#command-scaling).
+
+${tables.join("\n\n")}\n\n`;
+}
+
+// Only the PR report measures package size and type instantiations.
+function nodePackageSizes() {
+	return crustBuilds
+		.filter((built) => built.kind === "node")
+		.map((built) => {
+			const files = readdirSync(crustBuildBin(built.id)).map((file) =>
+				readFileSync(join(crustBuildBin(built.id), file)),
+			);
+			return {
+				tree: built.tree,
+				minified: files.reduce((sum, code) => sum + code.length, 0),
+				gzip: files.reduce((sum, code) => sum + gzipSync(code).length, 0),
+			};
+		});
+}
 
 // What tsc said when the base, which built and ran the fixture, did not type-check it.
 let baseTypeFailure;
 
-function types() {
+function typeInstantiations() {
+	// Compare both checkouts with the head compiler.
+	const tsc = join(trees[1].root, "node_modules", ".bin", "tsc");
 	return libraries.flatMap((library) => {
 		const project = join(dist, "types", library.id);
 		mkdirSync(project, { recursive: true });
@@ -774,19 +901,15 @@ function types() {
 			join(project, "tsconfig.json"),
 			JSON.stringify({ extends: join(root, "tsconfig.json"), include: [entry(library)] }),
 		);
-		// A fixture with a type error fails here: tsc exits non-zero. The counts are exact, so
-		// `compare`, which reports no times, checks once.
-		let runs;
+		let output;
 		try {
-			runs = Array.from({ length: comparing ? 1 : 10 }, () =>
-				execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
-					encoding: "utf8",
-					stdio: ["ignore", "pipe", "inherit"],
-				}),
-			);
+			output = execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "inherit"],
+			});
 		} catch (error) {
 			// As with a base that cannot run the fixture: it is left out, and the PR is still counted.
-			if (!comparing || library.tree !== trees[0]) {
+			if (library.tree !== trees[0]) {
 				throw error;
 			}
 			baseTypeFailure = String(error.stdout ?? error.message)
@@ -794,18 +917,8 @@ function types() {
 				.split("\n")[0];
 			return [];
 		}
-		const read = (output, name) =>
-			Number(output.match(new RegExp(`^${name}:\\s+([\\d.]+)`, "m"))[1]);
-		return [
-			{
-				label: label(library),
-				tree: library.tree,
-				instantiations: read(runs[0], "Instantiations"),
-				types: read(runs[0], "Types"),
-				check: median(runs.map((output) => read(output, "Check time") * 1000)),
-				total: median(runs.map((output) => read(output, "Total time") * 1000)),
-			},
-		];
+		const instantiations = Number(output.match(/^Instantiations:\s+(\d+)/m)[1]);
+		return [{ tree: library.tree, instantiations }];
 	});
 }
 
@@ -1052,7 +1165,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 		}
 	}
 	const binary = startupTables.find(({ mode }) => mode.binaryTargets);
-	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
+	const [sizeBefore, sizeAfter] = pair(sizeRows, () => true);
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
 	const group = "Benchmark CLI · Node.js bin files";
 	const distribution = workloads.flatMap((mode) => {
@@ -1184,14 +1297,13 @@ try {
 	verify();
 }
 
-const workloads =
-	comparing || wanted("startup") ? [large, direct, openapi, active].flatMap(workloadModes) : [];
+const workloads = [large, direct, openapi, active].flatMap(workloadModes);
 
 if (comparing) {
 	const areas = comparison(
 		startup([...modes, ...workloads, binaryMode()]),
-		size(),
-		types(),
+		nodePackageSizes(),
+		typeInstantiations(),
 		workloads,
 	);
 	if (samplesPath) {
@@ -1213,45 +1325,26 @@ if (comparing) {
 	process.exit(0);
 }
 
-let report = `# Results
+const scaling = await buildScaling();
+const binary = binaryMode();
+const report = `# Results
 
 Generated by \`bun bench.mjs\`; [README.md](./README.md) states the method. Every number is from one machine: compare rows, not machines.
 
 - Crust: \`${crustCommit}\` of this repository
 - ${cpus()[0].model.trim()}, ${cpus().length} threads, Linux ${release()}
-- Node.js ${version(executables.node)}, Bun ${version(executables.bun)}, TypeScript ${version(tsc).replace("Version ", "")}${wanted("startup") ? `, ${version("hyperfine")}` : ""}
-- ${new Date().toISOString().slice(0, 10)}${wanted("startup") ? `, ${rounds * runsPerRound} timed runs per command` : ""}
+- Node.js ${version(executables.node)}, Bun ${version(executables.bun)}, ${version("hyperfine")}
+- ${new Date().toISOString().slice(0, 10)}, ${rounds * runsPerRound} timed runs per command
 
-`;
-if (wanted("startup")) {
-	report += `## Startup time\n\nWarm launches of the same command. "Over floor" subtracts the runtime starting an empty script. The Node.js \`crust build\` row has a warmed code cache even in the first table. Use the compile-cache table for a comparison with other cached bundles.\n\n${startupReport(startup([...modes, binaryMode()]))}${workloadReport(workloads)}`;
-}
-if (wanted("size")) {
-	report += `## Bundle size\n\nThe CLI bundled into one minified file for Node.js: what the library adds to a shipped CLI. The \`crust build\` rows are every file the package ships for the command.\n\n${table(
-		["", "minified", "minified + gzip"],
-		size()
-			.toSorted((a, b) => a.minified - b.minified)
-			.map((row) => [row.label, kB(row.minified), kB(row.gzip)]),
-	)}\n\n`;
-}
-if (wanted("types")) {
-	report += `## Type-checking cost\n\n\`tsc --noEmit\` on the fixture alone. Instantiations and types are exact; times are the median of 10 runs.\n\n${table(
-		["", "instantiations", "types", "check time (ms)", "total time (ms)"],
-		types()
-			.toSorted((a, b) => a.instantiations - b.instantiations)
-			.map((row) => [
-				row.label,
-				String(row.instantiations),
-				String(row.types),
-				row.check.toFixed(0),
-				row.total.toFixed(0),
-			]),
-	)}\n\n`;
-}
+${scalingReport(scaling)}## Startup time
 
-if (sections.length === 0) {
-	writeFileSync(join(root, "results.md"), report);
-	console.log(`Wrote ${join(root, "results.md")}`);
-} else {
+Compare the plain bundles within each table. Times cover launch to exit after warm-up. "Over floor" subtracts an empty script. Peak memory includes the runtime; bundle size counts only the minified JavaScript. The Node.js \`crust build\` row uses its own warm cache, distinct from Node’s module cache.
+
+${startupReport(startup([...modes, binary]))}${workloadReport(workloads)}`.trimEnd();
+
+if (process.env.BENCH_ROUNDS !== undefined || process.env.BENCH_RUNS !== undefined) {
 	console.log(report);
+} else {
+	writeFileSync(join(root, "results.md"), report + "\n");
+	console.log(`Wrote ${join(root, "results.md")}`);
 }

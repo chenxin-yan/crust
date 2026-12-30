@@ -33,9 +33,10 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 	const stage = guide.closest<HTMLElement>(".toast-stage");
 	const invite = guide.querySelector<HTMLElement>(".star-invite");
 	const distribution = document.querySelector<HTMLElement>("#distribution");
-	const tabs = document.querySelector<HTMLElement>(".install-tabs");
+	const install = document.querySelector<HTMLElement>("#create");
+	const tabs = install?.querySelector<HTMLElement>(".install-tabs");
 	const header = document.querySelector<HTMLElement>("#nd-nav");
-	if (!actor || !stage || !distribution || !tabs || !header || !invite) {
+	if (!actor || !stage || !distribution || !install || !tabs || !header || !invite) {
 		return () => {};
 	}
 
@@ -169,7 +170,8 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		origin = { x: rect.left + rect.width / 2, y: rect.top + (rect.height * 55) / 60 };
 		size = playing ? limit(innerWidth * 0.078, 64, 94) : rect.width;
 		ceiling = header.offsetHeight + (size * 55) / 64;
-		floor = innerHeight - 12;
+		// Keep the baker and its invitation above the footer.
+		floor = Math.min(innerHeight, install.getBoundingClientRect().bottom) - 12;
 		// The tab panel stays still while its button flexes on impact.
 		platform = (
 			tabs.querySelector('[role="tabpanel"][data-state="active"]') ?? tabs
@@ -344,18 +346,21 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 	};
 
 	const update = (enabled: boolean) => {
-		if (!enabled) {
+		const previousTop = platform?.top;
+		if (enabled) {
+			measure();
+		}
+		// Once the baker no longer fits above the command, the invitation would cover Copy.
+		if (!enabled || platform.top <= ceiling || floor <= ceiling) {
 			if (active) {
 				reset();
 			}
 			active = playing = false;
 			return;
 		}
-		const previousTop = platform?.top;
-		measure();
-		// Enter once in Distribution. On the way back, wait until the dock is visible.
+		// Leave Distribution before the baker can follow the reader back over Benchmarks.
 		const enter = distribution.getBoundingClientRect().top < innerHeight * 0.57;
-		if (playing && !enter && origin.y >= header.offsetHeight + guide.offsetHeight * 0.8) {
+		if (playing && !enter) {
 			returnToDock();
 			return;
 		}
@@ -370,6 +375,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		}
 		if (playing) {
 			actor.style.width = size + "px";
+			y = Math.min(y, floor);
 			x = limit(x, size / 2, innerWidth - size / 2);
 			if (resting === "command" && !overCommand()) {
 				resting = reduce.matches ? "floor" : null;

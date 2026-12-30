@@ -5,16 +5,21 @@ import react from "@vitejs/plugin-react";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { gtTanstackStart } from "gt-tanstack-start/plugin/vite";
 import { defineConfig, lazyPlugins } from "vite-plus";
+import type { Plugin } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
 
 import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { benchmarkReport, benchmarks } from "./benchmarks.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
 import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
-	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
+	define: {
+		CRUST_MODULES: JSON.stringify(MODULE_PAGES),
+		CRUST_BENCHMARKS: JSON.stringify(benchmarks),
+	},
 	test: {
 		...(mode === "prerender"
 			? { include: ["test/prerender.test.ts"] }
@@ -55,6 +60,16 @@ export default defineConfig(({ mode }) => ({
 		...(mode === "test" || mode === "prerender"
 			? []
 			: [
+					{
+						name: "crust-benchmark-report",
+						configureServer(server) {
+							// Serve the same local report as the chart, before MDX transforms it.
+							server.middlewares.use("/benchmarks/results.md", (_req, res) => {
+								res.setHeader("Content-Type", "text/plain; charset=utf-8");
+								res.end(benchmarkReport);
+							});
+						},
+					} satisfies Plugin,
 					{
 						name: "crust-github-stars",
 						async config() {

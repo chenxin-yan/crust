@@ -9,6 +9,7 @@ import { siteConfig } from "@/lib/seo";
 
 import { Code } from "./Code";
 import { features, mcpBit } from "./features";
+import { Pixel } from "./Pixel";
 import builds from "./toast-builds.json";
 import { ToastAvatar } from "./ToastAvatar";
 
@@ -49,14 +50,6 @@ export function CopyButton({ text, placement }: { text: string; placement: "hero
 				{status ? label : ""}
 			</output>
 		</button>
-	);
-}
-
-export function Pixel({ name }: { name: string }) {
-	return (
-		<svg width="32" height="32" viewBox="0 0 16 16" aria-hidden="true">
-			<use href={"/pixels.svg#" + name} />
-		</svg>
 	);
 }
 
