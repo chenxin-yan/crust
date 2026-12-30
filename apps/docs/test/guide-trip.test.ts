@@ -11,7 +11,11 @@ function setupTrip() {
 	stage.innerHTML = '<nav id="nd-nav"></nav>';
 	const install = document.createElement("section");
 	install.id = "create";
-	install.innerHTML = '<div class="install-tabs"></div>';
+	const tabs = document.createElement("div");
+	tabs.className = "install-tabs";
+	tabs.getBoundingClientRect = () =>
+		new DOMRect(0, install.getBoundingClientRect().bottom - 80, 400, 48);
+	install.append(tabs);
 	install.getBoundingClientRect = () => new DOMRect(0, innerHeight, 400, 300);
 	const distribution = document.createElement("section");
 	distribution.id = "distribution";
@@ -44,7 +48,7 @@ function setupTrip() {
 	};
 }
 
-it("keeps the baker above the chart and cancels its idle invitation past the install area", () => {
+it("cancels the idle invitation before the baker can drop over the install controls", () => {
 	const { update, toast, distribution, install, invite } = setupTrip();
 	distribution.getBoundingClientRect = () => new DOMRect(0, -300, 400, 300);
 	install.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
@@ -53,7 +57,8 @@ it("keeps the baker above the chart and cancels its idle invitation past the ins
 	expect(toast.hasAttribute("data-free")).toBe(true);
 	expect(new DOMMatrixReadOnly(toast.style.transform).m42).toBeLessThan(300);
 
-	install.getBoundingClientRect = () => new DOMRect(0, -300, 400, 300);
+	// The panel starts at 50px. There is room below it, but not above it.
+	install.getBoundingClientRect = () => new DOMRect(0, -170, 400, 300);
 	update(true);
 	vi.advanceTimersByTime(3000);
 	expect(toast.hasAttribute("data-free")).toBe(false);

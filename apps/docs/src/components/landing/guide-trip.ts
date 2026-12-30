@@ -350,7 +350,8 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		if (enabled) {
 			measure();
 		}
-		if (!enabled || floor <= ceiling) {
+		// Once the baker no longer fits above the command, the invitation would cover Copy.
+		if (!enabled || platform.top <= ceiling || floor <= ceiling) {
 			if (active) {
 				reset();
 			}
