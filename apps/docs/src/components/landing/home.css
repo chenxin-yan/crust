@@ -944,6 +944,30 @@
 			color: var(--fg);
 			padding: 8px 16px;
 		}
+		fieldset {
+			display: flex;
+			flex-wrap: wrap;
+			column-gap: 16px;
+			font-size: 14px;
+			font-weight: 700;
+		}
+		label span {
+			display: block;
+			padding-block: 9px;
+			cursor: pointer;
+			border-bottom: 2px solid transparent;
+		}
+		input:checked + span {
+			color: var(--link);
+			border-color: currentColor;
+		}
+		input:focus-visible + span {
+			outline: 2px solid var(--link);
+			outline-offset: 3px;
+		}
+		label:hover {
+			color: var(--fg);
+		}
 		dl {
 			margin-block: 16px;
 		}
@@ -957,7 +981,7 @@
 		}
 		dd {
 			display: grid;
-			grid-template-columns: minmax(0, 1fr) 5.5em;
+			grid-template-columns: minmax(0, 1fr) 6em;
 			align-items: center;
 			text-align: right;
 			font: 400 14px var(--font-mono);
@@ -987,14 +1011,8 @@
 		[data-fixture="parseArgs"] {
 			font-family: var(--font-mono);
 			dd span span {
-				background: repeating-linear-gradient(
-					90deg,
-					transparent 0 8px,
-					currentColor 8px 10px,
-					transparent 10px 12px
-				);
-				box-shadow: none;
-				border: 2px solid;
+				background: repeating-linear-gradient(90deg, transparent 0 10px, currentColor 10px 12px);
+				box-shadow: inset 0 0 0 2px currentColor;
 			}
 		}
 	}

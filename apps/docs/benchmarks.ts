@@ -12,26 +12,38 @@ const fixtures = new Map([
 	["no framework (`node:util` parseArgs)", "parseArgs"],
 ]);
 
-function timings(report: string, runtime: string) {
+const cells = (line: string) => line.split("|").map((cell) => cell.trim());
+
+function measurements(report: string, runtime: string) {
 	const heading = `${runtime}, one bundled file: run a command (\`bench greet `;
 	const section = report.split(/^### /m).find((part) => part.startsWith(heading));
-	const lines = section?.split("\n").filter((line) => line.startsWith("|"));
-	if (lines?.[0]?.split("|")[2]?.trim() !== "median (ms)") {
-		throw new Error(`Missing ${runtime} greet medians in benchmarks/results.md`);
-	}
-	const rows = lines.slice(2).flatMap((line) => {
-		const [, label, median] = line.split("|").map((cell) => cell.trim());
-		const name = fixtures.get(label.replace(/ (?:\([a-f0-9]+\)|\d+\.\S+)$/, ""));
-		return name ? [{ name, ms: Number(median) }] : [];
+	const [header, , ...lines] = section?.split("\n").filter((line) => line.startsWith("|")) ?? [];
+	const columns = cells(header ?? "");
+	const rows = lines.flatMap((line) => {
+		const values = cells(line);
+		const name = fixtures.get(values[1].replace(/ (?:\([a-f0-9]+\)|\d+\.\S+)$/, ""));
+		if (!name) {
+			return [];
+		}
+		const number = (column: string) => Number(values[columns.indexOf(column)]);
+		return [
+			{
+				name,
+				startup: number("median (ms)"),
+				size: number("bundle (kB)"),
+				memory: number("peak memory (MB)"),
+			},
+		];
 	});
 	if (
 		rows.length !== fixtures.size ||
 		new Set(rows.map((row) => row.name)).size !== fixtures.size ||
-		rows.some(({ ms }) => !Number.isFinite(ms) || ms <= 0)
+		rows.some(({ startup, size, memory }) =>
+			[startup, size, memory].some((value) => !Number.isFinite(value) || value <= 0),
+		)
 	) {
 		throw new Error(`Invalid or incomplete ${runtime} greet results in benchmarks/results.md`);
 	}
-	// startupReport already sorts each table by its own unrounded medians.
 	return rows;
 }
 
@@ -41,11 +53,8 @@ if (!run) {
 	throw new Error("Missing benchmark date or run count in benchmarks/results.md");
 }
 
-const runtimes = ["Node.js", "Bun"].map((runtime) => ({ runtime, rows: timings(report, runtime) }));
 export const benchmarks = {
 	date: run[1],
 	runs: Number(run[2]),
-	runtimes,
-	// Keep a millisecond the same width when switching runtimes.
-	max: Math.max(...runtimes.flatMap(({ rows }) => rows.map(({ ms }) => ms))),
+	runtimes: ["Node.js", "Bun"].map((runtime) => ({ runtime, rows: measurements(report, runtime) })),
 };

@@ -4,10 +4,12 @@
 
 ## Reading the results
 
-- **Compare frameworks** using the plain `crust` row, not the fastest row with Crust in its name. Use the same runtime, command and bundling mode. The median is the whole launch; “over floor” subtracts an empty script, not the time of the hand-written CLI. The p90 is the time by which 90% of launches finished.
+- **Compare frameworks** using the plain `crust` row and the same runtime, command and bundling mode. The median is the whole launch; “over floor” subtracts an empty script, not the time of the hand-written CLI. The p90 is the time by which 90% of launches finished.
+- **Bundle size** is the size of the single minified JavaScript file, including the CLI and its actions (1 kB = 1,000 bytes). The `greet` tables show it once per plain bundle. It excludes the runtime, launchers and caches.
+- **Peak memory** is the highest resident set size (RSS) across timed launches, including the runtime (1 MB = 1,000,000 bytes). It is not memory added by the framework alone.
 - **Compare distribution choices** using the `crust build` rows. Node.js packages use a warm V8 cache by default. Bun packages do not. The Crust-only tables show Bun’s opt-in cache and bytecode, and the first three launches show the cost of writing a cache.
 
-The landing page reads the plain bundled `greet` medians from [results.md](./results.md) at build time. The chart shows Crust, the no-framework reference and five selected alternatives. Each alternative dispatches commands, generates help and had at least 1 million weekly downloads and 500 dependents in [the December snapshot](#what-is-compared). [The PR report](#in-ci) tracks Crust’s bundle size and type-checking cost separately.
+The landing page reads startup time, bundle size and peak memory for the plain bundled `greet` command from [results.md](./results.md) at build time. The chart shows Crust, the no-framework reference and five selected alternatives. Each alternative dispatches commands, generates help and had at least 1 million weekly downloads and 500 dependents in [the December snapshot](#what-is-compared). [The PR report](#in-ci) separately tracks changes to Crust’s package sizes and type-checking cost.
 
 ## Run
 
