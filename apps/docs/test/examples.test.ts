@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { defineCommand, run } from "crustjs";
 import { help } from "crustjs/extensions";
 import { captureExecute } from "crustjs/testing";
-import { expect, it } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
+import { startupBudget } from "../../../packages/crust/test/support/perf-budget";
 import { database } from "../examples/guide/contexts-setup";
 import { debug } from "../examples/guide/error-handling";
 import { audited, list } from "../examples/guide/extensions-provider-flags";
@@ -211,6 +212,27 @@ it.each([
 	expect(result.status).toBe(exitCode);
 	expect(result.stdout).toBe(stdout);
 	expect(result.stderr).toBe(stderr);
+});
+
+describe("commands guide plugin fallback", () => {
+	const entry = join(import.meta.dirname, "../examples/guide/commands-plugins.ts");
+	const tool = startupBudget({ name: "plugin example", entry });
+
+	it("runs a built-in command without loading the plugin launcher", () => {
+		expect(tool.expectRun(["build"], { doesNotLoad: ["node:child_process"] }).stdout).toBe(
+			"building\n",
+		);
+	});
+
+	it("handles a missing plugin in Node ESM source, before bundling", () => {
+		const result = spawnSync(process.execPath, [entry, "lint"], {
+			env: { PATH: join(import.meta.dirname, "../examples/guide"), NO_COLOR: "1" },
+			encoding: "utf8",
+			timeout: 10_000,
+		});
+		expect(result.status, result.stderr).toBe(2);
+		expect(result.stderr).toContain('Error: Unknown command "lint".');
+	});
 });
 
 it("commands guide sections example prints what the guide shows", async () => {

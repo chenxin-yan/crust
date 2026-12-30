@@ -67,9 +67,6 @@ export const upper = defineCommand("upper").action(async ({ stdin, stdout }) => 
 //#endregion
 
 //#region pager
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-
 import type { OutputStream } from "crustjs";
 
 /** Show `text` in `$PAGER` on a terminal; print it as it is anywhere else. */
@@ -79,6 +76,8 @@ async function page(text: string, stdout: OutputStream, signal: AbortSignal): Pr
 		stdout.write(text);
 		return;
 	}
+	const { spawn } = process.getBuiltinModule("node:child_process");
+	const { once } = process.getBuiltinModule("node:events");
 	const child = spawn(pager, {
 		shell: true,
 		stdio: ["pipe", "inherit", "inherit"],
