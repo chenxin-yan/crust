@@ -4,8 +4,10 @@ import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
 import { useEffect, useRef } from "react";
 
+import { Benchmarks } from "@/components/landing/Benchmarks";
 import { Sky, Terraces } from "@/components/landing/Horizon";
-import { Workbench, CopyButton, Pixel } from "@/components/landing/Workbench";
+import { Pixel } from "@/components/landing/Pixel";
+import { Workbench, CopyButton } from "@/components/landing/Workbench";
 import { usePageAnalytics } from "@/lib/analytics";
 import { homeMessages, uiMessages } from "@/lib/i18n";
 import {
@@ -191,6 +193,7 @@ function Home() {
 						</Tabs>
 					</div>
 				</section>
+				<Benchmarks />
 				<footer className="landing-frame">
 					<div className="landing-row">
 						<Brand />

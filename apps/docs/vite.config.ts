@@ -8,13 +8,17 @@ import { defineConfig, lazyPlugins } from "vite-plus";
 import { configDefaults } from "vite-plus/test/config";
 
 import { testEnv, testTags, toolingTasks, upstreamBuild } from "../../vite.shared.ts";
+import { benchmarks } from "./benchmarks.ts";
 import { MODULE_PAGES } from "./package-pages.ts";
 import { githubStars } from "./src/lib/github-stars.ts";
 import { i18n, localizedPath, searchIndexPath } from "./src/lib/locales.ts";
 import { landingTwoslash } from "./vite/landing-twoslash.ts";
 
 export default defineConfig(({ mode }) => ({
-	define: { CRUST_MODULES: JSON.stringify(MODULE_PAGES) },
+	define: {
+		CRUST_MODULES: JSON.stringify(MODULE_PAGES),
+		CRUST_BENCHMARKS: JSON.stringify(benchmarks),
+	},
 	test: {
 		...(mode === "prerender"
 			? { include: ["test/prerender.test.ts"] }

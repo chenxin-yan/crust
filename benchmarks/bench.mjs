@@ -1,7 +1,6 @@
 // Benchmarks one CLI written with Crust and with each alternative. README.md states the method.
-// Usage: bun bench.mjs [size] [startup] [types]
+// Usage: bun bench.mjs                       # writes results.md; custom runs print to stdout
 //        bun bench.mjs compare <base> <head>
-// Without a section it runs all three and writes results.md; with sections it prints them.
 // `compare` measures Crust alone as two built checkouts of this repository have it and prints
 // the difference. It installs nothing: not the other libraries, and not this workspace.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -30,11 +29,9 @@ const shipped = join(dist, "shipped");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
 const comparing = process.argv[2] === "compare";
-if (comparing && process.argv.length !== 5) {
-	throw new Error("Usage: bun bench.mjs compare <base checkout> <head checkout>");
+if (process.argv.length !== (comparing ? 5 : 2)) {
+	throw new Error("Usage: bun bench.mjs [compare <base checkout> <head checkout>]");
 }
-const sections = comparing ? [] : process.argv.slice(2);
-const wanted = (section) => sections.length === 0 || sections.includes(section);
 // The checkouts whose Crust is measured: this one, or the two `compare` is given.
 const trees = comparing
 	? [
@@ -70,7 +67,6 @@ function allLibraries() {
 		{ id: "citty", packages: ["citty"] },
 		{ id: "brocli", packages: ["@drizzle-team/brocli"] },
 		{ id: "oclif", packages: ["@oclif/core"] },
-		{ id: "sade", packages: ["sade"] },
 		{ id: "clipanion", packages: ["clipanion", "typanion"] },
 		{ id: "stricli", packages: ["@stricli/core"] },
 		{ id: "optique", packages: ["@optique/core", "@optique/run"] },
@@ -567,7 +563,6 @@ function table(headers, rows) {
 		.join("\n");
 }
 
-const kB = (bytes) => `${(bytes / 1000).toFixed(1)} kB`;
 const ms = (value) => value.toFixed(1);
 
 function shuffled(items) {
@@ -730,43 +725,28 @@ function startupReport(tables) {
 		.join("");
 }
 
-// A row for each bundle, and for the packages `crust build` stages: every file one ships for the
-// command, which is a launcher and a bundle, and with bytecode its bytecode.
-function size() {
-	// `compare` leaves the plain bundle to the package size report, which measures it per package.
-	const rows = (comparing ? [] : libraries).map((library) => {
-		const code = readFileSync(join(shipped, "node", `${library.id}.mjs`));
-		return {
-			label: label(library),
-			minified: code.length,
-			gzip: gzipSync(code).length,
-		};
-	});
-	const sized = comparing ? ["node"] : ["node", "bun-cache", "bun-bytecode"];
-	for (const built of crustBuilds.filter((entry) => sized.includes(entry.kind))) {
-		const files = readdirSync(crustBuildBin(built.id)).map((file) =>
-			readFileSync(join(crustBuildBin(built.id), file)),
-		);
-		rows.push({
-			label: built.kind === "node" ? built.label : `${built.label} (Bun)`,
-			tree: built.tree,
-			kind: built.kind,
-			minified: files.reduce((sum, code) => sum + code.length, 0),
-			gzip: files.reduce((sum, code) => sum + gzipSync(code).length, 0),
+// Only the PR report measures package size and type instantiations.
+function nodePackageSizes() {
+	return crustBuilds
+		.filter((built) => built.kind === "node")
+		.map((built) => {
+			const files = readdirSync(crustBuildBin(built.id)).map((file) =>
+				readFileSync(join(crustBuildBin(built.id), file)),
+			);
+			return {
+				tree: built.tree,
+				minified: files.reduce((sum, code) => sum + code.length, 0),
+				gzip: files.reduce((sum, code) => sum + gzipSync(code).length, 0),
+			};
 		});
-	}
-	return rows;
 }
-
-// `compare` runs outside an installed workspace, so it checks with the head checkout's compiler.
-const tsc = comparing
-	? join(trees[1].root, "node_modules", ".bin", "tsc")
-	: join(root, "node_modules", ".bin", "tsc");
 
 // What tsc said when the base, which built and ran the fixture, did not type-check it.
 let baseTypeFailure;
 
-function types() {
+function typeInstantiations() {
+	// Compare both checkouts with the head compiler.
+	const tsc = join(trees[1].root, "node_modules", ".bin", "tsc");
 	return libraries.flatMap((library) => {
 		const project = join(dist, "types", library.id);
 		mkdirSync(project, { recursive: true });
@@ -774,19 +754,15 @@ function types() {
 			join(project, "tsconfig.json"),
 			JSON.stringify({ extends: join(root, "tsconfig.json"), include: [entry(library)] }),
 		);
-		// A fixture with a type error fails here: tsc exits non-zero. The counts are exact, so
-		// `compare`, which reports no times, checks once.
-		let runs;
+		let output;
 		try {
-			runs = Array.from({ length: comparing ? 1 : 10 }, () =>
-				execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
-					encoding: "utf8",
-					stdio: ["ignore", "pipe", "inherit"],
-				}),
-			);
+			output = execFileSync(tsc, ["-p", project, "--extendedDiagnostics"], {
+				encoding: "utf8",
+				stdio: ["ignore", "pipe", "inherit"],
+			});
 		} catch (error) {
 			// As with a base that cannot run the fixture: it is left out, and the PR is still counted.
-			if (!comparing || library.tree !== trees[0]) {
+			if (library.tree !== trees[0]) {
 				throw error;
 			}
 			baseTypeFailure = String(error.stdout ?? error.message)
@@ -794,18 +770,8 @@ function types() {
 				.split("\n")[0];
 			return [];
 		}
-		const read = (output, name) =>
-			Number(output.match(new RegExp(`^${name}:\\s+([\\d.]+)`, "m"))[1]);
-		return [
-			{
-				label: label(library),
-				tree: library.tree,
-				instantiations: read(runs[0], "Instantiations"),
-				types: read(runs[0], "Types"),
-				check: median(runs.map((output) => read(output, "Check time") * 1000)),
-				total: median(runs.map((output) => read(output, "Total time") * 1000)),
-			},
-		];
+		const instantiations = Number(output.match(/^Instantiations:\s+(\d+)/m)[1]);
+		return [{ tree: library.tree, instantiations }];
 	});
 }
 
@@ -1052,7 +1018,7 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 		}
 	}
 	const binary = startupTables.find(({ mode }) => mode.binaryTargets);
-	const [sizeBefore, sizeAfter] = pair(sizeRows, (entry) => entry.kind === "node");
+	const [sizeBefore, sizeAfter] = pair(sizeRows, () => true);
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
 	const group = "Benchmark CLI · Node.js bin files";
 	const distribution = workloads.flatMap((mode) => {
@@ -1184,14 +1150,13 @@ try {
 	verify();
 }
 
-const workloads =
-	comparing || wanted("startup") ? [large, direct, openapi, active].flatMap(workloadModes) : [];
+const workloads = [large, direct, openapi, active].flatMap(workloadModes);
 
 if (comparing) {
 	const areas = comparison(
 		startup([...modes, ...workloads, binaryMode()]),
-		size(),
-		types(),
+		nodePackageSizes(),
+		typeInstantiations(),
 		workloads,
 	);
 	if (samplesPath) {
@@ -1213,45 +1178,24 @@ if (comparing) {
 	process.exit(0);
 }
 
-let report = `# Results
+const report = `# Results
 
 Generated by \`bun bench.mjs\`; [README.md](./README.md) states the method. Every number is from one machine: compare rows, not machines.
 
 - Crust: \`${crustCommit}\` of this repository
 - ${cpus()[0].model.trim()}, ${cpus().length} threads, Linux ${release()}
-- Node.js ${version(executables.node)}, Bun ${version(executables.bun)}, TypeScript ${version(tsc).replace("Version ", "")}${wanted("startup") ? `, ${version("hyperfine")}` : ""}
-- ${new Date().toISOString().slice(0, 10)}${wanted("startup") ? `, ${rounds * runsPerRound} timed runs per command` : ""}
+- Node.js ${version(executables.node)}, Bun ${version(executables.bun)}, ${version("hyperfine")}
+- ${new Date().toISOString().slice(0, 10)}, ${rounds * runsPerRound} timed runs per command
 
-`;
-if (wanted("startup")) {
-	report += `## Startup time\n\nWarm launches of the same command. "Over floor" subtracts the runtime starting an empty script. The Node.js \`crust build\` row has a warmed code cache even in the first table. Use the compile-cache table for a comparison with other cached bundles.\n\n${startupReport(startup([...modes, binaryMode()]))}${workloadReport(workloads)}`;
-}
-if (wanted("size")) {
-	report += `## Bundle size\n\nThe CLI bundled into one minified file for Node.js: what the library adds to a shipped CLI. The \`crust build\` rows are every file the package ships for the command.\n\n${table(
-		["", "minified", "minified + gzip"],
-		size()
-			.toSorted((a, b) => a.minified - b.minified)
-			.map((row) => [row.label, kB(row.minified), kB(row.gzip)]),
-	)}\n\n`;
-}
-if (wanted("types")) {
-	report += `## Type-checking cost\n\n\`tsc --noEmit\` on the fixture alone. Instantiations and types are exact; times are the median of 10 runs.\n\n${table(
-		["", "instantiations", "types", "check time (ms)", "total time (ms)"],
-		types()
-			.toSorted((a, b) => a.instantiations - b.instantiations)
-			.map((row) => [
-				row.label,
-				String(row.instantiations),
-				String(row.types),
-				row.check.toFixed(0),
-				row.total.toFixed(0),
-			]),
-	)}\n\n`;
-}
+## Startup time
 
-if (sections.length === 0) {
-	writeFileSync(join(root, "results.md"), report);
-	console.log(`Wrote ${join(root, "results.md")}`);
-} else {
+Warm launches of the same command. "Over floor" subtracts the runtime starting an empty script. The Node.js \`crust build\` row has a warmed code cache even in the first table. Compare the plain rows within each table. The launcher and Node.js use different code caches.
+
+${startupReport(startup([...modes, binaryMode()]))}${workloadReport(workloads)}`.trimEnd();
+
+if (process.env.BENCH_ROUNDS !== undefined || process.env.BENCH_RUNS !== undefined) {
 	console.log(report);
+} else {
+	writeFileSync(join(root, "results.md"), report + "\n");
+	console.log(`Wrote ${join(root, "results.md")}`);
 }

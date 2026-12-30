@@ -43,5 +43,5 @@ jobs:
           cd benchmarks
           pnpm install --frozen-lockfile
           pnpm exec tsc --noEmit
-          mise exec hyperfine@2.0.0 -- bun bench.mjs size types startup > "$RUNNER_TEMP/summary.md"
+          mise exec hyperfine@2.0.0 -- bun bench.mjs > "$RUNNER_TEMP/summary.md"
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"

@@ -21,7 +21,6 @@
 		"crustjs": "link:../packages/crustjs",
 		"gunshi": "0.37.3",
 		"incur": "0.13.0",
-		"sade": "1.8.1",
 		"typanion": "3.14.0",
 		"yargs": "18.2.1"
 	},
