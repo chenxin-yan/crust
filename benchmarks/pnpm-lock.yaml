@@ -29,9 +29,6 @@ importers:
       cac:
         specifier: 7.1.1
         version: 7.1.1
-      citty:
-        specifier: 0.2.2
-        version: 0.2.2
       cleye:
         specifier: 2.7.0
         version: 2.7.0
@@ -285,9 +282,6 @@ packages:
   cac@7.1.1:
     resolution: {integrity: sha512-8zc+h51HxpodKsA7L4PpBNd+9qlrfuUcyUDE5a793BJfN4NZgwk7v9NmrY3ptZ+Sk0+ToigxSzkb47AsEgyizw==}
     engines: {node: '>=20.19.0'}
-
-  citty@0.2.2:
-    resolution: {integrity: sha512-+6vJA3L98yv+IdfKGZHBNiGW5KHn22e/JwID0Strsz8h4S/csAu/OuICwxrg44k5MRiZHWIo8XXuJgQTriRP4w==}
 
   clean-stack@3.0.1:
     resolution: {integrity: sha512-lR9wNiMRcVQjSB3a7xXGLuz4cr4wJuuXlaAEbRutGowQTmlp7R72/DOgN21e8jdwblMWl9UOJMJXarX94pzKdg==}
@@ -669,8 +663,6 @@ snapshots:
       balanced-match: 4.0.4
 
   cac@7.1.1: {}
-
-  citty@0.2.2: {}
 
   clean-stack@3.0.1:
     dependencies:

@@ -35,7 +35,7 @@ it("switches runtimes without mixing in cached builds or help timings", async ()
 				.split(`### ${runtime}, one bundled file: run a command`)[1]
 				.split("###")[0];
 			const rows = Array.from(container.querySelectorAll("dl > div"));
-			expect(rows).toHaveLength(8);
+			expect(rows).toHaveLength(7);
 			const times = rows.map((row) =>
 				Number.parseFloat(row.querySelector("dd")?.textContent ?? ""),
 			);

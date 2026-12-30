@@ -7,7 +7,6 @@ const fixtures = new Map([
 	["commander", "Commander"],
 	["yargs", "yargs"],
 	["cac", "CAC"],
-	["citty", "Citty"],
 	["oclif", "oclif"],
 	["clipanion", "Clipanion"],
 	["no framework (`node:util` parseArgs)", "parseArgs"],

@@ -1,13 +1,13 @@
 # Benchmarks
 
-[Results](./results.md) for one three-command CLI implemented with Crust, 13 alternatives and no framework. [Crust workloads](#crust-workloads) separately measure larger apps, cache use and binary distribution.
+[Results](./results.md) for one three-command CLI implemented with Crust, 12 alternatives and no framework. [Crust workloads](#crust-workloads) separately measure larger apps, cache use and binary distribution.
 
 ## Reading the results
 
 - **Compare frameworks** using the plain `crust` row, not the fastest row with Crust in its name. Use the same runtime, command and bundling mode. The median is the whole launch; “over floor” subtracts an empty script, not the time of the hand-written CLI. The p90 is the time by which 90% of launches finished.
 - **Compare distribution choices** using the `crust build` rows. Node.js packages use a warm V8 cache by default. Bun packages do not. The Crust-only tables show Bun’s opt-in cache and bytecode, and the first three launches show the cost of writing a cache.
 
-The landing page reads the plain bundled `greet` medians from [results.md](./results.md) at build time. The chart shows Crust, the no-framework reference and six selected alternatives. Each alternative dispatches commands, generates help and had at least 1 million weekly downloads and 500 dependents in [the December snapshot](#what-is-compared). [The PR report](#in-ci) tracks Crust’s bundle size and type-checking cost separately.
+The landing page reads the plain bundled `greet` medians from [results.md](./results.md) at build time. The chart shows Crust, the no-framework reference and five selected alternatives. Each alternative dispatches commands, generates help and had at least 1 million weekly downloads and 500 dependents in [the December snapshot](#what-is-compared). [The PR report](#in-ci) tracks Crust’s bundle size and type-checking cost separately.
 
 ## Run
 
@@ -62,7 +62,10 @@ This directory is its own pnpm workspace, so the alternatives stay out of the re
 
 ## What is compared
 
-This is a selection, not a ranking of every eligible framework. Sade met the adoption criteria and had the fastest plain bundled `greet` median on both runtimes in our December 29, 2026 run. We removed it before this run.
+This is a selection, not a ranking of every eligible framework.
+
+- We kept CAC over Citty to show one lightweight command builder. Both handle these commands and generate help. CAC had more weekly downloads and npm dependents in the December snapshot. Citty infers more of the handler types. We omitted Citty’s rows from the December 30 run without changing the other measurements.
+- Sade met the adoption criteria and had the fastest plain bundled `greet` median on both runtimes in our December 29, 2026 run. We removed it before the December 30 run.
 
 The original selection used a cutoff of 500,000 weekly npm downloads on 2026-12-10. Each alternative must support [the three commands](#the-cli), command-specific flags and generated help. Crust is the subject, not an alternative selected by popularity. Versions are pinned in [package.json](./package.json); the Crust row measures the checkout, not the npm release.
 
@@ -74,7 +77,6 @@ These are **package counts, not users**. Weekly downloads are [npm downloads](ht
 | `yargs`     | `yargs`                         |    408,939,920 |     42,628 | [Jest](https://github.com/jestjs/jest/blob/2642e549dda7777febe0b733526fecbf50b38574/packages/jest-cli/src/run.ts)          |
 | `argparse`  | `argparse`                      |    398,688,165 |      3,866 | —                                                                                                                          |
 | `cac`       | `cac`                           |     73,666,497 |      3,870 | [Vite](https://github.com/vitejs/vite/blob/744c1c3c6a98234674b51a081467c4c17e16337f/packages/vite/src/node/cli.ts)         |
-| `citty`     | `citty`                         |     49,630,700 |      2,391 | [Nuxt CLI](https://github.com/nuxt/cli/blob/ff175b2973a4c77f02ceb6278a978a59c2aad128/packages/nuxi/src/main.ts)            |
 | `brocli`    | `@drizzle-team/brocli`          |     41,882,495 |         64 | —                                                                                                                          |
 | `oclif`     | `@oclif/core`                   |     17,520,464 |      3,799 | [Salesforce CLI](https://github.com/salesforcecli/cli/blob/a8a904f36522516a73b440c034cd1f1aaa61b8ba/src/cli.ts)            |
 | `clipanion` | `clipanion`, `typanion`         |      6,746,133 |        536 | [Yarn](https://github.com/yarnpkg/berry/blob/195744d1cae6ff97a12374f0d8c1694f6b7ef8a5/packages/yarnpkg-cli/sources/lib.ts) |

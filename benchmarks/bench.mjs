@@ -64,7 +64,6 @@ function allLibraries() {
 		{ id: "argparse", packages: ["argparse"] },
 		{ id: "yargs", packages: ["yargs"] },
 		{ id: "cac", packages: ["cac"] },
-		{ id: "citty", packages: ["citty"] },
 		{ id: "brocli", packages: ["@drizzle-team/brocli"] },
 		{ id: "oclif", packages: ["@oclif/core"] },
 		{ id: "clipanion", packages: ["clipanion", "typanion"] },

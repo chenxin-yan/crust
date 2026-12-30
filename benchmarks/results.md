@@ -19,7 +19,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | no framework (`node:util` parseArgs) | 23.0 | +1.2 | 24.8 | 54 |
 | cac 7.1.1 | 23.1 | +1.3 | 25.0 | 53 |
 | brocli 0.12.1 | 23.7 | +1.9 | 25.2 | 53 |
-| citty 0.2.2 | 24.1 | +2.3 | 26.2 | 54 |
 | **crust**, built with `crust build` | 24.1 | +2.4 | 25.7 | 54 |
 | gunshi 0.37.3 | 24.4 | +2.6 | 25.7 | 53 |
 | stricli 1.3.0 | 25.6 | +3.8 | 27.6 | 53 |
@@ -39,7 +38,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | --- | ---: | ---: | ---: | ---: |
 | runtime floor (empty script) | 21.5 |  | 23.7 | 52 |
 | no framework (`node:util` parseArgs) | 22.3 | +0.8 | 24.0 | 53 |
-| citty 0.2.2 | 22.8 | +1.2 | 24.0 | 54 |
 | cac 7.1.1 | 23.3 | +1.8 | 24.8 | 53 |
 | brocli 0.12.1 | 24.0 | +2.5 | 25.7 | 53 |
 | **crust**, built with `crust build` | 24.5 | +3.0 | 25.8 | 55 |
@@ -64,7 +62,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | cac 7.1.1 | 22.8 | +1.3 | 24.3 | 53 |
 | brocli 0.12.1 | 23.0 | +1.5 | 25.2 | 53 |
 | gunshi 0.37.3 | 23.5 | +2.0 | 24.9 | 53 |
-| citty 0.2.2 | 23.9 | +2.3 | 25.7 | 54 |
 | **crust**, built with `crust build` | 23.9 | +2.4 | 25.4 | 54 |
 | stricli 1.3.0 | 25.2 | +3.7 | 26.3 | 53 |
 | **crust** (29f9f2da3) | 26.8 | +5.3 | 28.5 | 54 |
@@ -83,7 +80,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | --- | ---: | ---: | ---: | ---: |
 | runtime floor (empty script) | 21.5 |  | 23.4 | 51 |
 | no framework (`node:util` parseArgs) | 22.2 | +0.7 | 23.7 | 54 |
-| citty 0.2.2 | 22.5 | +1.0 | 24.0 | 54 |
 | cac 7.1.1 | 22.9 | +1.4 | 24.8 | 53 |
 | brocli 0.12.1 | 23.3 | +1.8 | 25.0 | 53 |
 | stricli 1.3.0 | 23.7 | +2.2 | 25.4 | 53 |
@@ -108,7 +104,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | cac 7.1.1 | 7.7 | +3.1 | 8.4 | 29 |
 | brocli 0.12.1 | 8.2 | +3.5 | 9.1 | 28 |
 | gunshi 0.37.3 | 8.6 | +4.0 | 9.4 | 27 |
-| citty 0.2.2 | 9.7 | +5.1 | 10.5 | 31 |
 | commander 15.1.0 | 14.7 | +10.0 | 15.7 | 33 |
 | **crust** (29f9f2da3) | 15.8 | +11.2 | 16.4 | 34 |
 | **crust**, built with `crust build` | 15.8 | +11.2 | 16.6 | 34 |
@@ -129,7 +124,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | cac 7.1.1 | 7.3 | +2.6 | 8.2 | 29 |
 | no framework (`node:util` parseArgs) | 7.5 | +2.8 | 8.2 | 28 |
 | brocli 0.12.1 | 8.4 | +3.7 | 9.5 | 28 |
-| citty 0.2.2 | 9.3 | +4.6 | 10.3 | 30 |
 | gunshi 0.37.3 | 11.7 | +7.0 | 12.2 | 32 |
 | stricli 1.3.0 | 16.8 | +12.1 | 17.7 | 33 |
 | **crust** (29f9f2da3) | 17.0 | +12.3 | 18.2 | 35 |
@@ -169,7 +163,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | no framework (`node:util` parseArgs) | 22.7 | +1.3 | 24.8 | 54 |
 | cac 7.1.1 | 24.4 | +3.0 | 25.9 | 53 |
 | brocli 0.12.1 | 25.3 | +3.9 | 26.7 | 54 |
-| citty 0.2.2 | 26.0 | +4.7 | 29.4 | 55 |
 | stricli 1.3.0 | 27.5 | +6.2 | 30.1 | 54 |
 | gunshi 0.37.3 | 29.3 | +7.9 | 31.1 | 54 |
 | argparse 3.0.5 | 33.0 | +11.6 | 37.6 | 56 |
@@ -189,7 +182,6 @@ Warm launches of the same command. "Over floor" subtracts the runtime starting a
 | runtime floor (empty script) | 21.2 |  | 24.2 | 52 |
 | no framework (`node:util` parseArgs) | 22.3 | +1.1 | 24.1 | 54 |
 | cac 7.1.1 | 24.3 | +3.1 | 26.1 | 53 |
-| citty 0.2.2 | 24.5 | +3.3 | 27.3 | 55 |
 | brocli 0.12.1 | 25.4 | +4.2 | 27.9 | 54 |
 | stricli 1.3.0 | 26.1 | +4.9 | 27.8 | 53 |
 | argparse 3.0.5 | 35.8 | +14.6 | 39.3 | 57 |
