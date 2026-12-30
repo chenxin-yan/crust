@@ -113,6 +113,7 @@ function Home() {
 			<div className="landing-content">
 				<Terraces />
 				<Workbench guide={guide} />
+				<Benchmarks />
 				<section className="landing-section" id="distribution">
 					<div className="landing-frame landing-row">
 						<h2>
@@ -193,7 +194,6 @@ function Home() {
 						</Tabs>
 					</div>
 				</section>
-				<Benchmarks />
 				<footer className="landing-frame">
 					<div className="landing-row">
 						<Brand />

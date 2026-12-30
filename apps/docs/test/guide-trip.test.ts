@@ -41,6 +41,7 @@ function setupTrip() {
 	);
 	return {
 		update,
+		guide,
 		toast,
 		distribution,
 		install,
@@ -67,6 +68,20 @@ it("cancels the idle invitation before the baker can drop over the install contr
 	install.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
 	update(true);
 	expect(toast.hasAttribute("data-free")).toBe(true);
+});
+
+it("leaves the benchmark controls clear on the way back to the workbench", () => {
+	const { update, guide, distribution, toast, invite } = setupTrip();
+	guide.getBoundingClientRect = () => new DOMRect(100, -400, 128, 120);
+	distribution.getBoundingClientRect = () => new DOMRect(0, 0, 400, 300);
+	update(true);
+	expect(toast.hasAttribute("data-free")).toBe(true);
+
+	distribution.getBoundingClientRect = () => new DOMRect(0, innerHeight, 400, 300);
+	update(true);
+	vi.advanceTimersByTime(4000);
+	expect(toast.hasAttribute("data-free")).toBe(false);
+	expect(invite?.hidden).toBe(true);
 });
 
 it.each([200, 10])("animates the toast back from a %i px horizontal offset", (distance) => {

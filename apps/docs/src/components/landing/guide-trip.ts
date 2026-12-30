@@ -170,7 +170,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		origin = { x: rect.left + rect.width / 2, y: rect.top + (rect.height * 55) / 60 };
 		size = playing ? limit(innerWidth * 0.078, 64, 94) : rect.width;
 		ceiling = header.offsetHeight + (size * 55) / 64;
-		// The baker and its invitation belong to the install area, not the chart below.
+		// Keep the baker and its invitation above the footer.
 		floor = Math.min(innerHeight, install.getBoundingClientRect().bottom) - 12;
 		// The tab panel stays still while its button flexes on impact.
 		platform = (
@@ -358,9 +358,9 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			active = playing = false;
 			return;
 		}
-		// Enter once in Distribution. On the way back, wait until the dock is visible.
+		// Leave Distribution before the baker can follow the reader back over Benchmarks.
 		const enter = distribution.getBoundingClientRect().top < innerHeight * 0.57;
-		if (playing && !enter && origin.y >= header.offsetHeight + guide.offsetHeight * 0.8) {
+		if (playing && !enter) {
 			returnToDock();
 			return;
 		}
