@@ -153,7 +153,7 @@ describe("terminal signal", () => {
 
 // `node:tty` loads `node:net`, and `node:async_hooks` costs Bun start-up: a piped stderr and an
 // absent terminal scope need neither.
-describe("process terminal reads", () => {
+describe("process terminal IO", () => {
 	const source = `const loaded = [];
 const getBuiltinModule = process.getBuiltinModule;
 process.getBuiltinModule = (id) => {
@@ -161,22 +161,33 @@ process.getBuiltinModule = (id) => {
 	return getBuiltinModule(id);
 };
 const { getAmbientTerminalIO, getTerminalIO, processStderr } = await import(${JSON.stringify(resolve(import.meta.dirname, "../dist/terminal.js"))});
+const onImport = loaded.splice(0);
+processStderr.write("first");
+processStderr.write("second");
+const onWrite = loaded.splice(0);
 const answer = [processStderr.isTTY, getTerminalIO(), getAmbientTerminalIO()];
-getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ answer, loaded }));
+getBuiltinModule("node:fs").writeSync(1, JSON.stringify({ onImport, onWrite, onRead: loaded, answer }));
 `;
 
 	for (const runtime of ["node", ...(which("bun") ? ["bun"] : [])]) {
 		it.skipIf(process.platform === "win32")(
-			`answers for a piped stderr and an absent scope without loading node:tty or node:async_hooks (${runtime})`,
+			`looks up fs once for piped writes and skips tty and async_hooks without a scope (${runtime})`,
 			() => {
-				const { stdout, status } = spawnSync(runtime, ["--input-type=module", "--eval", source], {
-					stdio: ["ignore", "pipe", "pipe"],
-					encoding: "utf8",
-					timeout: 5000,
-				});
-				expect({ ...JSON.parse(stdout), status }).toEqual({
+				const { stdout, stderr, status } = spawnSync(
+					runtime,
+					["--input-type=module", "--eval", source],
+					{
+						stdio: ["ignore", "pipe", "pipe"],
+						encoding: "utf8",
+						timeout: 5000,
+					},
+				);
+				expect({ ...JSON.parse(stdout), stderr, status }).toEqual({
+					onImport: [],
+					onWrite: ["node:fs"],
+					onRead: ["node:fs"],
+					stderr: "firstsecond",
 					answer: [false, null, null],
-					loaded: ["node:fs"],
 					status: 0,
 				});
 			},
