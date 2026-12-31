@@ -287,10 +287,6 @@ function checkCommandName(name: string, aliases: ReadonlyArray<string> = []): vo
 			},
 		);
 	}
-}
-
-function checkChildCommandName(name: string, aliases: ReadonlyArray<string> = []): void {
-	checkCommandName(name, aliases);
 	if (!isBareToken(name)) {
 		throw new CrustError(
 			"DEFINITION",
@@ -321,7 +317,7 @@ export function defineCommand<
 
 export function defineCommand(name: string, config: CommandConfig = {}): AnyBuilder {
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		checkChildCommandName(name, config.aliases);
+		checkCommandName(name, config.aliases);
 	}
 	const { sections, ...rest } = config;
 	const meta: CommandMeta = { ...rest, name };
@@ -500,7 +496,7 @@ export class CommandBuilder<
 	): CommandBuilder<N, Flags, A, Ctx, Tree, Facts, Result, Omit<Meta, "aliases">>;
 	as(name: string): AnyBuilder {
 		if (typeof __CRUST_BUILT__ === "undefined") {
-			checkChildCommandName(name);
+			checkCommandName(name);
 		}
 		const data = this[commandDefinitionInternal];
 		const { aliases: _aliases, ...rest } = data.meta;

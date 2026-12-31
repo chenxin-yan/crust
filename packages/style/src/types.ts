@@ -44,8 +44,7 @@ export type ColorMode = "auto" | "always" | "never";
  * - `"truecolor"` — 24-bit color. Required for full {@link ColorInput} fidelity.
  * - `"256"` — 256-color extended palette; arbitrary RGB inputs are quantized.
  * - `"16"` — Standard 16-color ANSI (`\x1b[3X/9Xm` fg, `\x1b[4X/10Xm` bg).
- *   Quantized in-package to the closest match against the basic ANSI
- *   color set.
+ *   RGB channels select the base color; the largest channel selects brightness.
  * - `"none"` — Color emission is disabled. {@link fg} / {@link bg} return the
  *   input text unchanged.
  */

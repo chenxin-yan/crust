@@ -1,7 +1,5 @@
-// Virtual module `virtual:landing-twoslash`: Shiki hast for the landing snippets (see
-// src/components/landing/snippets.ts), Twoslash-annotated, computed when Vite loads the module
-// (dev, build, prerender) and re-computed when a snippet changes. Runs in Vite's Node process;
-// typescript@7's sync API cannot run under Bun or in the worker runtime.
+// Highlight the workbench's toast variants in Vite's Node process: typescript@7's
+// sync API cannot run under Bun or in the worker runtime.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 

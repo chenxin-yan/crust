@@ -51,10 +51,10 @@ import type {
 	TokenSourceOptions,
 } from "./types.ts";
 
-// Token sources. Every lifecycle change holds
-// the credential's identity lock, then makes one synchronous `store.update()` that rechecks
-// the lifecycle (storeId, epoch, generation) and throws to write nothing. A secret is encrypted
-// before that update, under a key picked before it; the update rechecks the file's key too.
+// Under the identity lock, login commits check storeId and epoch. Refresh also checks
+// generation, both when marking the record before sending the refresh token and when
+// committing the result. Secret writes recheck the file's key after encryption.
+// Logout writes a new epoch even without a login, invalidating earlier tickets.
 
 /** RFC 6749 §5.2 token-endpoint error codes: proof the request was refused, not processed. */
 const TOKEN_ERROR_CODES: ReadonlySet<string> = new Set([

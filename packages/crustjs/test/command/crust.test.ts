@@ -4225,9 +4225,6 @@ describe("definition checks on config-built definitions", () => {
 	it("rejects child command names that are not one argv token, including .as() renames", () => {
 		const dynamicName: string = "-x";
 		expect(() => defineCommand(dynamicName)).toThrow(expect.objectContaining(invalidName("-x")));
-		expect(() => defineCommand("cli").add(defineCommand(dynamicName))).toThrow(
-			expect.objectContaining(invalidName("-x")),
-		);
 		const deploy = defineCommand("deploy");
 		const dashedRename: string = "--deploy";
 		expect(() => deploy.as(dashedRename)).toThrow(expect.objectContaining(invalidName("--deploy")));

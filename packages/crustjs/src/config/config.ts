@@ -333,6 +333,15 @@ async function resolve(
 	return { value, source: value === undefined ? { kind: "unset" } : { kind: "default" } };
 }
 
+function listSettings(settings: ConfigSettings, files: () => Promise<Array<ConfigFile>>) {
+	return Promise.all(
+		Object.entries(settings).map(async ([key, def]) => ({
+			key,
+			...(await resolve(key, def, files)),
+		})),
+	);
+}
+
 /** A store's failure as the config file's: the store's own message names a "store file". */
 function fileError(error: unknown, path: string, action: "read" | "save"): Error {
 	// By its code and shape, not its class: a format's own parse or stringify error may say
@@ -762,15 +771,7 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 			}
 			return value;
 		},
-		list: async () => {
-			const files = filesOnce(toStderr);
-			return Promise.all(
-				Object.entries(settings).map(async ([key, def]) => ({
-					key,
-					...(await resolve(key, def, files)),
-				})),
-			);
-		},
+		list: () => listSettings(settings, filesOnce(toStderr)),
 		set: async (
 			values: ConfigValues<ConfigSettings, string>,
 			target?: { readonly project?: true },
@@ -896,14 +897,11 @@ function createConfigCommand({
 		.add(
 			defineCommand("list", { description: "Show every setting, its value and its source" }).action(
 				async ({ stdout, stderr }) => {
-					const files = filesOnce((line) => stderr(line));
-					const entries = await Promise.all(
-						Object.entries(settings).map(async ([setting, def]) => ({
-							setting,
-							...(await resolve(setting, def, files)),
-						})),
+					const entries = await listSettings(
+						settings,
+						filesOnce((line) => stderr(line)),
 					);
-					const rows = entries.map(({ setting, value, source }) => ({
+					const rows = entries.map(({ key: setting, value, source }) => ({
 						setting,
 						shownValue: value === undefined ? "" : shown(value, ","),
 						source,

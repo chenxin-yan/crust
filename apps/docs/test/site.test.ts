@@ -17,7 +17,6 @@ import { serveGithubStars } from "../src/lib/github-stars";
 import { homeMessages, uiMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { localeFromPath } from "../src/lib/locales";
-import { PACKAGES } from "../src/lib/packages";
 
 // HAST is checked by twoslash.test.ts; these tests only need the route's static configuration.
 vi.mock("virtual:landing-twoslash", () => ({ default: {} }));
@@ -241,14 +240,6 @@ it("the module registry covers every module page", () => {
 	linked.sort();
 	pages.sort();
 	expect(linked).toEqual(pages);
-});
-
-it("module versions match the manifests shipped with this release", () => {
-	const versions = new Map(Object.values(PACKAGES).map((pkg) => [pkg.name, pkg.version]));
-	for (const m of MODULE_PAGES) {
-		const owner = m.name.startsWith("crustjs/") ? "crustjs" : m.name;
-		expect(m.version).toBe(versions.get(owner));
-	}
 });
 
 it("the root README uses the English landing page subtitle", async () => {

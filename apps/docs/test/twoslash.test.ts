@@ -82,7 +82,7 @@ it("docs and landing hovers explain selected values without builder or boilerpla
 			return popups.length;
 		}
 
-		// Landing: the same transformers and trimming as vite/landing-twoslash.ts.
+		// The standalone samples also use highlight annotations.
 		const landing = [transformerNotationHighlight(), ...twoslashHovers(false, false)];
 		for (const { file, lang } of Object.values(SNIPPET_SOURCES)) {
 			const source = readFileSync(file, "utf8").trimEnd();

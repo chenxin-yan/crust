@@ -33,9 +33,6 @@ export type CommandPrinter<
  * Internal representation of a single node in the command tree.
  *
  * Created for one placement of a command declaration; not part of the public API.
- * Each node carries its own local flags, the pre-computed effective
- * (Context-owned + local merged) flags, positional args, subcommands,
- * extensions, and the Command Action.
  */
 export interface CommandNode {
 	meta: CommandMeta;
@@ -43,15 +40,13 @@ export interface CommandNode {
 	plan?: ExtensionPlan;
 	/** Flags defined directly on this command via `.flags()` */
 	localFlags: FlagsDef;
-	/** Flags owned by the Contexts in {@link flagContexts}, plus Extension flags once prepared */
-	ownedFlags: FlagsDef;
 	/**
 	 * The flag-owning Contexts whose owned flags this command parses, by name, with the flag names
 	 * installed for each: declared with `.use()` by this command or by an Extension hook,
 	 * including transitive dependencies.
 	 */
 	flagContexts: ReadonlyMap<string, ReadonlyArray<string>>;
-	/** Context-owned and local flags merged for parsing */
+	/** Local, Context, and Extension flags merged for parsing. */
 	effectiveFlags: FlagsDef;
 	/** Prepared nodes only: the Extension declaring each Extension flag in {@link effectiveFlags}. */
 	extensionFlags?: ReadonlyMap<string, string>;
@@ -107,7 +102,6 @@ export function createCommandNode(name: string): CommandNode {
 	return {
 		meta: { name },
 		localFlags: {},
-		ownedFlags: {},
 		flagContexts: new Map(),
 		effectiveFlags: {},
 		flagSpellings: new Map(),
@@ -185,7 +179,9 @@ export function registerFlag(
 		}
 	}
 
-	(source === "local" ? node.localFlags : node.ownedFlags)[name] = def;
+	if (source === "local") {
+		node.localFlags[name] = def;
+	}
 	node.effectiveFlags[name] = def;
 	if (def.flags) {
 		for (const [member, memberDef] of Object.entries(def.flags)) {

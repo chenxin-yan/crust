@@ -740,11 +740,9 @@ export async function runDistributeBuild<T extends string>(
 			target: targetPackage.target,
 		})),
 	];
-	// Only crust.include trees are dereferenced: collectIncludeDirs proved every
-	// symlink inside them resolves into the project. Artifact trees are not
-	// validated, so a symlink there is copied as a link rather than followed, with
-	// its target text kept verbatim (cpSync would otherwise rewrite a relative
-	// link into an absolute path back into .crust/artifacts).
+	// Only crust.include trees may contain links: collectIncludeDirs checks their targets.
+	// The merge rejects artifact links. If one appears later, copy it verbatim so cpSync
+	// neither follows it nor rewrites a relative target to point back into .crust/artifacts.
 	const copies = [
 		...(artifactOutDir
 			? artifacts.names.map((name) => ({

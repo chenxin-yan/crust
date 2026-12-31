@@ -444,7 +444,7 @@ const BIN_EXAMPLE = `{ "my-cli": ${JSON.stringify(DEFAULT_ENTRY)} }`;
 
 /**
  * A `bin` value as an absolute path. The path must be relative and lexically
- * inside the project (a symlink may point elsewhere, as for `crust.include`),
+ * inside the project (a symlink may point elsewhere),
  * and must name an existing file, not a directory.
  */
 function resolveEntryPath(cwd: string, command: string, source: string): string {
@@ -1014,7 +1014,7 @@ type PreparedEntries = {
  * Prepares every entry's Command Snapshot and checks that its root command is
  * named after the bin key, then merges the Extension build hook output into
  * `plan.outDir`. Each entry's hooks write into their own temporary directory;
- * the merge fails on any path two entries both write.
+ * files at the same path must have identical contents.
  */
 async function prepareEntries(
 	plan: BuildPlan,
@@ -1280,7 +1280,7 @@ export async function runBuild(
 				: []),
 		];
 		io.stdout(
-			`${bold("crust build")}  ${[name, version].filter((part) => typeof part === "string").join(" ")} ${dim(facts.map((fact) => `· ${fact}`).join(" "))}`,
+			`${bold("crust build")}  ${name} ${version} ${dim(facts.map((fact) => `· ${fact}`).join(" "))}`,
 		);
 		io.stdout("");
 		for (const { entryPath } of plan.entries) {

@@ -107,7 +107,6 @@ function freezeNode(node: CommandNode): void {
 	if (typeof __CRUST_BUILT__ === "undefined") {
 		Object.freeze(node);
 		Object.freeze(node.localFlags);
-		Object.freeze(node.ownedFlags);
 		Object.freeze(node.effectiveFlags);
 		// Section objects are already frozen during normalization.
 		if (node.meta.sections) {
