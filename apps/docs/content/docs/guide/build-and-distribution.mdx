@@ -10,7 +10,7 @@ description: Configure, build, test, and publish your CLI.
 
 The examples below use the `my-cli` command from [Quick start](/docs/quick-start).
 
-**Building does not commit you to npm.** [`crust publish`](#publish-with-crust-publish) handles npm; [other channels](#custom-distribution) such as release downloads, Homebrew, or Scoop use the built binaries directly. Running a binary directly needs no Node.js or Bun; only the generated npm launcher needs Node.js.
+Use [`crust publish`](#publish-with-crust-publish) for npm or [distribute binaries directly](#custom-distribution) through releases, Homebrew, or Scoop. The npm launcher needs Node.js. The binary itself needs neither Node.js nor Bun.
 
 ## Set up `package.json`
 
@@ -291,7 +291,7 @@ npm login
 npm run release
 ```
 
-- `--dry-run` validates staged metadata and prints the plan without contacting npm.
+- `--dry-run` checks the stage and prints the plan. It skips `npm view` and `npm publish`. See [offline preview](/docs/modules/crust#crust-publish-options).
 - Platform packages publish before the root, and rerunning skips already-published versions so failed releases resume safely.
 - A real publish refuses to start while npm's own `dry-run` setting is on (`npm_config_dry_run` or `dry-run` in an `.npmrc`); unset it, or pass `--dry-run`.
 - Publish Linux and macOS targets from Linux or macOS so executable permissions are preserved in the tarball.

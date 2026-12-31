@@ -5,7 +5,7 @@ description: Define commands in one file or split them into modules.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Define any command—including your root CLI—with `defineCommand(name, meta?)` and `.action()`. Pass the root definition to `execute(app)` to run it in the terminal.
+Define a command with `defineCommand()`, then run it with `execute()`.
 
 <include lang="ts" meta='title="src/cli.ts"'>
   ../../../examples/guide/hello.ts
@@ -25,7 +25,7 @@ Hello!
 
 ## Grow in one file
 
-Create a subcommand with `defineCommand(name, meta?)` and attach it to a parent with `.add()`. Chain `.add()` inside a subcommand to nest another level.
+Use `.add()` to attach a subcommand. Nest another `.add()` for a deeper command tree.
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../../examples/guide/commands.ts

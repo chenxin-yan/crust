@@ -255,8 +255,10 @@ Numeric enums stay plain `number`/`integer`, and `minimum`/`maximum` are left to
 Generated commands send requests through the client, inheriting `baseUrl`, `.auth()`, redirect handling, and 401 retry. Before sending:
 
 1. [`bind`](#overrides) computes values once per request for matching inputs (those inputs are omitted from the CLI).
-2. Body field flags merge over `--request-body`, and required or flag-typed body fields are validated (`VALIDATION` error on mismatch; empty optional bodies are omitted).
-3. [`confirm`](#confirmation) runs after validation, so invalid requests never prompt.
+2. Body flags override fields in `--request-body`. Crust checks required and flag-typed fields declared in `properties` and reports mismatches as `VALIDATION`. It omits an optional body only when you supply neither a body nor field values. `--request-body '{}'` sends an empty object if it passes validation.
+3. [`confirm`](#confirmation) runs after these checks.
+
+For object bodies, declare every required field in `properties`. Generated commands can reject a nullable object passed as `null` or require a `readOnly` field listed in `required`. Use the client directly for those cases.
 
 ### Output
 
@@ -300,7 +302,9 @@ Configure `paginate` on `defineApi()` or in an operation override to add `--pagi
 
 ### Collisions and left-out operations
 
-Operations that conflict with another operation, a `.add()` command, the `api` command/group (when `command: apiCommand` is set), or built-in flags (`--request-body`, `--paginate`) are omitted at runtime (marked `[unavailable: …]` in `api --list`) and fail `crust build` until resolved:
+A validated `crust build` rejects collisions between operations, `.add()` commands, the optional `api` command or group, and built-in flags (`--request-body`, `--paginate`).
+
+Resolve collisions **before running from source**. If two operations map to one command, the first can still run. `api --list` marks omitted operations `[unavailable: …]`.
 
 - Duplicate command paths: set `group` or `name` (or `exclude: true` to intentionally replace with a `.add()` command).
 - Flag collisions with `--request-body` or `--paginate`: rename via `flagName` (or `bind` when two parameters share a spec name).

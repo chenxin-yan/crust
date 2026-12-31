@@ -65,7 +65,6 @@ const init = defineCommand("init", { description: "Create a project" })
 //#endregion
 
 //#region app
-import { execute } from "crustjs";
 // `defineCommand`, `confirmation` and `nextSteps` are imported with `deploy`.
 import { help, json, jsonInput, schema } from "crustjs/extensions";
 
@@ -73,6 +72,8 @@ export const app = defineCommand("my-cli", { description: "Deploy releases" })
 	.extend(help(), jsonInput(), json(), schema(), confirmation(), nextSteps())
 	.add(deploy, status, init);
 //#endregion
+
+import { execute } from "crustjs";
 
 if (import.meta.main) {
 	await execute(app);

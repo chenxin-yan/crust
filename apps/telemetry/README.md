@@ -18,10 +18,12 @@ The offline build uses English MDX filenames and the configured locales. The doc
 
 `pnpm -C apps/telemetry run build:deploy` also reads the public sitemap at build time. This keeps the current release’s paths valid after renames on `main`, without a docs build or a lookup per event. An unavailable or invalid sitemap stops deployment and leaves the previous Worker running.
 
-**Before the first merge**, grant the deploy token Workers Routes Edit for `crustjs.com` and set the PostHog project token (never a personal key) on the new Worker. Its route takes precedence over the existing docs handler as soon as it deploys.
+Grant the deploy token **Workers Routes Edit** for `crustjs.com`. Store the PostHog project token (never a personal key) as a Worker secret:
 
 ```sh
 pnpm -C apps/telemetry exec wrangler secret put POSTHOG_PROJECT_TOKEN
 ```
 
-After merging, verify the route, IP discard, retention, access and rate limits before the next docs release removes the old handler. Then remove the old secret from `crust-docs`. Removing the secret from `crust-telemetry` stops forwarding. Get approval before uploading source maps or enabling notifications.
+Removing this secret from `crust-telemetry` stops forwarding. Verify the route, IP discard, retention, access and rate limits. Get approval before uploading source maps or enabling notifications.
+
+If migrating from `crust-docs`, remove its old `POSTHOG_PROJECT_TOKEN` only after the docs release removes the old handler and you verify the new route.

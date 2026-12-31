@@ -26,7 +26,7 @@ Built-in prompts return the submitted value. `input()` and `password()` also acc
 
 Prompt functions accept `(options, io?)`, and `input()`, `password()`, and `editor()` allow omitting `options`. Choice prompts preserve literal choice value types and accept plain strings or `{ label, value }` objects (non-string values must use `{ label, value }`).
 
-Keys typed ahead are buffered for subsequent prompts on the same input (so pasting `my-app⏎n⏎` answers two prompts in a row, and Ctrl+C or Ctrl+D cancels the prompt it targets). If a prompt is cancelled, it discards the rest of the paste so a later question cannot use those answers.
+Prompts on the same input share buffered keystrokes. Ctrl+C or Ctrl+D cancels the active prompt and discards the rest of the paste. Avoid pasting multiple answers into confirmations: on streams that send both CR and LF, the second key can accept the next default.
 
 ### `input(options?, io?)`
 
@@ -202,7 +202,7 @@ The ambient `withTerminalIO()` scope is shared with `@crustjs/progress`.
 `runPrompt()` owns rendering, input, submission, cancellation (Ctrl+C, Ctrl+D, input end, and the resolved `signal`), resize redraws, and theme merging. Accept `(options, io?)` and forward `io` to `runPrompt()` so callers and tests can inject streams. Optional `renderSubmitted` and `renderCancelled` draw final states; without them the last frame stays on screen.
 
 - Only one prompt may use a given input or output stream at a time.
-- Rendering, key handling, and output errors reject after cleanup. If cleanup also fails, a `SuppressedError` carries the original failure in `suppressed` and the cleanup failure in `error`.
+- Rendering, key handling, and synchronous write errors reject after cleanup. Handle asynchronous `error` events on custom output streams yourself. If cleanup also fails, a `SuppressedError` carries the original failure in `suppressed` and the cleanup failure in `error`.
 - `handleTextEdit()` provides cursor editing and returns `null` for unhandled keys. The root also exports the fuzzy matching, list rendering, formatting, and glyph helpers; see [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
 ### Testing custom prompts

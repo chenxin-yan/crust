@@ -3,21 +3,19 @@ title: Building CLIs for agents
 description: Make a CLI that coding agents and scripts can drive without guessing.
 ---
 
-Design for a caller that can't answer prompts. Accept explicit inputs, return structured data, and make failures distinguishable by exit status and error code.
+An agent should be able to run `my-cli deploy staging --json` without answering a prompt. Accept explicit inputs, return data, and report failures with exit codes.
 
 For help **writing** your CLI with a coding agent, see [AI agent setup](/docs/agent-setup).
 
-Each piece below is an opt-in Extension or command declaration. Register the agent-facing Extensions on the root, in any order:
+Register the Extensions you need on the root, in any order:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/agents.ts#app
 </include>
 
-The commands used below are in [`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts).
+[Full runnable example](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)
 
 ## How agents use your CLI
-
-Use the same command definitions for each interface:
 
 - **Shell:** let agents [discover commands](#discovery) on demand. Use this for stdin, pipelines, or Extension flags.
 - **[Skill](#skills):** give shell agents instructions ahead of time, including when to use the CLI. They still need the executable.
@@ -67,11 +65,7 @@ Declare the result's shape with [`.result(schema)`](/docs/guide/values-and-valid
   ../../../examples/guide/agents.ts#deploy
 </include>
 
-One declaration:
-
-- **Types:** TypeScript checks the action's return value, and [`run()`](/docs/api/crust#runapp-path-input-options) types `outcome.result` as the schema's output.
-- **Validates:** a mismatch at runtime fails with the `OUTPUT` code instead of printing a wrong shape.
-- **Documents:** when the schema library can produce JSON Schema, it reaches `schema`, MCP, and skills.
+TypeScript checks the action's return value and infers [`outcome.result`](/docs/api/crust#runapp-path-input-options). At runtime a mismatch fails with `OUTPUT`. If the library emits JSON Schema, `schema`, MCP, and skills expose it.
 
 ## Streaming
 

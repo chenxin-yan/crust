@@ -49,26 +49,28 @@ cd my-cli
 </Tab>
 </Tabs>
 
-Choose the runtime you have installed, select a build output, and accept dependency installation. For Bun binaries, use the default **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Outside an existing repository, you can also initialize Git. See the [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) to skip prompts.
+Choose your installed runtime and accept the default build output and dependency installation. For Bun binaries, choose **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation).
+
+Outside a repository, you can also initialize Git. To skip prompts, use [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options).
 
 </Step>
 <Step>
 ### Run it
 
-`src/app.ts` defines the CLI and `src/cli.ts` runs it. The `dev` script runs `src/cli.ts` with your selected runtime:
+`src/app.ts` defines the CLI. `npm run dev` runs `src/cli.ts` with your chosen runtime:
 
 ```npm
 npm run dev -- Ada --greet Welcome
 # Welcome, Ada!
 ```
 
-Run `--help` to see the arguments, flags, and defaults generated from `src/app.ts`:
+Inspect the generated help:
 
 ```npm
 npm run dev -- --help
 ```
 
-`src/app.test.ts` runs the CLI in-process with [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) and checks its output:
+Run the [output test](/docs/guide/testing#capture-terminal-behavior) in `src/app.test.ts`:
 
 ```npm
 npm run test
@@ -102,10 +104,11 @@ Check the [build requirements](/docs/modules/crust#install) for your target. Eve
 
 ```npm
 npm run build
-npm run start Ada
+npm run start -- Ada
+# Hello, Ada!
 ```
 
-`build` stages a runtime package or builds a binary for this machine. `start` runs the built CLI from `.crust/root/bin/`. You should see `Hello, Ada!`.
+`start` runs the built CLI from `.crust/root/bin/`.
 
 Before publishing, follow [Build and distribution](/docs/guide/build-and-distribution#choose-release-targets) to stage every target you ship. The generated `release` script publishes **without rebuilding**.
 
@@ -114,13 +117,13 @@ Before publishing, follow [Build and distribution](/docs/guide/build-and-distrib
 
 ## Manual setup
 
-To add Crust without the scaffolder, follow the steps below from your project directory. If configuration files already exist, merge the settings rather than replacing them.
+Work in your project directory. Merge these settings into existing files.
 
 <Steps>
 <Step>
 ### Choose your runtime
 
-Set `"type": "module"` in `package.json`. Choose the runtime for your CLI below. You can install the dependencies with any supported package manager.
+Set `"type": "module"` in `package.json`, then choose a runtime:
 
 <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
 <Tab value="Bun">
@@ -201,6 +204,7 @@ Create `src/cli.ts`. The same code works on both runtimes:
 
 ```sh
 bun run src/cli.ts Ada
+# Hello, Ada!
 bun run src/cli.ts --help
 bunx tsc --noEmit
 ```
@@ -210,6 +214,7 @@ bunx tsc --noEmit
 
 ```sh
 node src/cli.ts Ada
+# Hello, Ada!
 node src/cli.ts --help
 npx tsc --noEmit
 ```
@@ -228,4 +233,4 @@ You don't need `@crustjs/cli` to run the source. When you're ready to distribute
 
 If you use a coding agent, [install the skills for your project](/docs/agent-setup).
 
-The [Guide](/docs/guide) walks through each layer of a Crust application, from arguments and flags to Extensions, Contexts, testing, and distribution. Pick the topic you need next.
+[Add arguments and flags](/docs/guide/arguments-and-flags) or [split your CLI into commands](/docs/guide/commands).

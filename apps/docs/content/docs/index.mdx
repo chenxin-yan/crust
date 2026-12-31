@@ -1,25 +1,19 @@
 ---
 title: Overview
-description: Build a TypeScript CLI for humans and agents with Crust. Define commands once and run them on Bun or Node.js.
+description: Build a TypeScript CLI for Bun or Node.js.
 ---
 
 ## What is Crust?
 
-Crust is a TypeScript framework for building command-line tools on Bun and Node.js. Define commands, arguments, and flags in code. Crust parses the command line, routes it to an action, and infers the types your action receives.
+Define a command in TypeScript. Crust parses its arguments and flags, then calls your action with typed values.
 
 ## Why Crust?
 
-Use your command definitions to generate help, shell completions, and manual pages. Return data from an action and format it once for people, while scripts and agents read the result as JSON.
-
-Agents with shell access can run your CLI directly. You can also generate [agent skills](/docs/modules/skills) or expose the same commands as [MCP tools](/docs/modules/mcp).
-
-Install `crustjs` once for [framework imports](/docs/modules#framework-modules) such as `crustjs/extensions`. Install `@crustjs/cli` separately when you're ready to build. The [standalone libraries](/docs/modules#standalone-libraries), including styling and prompts, also work without the framework.
-
-Using a coding agent? [Set up your agent](/docs/agent-setup) with guidance for the packages in your project.
+Return data from `.action()` and format it for people with `.print()`. Register [`json()`](/docs/modules/extensions/json) so scripts can use `--json` to get the data instead.
 
 ## Quick example
 
-Save this command as `src/cli.ts`. It prints a file's size as text by default. With [`--json`](/docs/modules/extensions/json), Crust prints the return value instead. See [Quick start](/docs/quick-start) for project setup.
+[Install `crustjs`](/docs/quick-start#manual-setup) and save this as `src/cli.ts`:
 
 <include lang="ts" meta='title="src/cli.ts" twoslash'>
   ../../examples/landing/size.ts
@@ -37,11 +31,15 @@ $ bun run src/cli.ts message.txt --json
 
 - [Declare inputs](/docs/guide/arguments-and-flags) and [validate values](/docs/guide/values-and-validation) before the action runs.
 - Share resources with [Contexts](/docs/guide/contexts) or add behavior across commands with [Extensions](/docs/guide/extensions).
+- Generate help, shell completions, and man pages from the same [command definitions](/docs/guide/commands).
+- Give agents [skills](/docs/modules/skills) to run your CLI or expose [MCP tools](/docs/modules/mcp) without a shell.
 - Choose [terminal libraries](/docs/modules#standalone-libraries) for text layout, prompts, progress, and full-screen apps.
 - [Test](/docs/guide/testing) typed results, shell output, and interactive sessions.
-- [Ship](/docs/guide/build-and-distribution) a package for an installed runtime or a standalone binary.
+- [Ship](/docs/guide/build-and-distribution) a runtime package or standalone binary with `@crustjs/cli`.
 
 ## Next steps
+
+[Set up your coding agent](/docs/agent-setup) or start with one of these guides:
 
 <Cards>
   <Card
@@ -49,14 +47,10 @@ $ bun run src/cli.ts message.txt --json
     description="Scaffold and run your first CLI"
     href="/docs/quick-start"
   />
-  <Card
-    title="Guide"
-    description="Learn how to define commands, arguments, flags, and more"
-    href="/docs/guide"
-  />
+  <Card title="Guide" description="Add commands, arguments, and flags" href="/docs/guide" />
   <Card
     title="Modules"
-    description="Explore the composable module ecosystem"
+    description="Choose Extensions and standalone libraries"
     href="/docs/modules"
   />
   <Card title="API Reference" description="Core methods, types, and errors" href="/docs/api" />

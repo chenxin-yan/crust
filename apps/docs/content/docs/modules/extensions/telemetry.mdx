@@ -15,7 +15,7 @@ With `ACME_TELEMETRY=1`, `acme deploy` passes this event to `send` after the com
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-This Extension is root-only (`{ scope: "root" }`), has no transport of its own, and has no default mode: your `send` function delivers the event, and you choose `"opt-in"` or `"opt-out"`. The Extension prints nothing outside its own command. Tell users what you collect and how to turn it off.
+Register `telemetry()` on the root. Choose `"opt-in"` or `"opt-out"` and supply `send` to deliver events. The Extension prints nothing outside its own command. Tell users what you collect and how to opt out.
 
 ## Options
 

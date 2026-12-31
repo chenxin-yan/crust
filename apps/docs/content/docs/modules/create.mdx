@@ -38,7 +38,7 @@ The examples use `import.meta.url` for an unbundled generator. For a Crust build
 
 ## Copied files
 
-The directory is copied exactly: every file's bytes and permission bits. Nothing in it is read or replaced, so it can hold binaries, executable scripts, and files in any syntax.
+`copy` preserves file bytes and permission bits without interpreting the contents. Use it for binaries and executable scripts.
 
 ```text
 templates/base/_gitignore   -> my-project/.gitignore
@@ -52,7 +52,7 @@ templates/base/__tests__/   -> my-project/__tests__/
 
 ## Files written from code
 
-A file that depends on the user's answers is written from code: `write` maps a path in the new project to its text. TypeScript checks the code that produces each file.
+Use `write` for files that depend on the user's answers:
 
 <include lang="ts" meta='title="src/index.ts"'>
   ../../../examples/modules/create-files.ts
@@ -77,12 +77,13 @@ See [Locating the directory to copy](#locating-the-directory-to-copy) for how `c
 | `"replace"`         | Deletes everything but `.git`, then writes                              |
 
 - **Empty check and `"overwrite"`:** A destination holding only `.git` counts as empty, so `git init` before scaffolding needs no `conflict`. Any other `conflict` value throws. `"overwrite"` writes conflicting files in place, so each must be a regular file with a single link (hard links, FIFOs, and devices throw).
-- **Pre-write validation:** All checks run before anything is deleted or written, including under `dryRun: true`: source readability, containment inside `dest` and outside `.git`, case-insensitive collisions, and conflict rules (`"replace"` also rejects overlapping `copy`/`dest` paths and filesystem roots).
+- **Checks:** Before writing, `scaffold()` checks source readability, path containment, case-insensitive collisions, and conflict rules. `dryRun: true` runs the same checks without writing. `"replace"` rejects overlapping `copy`/`dest` paths and filesystem roots.
 - **Symlinks:** Symlinks resolving outside `dest`, to missing targets, or into `.git` are rejected (`dest` itself may be a symlink).
 
 <Callout type="warn">
-  These path checks are not atomic with filesystem writes. Use a destination whose directories
-  untrusted processes cannot modify concurrently.
+  Use a fresh destination that untrusted processes cannot modify concurrently. Even after a
+  successful preview, `"replace"` can delete files before a nested path containing a NUL fails. With
+  `"overwrite"`, two paths can resolve to the same file through a symlink.
 </Callout>
 
 ## `runSteps(steps, cwd, options?)`
@@ -101,7 +102,7 @@ Steps run in order and stop at the first error:
 - **Process failure:** A failed step command throws an `Error` with the child's `exitCode` (`null` when ended by a signal), setting the [CLI's exit status](/docs/guide/error-handling#exit-status) for integers `1` to `255`. If the package manager or `git` is missing from `PATH`, it throws a plain `Error` without `exitCode`.
 - **Paths:** A relative `cwd` resolves against the process working directory. A `command` step's relative `cwd` resolves against `runSteps()`'s `cwd`.
 - **Output routing:** `install` and `command` children write to standard error so stdout stays clean (for example, with `--json`). Inside a Crust command, pass the action's `stderr` as `options.stderr` for non-fatal warnings.
-- **Cancellation:** `options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` terminate their child, reject with `signal.reason`, and skip remaining steps (`open-editor` does not observe the signal once started).
+- **Cancellation:** `options.signal` defaults to the ambient terminal signal (the invocation's `signal` inside a Crust command). On abort, `install`, `git-init`, and `command` terminate their direct child, reject with `signal.reason`, and skip remaining steps. A shell's descendants may keep running. `open-editor` ignores cancellation once started.
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 
