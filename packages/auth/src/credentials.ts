@@ -541,7 +541,8 @@ export function checkKeyring(keyring: CredentialStoreOptions["keyring"]): void {
 /**
  * The private credentials file of an app: `credentials.json` in the app's state
  * directory, never a symbolic link. On POSIX the file is `0600`; new directories use `0700`.
- * Set `keyring: { strict: true }` to require an OS keyring instead of allowing plaintext.
+ * Set `keyring: { strict: true }` to refuse plaintext token writes. Existing plaintext tokens
+ * remain readable.
  * Creating the store does no I/O; the file is read when a token source first needs it.
  */
 export function credentialStore(options: CredentialStoreOptions): CredentialStore {
