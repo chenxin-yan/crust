@@ -26,7 +26,7 @@ Call `spinner({ task })` for a task-scoped indicator. Call `spinner()` without `
 
 ### `spinner(options)`
 
-`spinner({ task })` resolves to the task's result. On failure it prints `✗ <message>` and rejects with the task error. On a [non-interactive stream](#non-interactive-behavior), only the final line appears.
+`spinner({ task })` resolves to the task's result. On failure it prints `✗ <message>` and rejects. [Non-interactive streams](#non-interactive-behavior) show only the final line. Keep custom `theme` functions and `output.write()` from throwing: a redraw error can escape the task promise or mask the task error.
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 

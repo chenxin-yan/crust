@@ -57,7 +57,9 @@ Each setting resolves independently. [`--input`](/docs/modules/extensions/json-i
 
 Use a string, number, integer, or boolean [flag definition](/docs/api/types#flagdef) without `schema`, `requires`, or `config`. Settings are shared across commands, so they can't require a command-specific flag. `"$schema"` is reserved.
 
-`config.flag(key)` returns that definition tagged for this config in its `config` property, so two configs with a same-named setting each fill their own flag. A command gives the flag any name, and two commands can give two settings the same flag name:
+`config.flag(key)` tags a flag with `name:key`. Avoid `:` in config names and setting keys: `alpha` + `beta:pager` and `alpha:beta` + `pager` produce the same tag, so a project setting could supply a user-only flag.
+
+The flag name can differ from the setting key:
 
 <include lang="ts">../../../examples/modules/config.ts#flag-name</include>
 

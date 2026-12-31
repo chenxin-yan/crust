@@ -1,7 +1,6 @@
 //#region usage
 import { execute, defineCommand } from "crustjs";
 import { telemetry } from "crustjs/extensions";
-import type { TelemetryOptions } from "crustjs/extensions";
 
 const app = defineCommand("acme")
 	.extend(
@@ -25,6 +24,8 @@ await execute(app);
 //#endregion
 
 //#region preview
+import type { TelemetryOptions } from "crustjs/extensions";
+
 export const preview: TelemetryOptions["send"] = async (event, ctx) => {
 	if (ctx.interactive) {
 		ctx.stderr(JSON.stringify(event));

@@ -2,7 +2,6 @@
 import { handler, service } from "@crustjs/effect";
 import { defineCommand } from "crustjs";
 import { defineEnv } from "crustjs/env";
-import { Effect } from "effect";
 
 const env = defineEnv("env", {
 	PORT: { type: "number", default: 3000 },
@@ -22,6 +21,8 @@ const app = defineCommand("app")
 //#endregion
 
 //#region env-recovery
+import { Effect } from "effect";
+
 export const diagnostic = app.action(
 	handler(() =>
 		service(env).pipe(

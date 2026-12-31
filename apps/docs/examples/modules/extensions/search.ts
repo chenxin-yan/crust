@@ -1,5 +1,5 @@
 //#region usage
-import { execute, run, defineCommand } from "crustjs";
+import { execute, defineCommand } from "crustjs";
 import { json, search } from "crustjs/extensions";
 
 const app = defineCommand("my-cli")
@@ -15,11 +15,13 @@ const app = defineCommand("my-cli")
 await execute(app);
 //#endregion
 
+//#region run
+import { run } from "crustjs";
+
 export async function matches() {
-	//#region run
 	const outcome = await run(app, ["search"], { args: { task: ["rotate", "key"] } });
 	if (outcome.status === "completed") {
-		console.log(outcome.result[0]?.command);
-	} // my-cli keys rotate
-	//#endregion
+		console.log(outcome.result[0]?.command); // my-cli keys rotate
+	}
 }
+//#endregion

@@ -12,7 +12,9 @@ pnpm create crust@latest my-cli
 bun create crust@latest my-cli
 ```
 
-The initializer asks for the runtime, build output, dependency installation, and Git initialization. For a Bun standalone binary, it also asks for **Compilation mode**: **Bytecode** or **AOT (experimental)**. Pass flags to skip the prompts:
+Choose a runtime and build output, then decide whether to install dependencies and initialize Git. Bun binaries also offer a choice of bytecode or experimental AOT.
+
+To skip prompts:
 
 ```sh
 npx create-crust@latest my-cli --runtime node --artifact binary --no-install --no-git
@@ -21,19 +23,23 @@ npx create-crust@latest my-tool --runtime bun --aot --no-install --no-git
 
 ## Options
 
-The defaults below are preselected at the prompt. Without an interactive terminal, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside an existing repository) `--git` or `--no-git`. In that mode, `--artifact` is optional (the selected runtime determines the build output), and overwriting requires `--overwrite`.
+Without a terminal, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside a repository) `--git` or `--no-git`. To overwrite existing files, pass `--overwrite`.
 
-| Option                          | Default                                 | Effect                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[directory]`                   | prompt, `my-cli`                        | Destination. Its basename (the current directory's for `.`) becomes the package and command name, so it must meet both rules: a command name of letters, digits, `.`, `_`, and `-`, starting with a letter or digit, and [a name npm accepts for a new package](https://github.com/npm/validate-npm-package-name#naming-rules) (lowercase, not a Node.js core module name such as `http`, and so on) |
-| `--runtime`                     | `bun`                                   | `bun` or `node`: the runtime used by the `dev` script, by `start` for a `package` artifact, and by `crust build`; a `binary` artifact's `start` runs its Node.js launcher. Saved as `crust.runtime` in `package.json`                                                                                                                                                                                |
-| `--artifact`                    | `binary` for Bun, `package` for Node.js | `binary`: a standalone executable with the runtime embedded. `package`: a JavaScript bundle that needs the runtime installed. Saved as `crust.artifact`; a `binary` also gets every target of the runtime in `crust.targets`, the platforms a release ships, and a Node.js `binary` gets `tsdown` and `@tsdown/exe` as devDependencies                                                               |
-| `--aot`, `--no-aot`             | bytecode                                | For Bun binaries, select AOT (experimental, Bun 1.5+) or bytecode. AOT writes `crust.aot: true` and requires a matching host per release target.                                                                                                                                                                                                                                                     |
-| `--install`, `--no-install`     | install                                 | Install dependencies with the detected package manager                                                                                                                                                                                                                                                                                                                                               |
-| `--git`, `--no-git`             | initialize                              | Initialize a Git repository and commit the scaffold; skipped inside an existing one. A destination that already held files gets the repository with nothing staged or committed                                                                                                                                                                                                                      |
-| `--overwrite`, `--no-overwrite` | prompt, don't overwrite                 | When the destination exists (or the current directory is not empty), overwrite conflicting files instead of failing                                                                                                                                                                                                                                                                                  |
+| Option                          | Default                                 | Effect                                                                                                                       |
+| ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `[directory]`                   | prompt, `my-cli`                        | The directory name becomes the package and command name. Use `.` for the current directory.                                  |
+| `--runtime`                     | `bun`                                   | Set `crust.runtime` to `bun` or `node` for development and builds.                                                           |
+| `--artifact`                    | `binary` for Bun, `package` for Node.js | Set `crust.artifact` to a standalone executable (`binary`) or a JavaScript bundle (`package`).                               |
+| `--aot`, `--no-aot`             | bytecode for Bun binaries               | Enable experimental AOT (`crust.aot: true`) for Bun binaries only. Requires Bun 1.5+ and a matching host per release target. |
+| `--install`, `--no-install`     | install                                 | Install dependencies with the detected package manager.                                                                      |
+| `--git`, `--no-git`             | initialize                              | Initialize Git outside an existing repository. Commit the scaffold only in a fresh destination.                              |
+| `--overwrite`, `--no-overwrite` | prompt, don't overwrite                 | Replace conflicting files without deleting unrelated files.                                                                  |
 
-Installation, the next steps, and the generated README use the package manager detected from the destination's lockfiles, then the one running `create-crust`; run by path, they use the selected runtime's: bun for Bun, npm for Node.js. Node.js binaries have extra build requirements; see [Build and distribution](https://crustjs.com/docs/guide/build-and-distribution#nodejs-binaries).
+Use a [valid new npm package name](https://github.com/npm/validate-npm-package-name#naming-rules): start with a lowercase letter or digit, use only lowercase letters, digits, `.`, `_`, and `-`, and avoid Node.js module names such as `http`.
+
+`start` uses the selected runtime for a package and a Node.js launcher for a binary. Binary projects list all targets for the runtime in `crust.targets`. [Node.js binaries](https://crustjs.com/docs/guide/build-and-distribution#nodejs-binaries) also get `tsdown` and `@tsdown/exe` as dev dependencies.
+
+For installation and README commands, the initializer uses the destination lockfile, then the invoking package manager. When run by path without either, it uses Bun for Bun projects and npm for Node.js projects.
 
 ## Documentation
 

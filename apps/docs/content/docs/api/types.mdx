@@ -249,7 +249,7 @@ See the [source declarations](https://github.com/chenxin-yan/crust/blob/main/pac
 
 Snapshots from Command Actions, Extension hooks, and `COMMAND_NOT_FOUND` details expand [`.defer()`](/docs/api/crust#defercallback) commands only when read. A deferred child's `meta` (except `meta.sections`) comes from its `defineCommand()` metadata without calling `.defer()`. Reading `meta.sections` or any field outside `meta` expands the child and throws any deferred declaration error. `snapshot(app)` expands the full tree up front.
 
-`flags` contains effective local and Context-owned flags; inherited ones have `inherited: true`. When looking up keys on `snapshot.subCommands` or `snapshot.flags` from deserialized JSON, use `Object.hasOwn()`. `groups` lists the command's [`.group()`](/docs/api/crust#grouptitle-block) headings in code order, each with its `commands` or `flags`. `meta.sections` holds command-authored, Context-owned, and Extension-contributed sections separately until a renderer merges matching titles.
+`flags` includes local, Context, and Extension flags. Inherited flags have `inherited: true`. When looking up keys on `snapshot.subCommands` or `snapshot.flags` from deserialized JSON, use `Object.hasOwn()`. `groups` lists the command's [`.group()`](/docs/api/crust#grouptitle-block) headings in code order, each with its `commands` or `flags`. `meta.sections` holds command-authored, Context-owned, and Extension-contributed sections separately until a renderer merges matching titles.
 
 ### `ArgSnapshot`
 

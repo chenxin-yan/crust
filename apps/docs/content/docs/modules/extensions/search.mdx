@@ -3,7 +3,7 @@ title: Search
 description: Find the commands that match a task, for agents working with large CLIs.
 ---
 
-`--llms` lists every visible command, which no longer fits an agent's context once a CLI has hundreds of them, such as one generated from an OpenAPI spec. `search()` adds a command that returns only the few that match a task.
+Use `search()` to find commands by task. For the full list, register [`schema()`](/docs/modules/extensions/schema#--llms) and run `my-cli --llms`.
 
 ## Usage
 
@@ -49,7 +49,7 @@ Ranks every visible command against the task words (quoted or unquoted) and prin
 
 The index covers every visible command, including group commands and commands contributed by Extensions (such as `search` itself). Hidden commands and everything under them are omitted. A task with no matches prints `No command matches "<task>".` and returns `[]`, with exit code `0`.
 
-The command declares a [`.result()`](/docs/api/crust#resultschema) schema and returns the matches, so [`run()`](/docs/api/crust#runapp-path-input-options) receives them in `outcome.result`, and with [`json()`](/docs/modules/extensions/json), `--json` prints only the JSON array:
+With [`json()`](/docs/modules/extensions/json), `--json` prints only the array. Use [`run()`](/docs/api/crust#runapp-path-input-options) to read [typed matches](/docs/api/crust#resultschema) in code:
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 

@@ -179,7 +179,7 @@ const history = createStore({
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
 
-- Core `validate` callbacks run on read and mutation and throw to reject; returning `{ value }` transforms on mutation only.
+- Throw from `validate` to reject a value. Return `{ value }` to transform it on writes only. For arrays, return a copy such as `{ value: items.toSorted() }`. Mutating the input can invalidate the saved file.
 - A core field without a `default` is optional unless marked [`required`](#reading-without-throwing).
 - A schema field delegates validation, transformation, defaults, and optionality to its Standard Schema v1 `schema` and cannot also set `default`, `required`, or `validate`. `read()` returns the schema output without writing. Schema outputs must be JSON-compatible values (non-JSON outputs such as `Date` are rejected at compile time).
 - A string field (scalar or array) may set `choices`; a literal tuple narrows the field's type, and a `default` outside `choices` throws `DEFINITION`.

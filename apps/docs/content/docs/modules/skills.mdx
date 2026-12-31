@@ -177,6 +177,8 @@ To generate files outside `crust build`, pass the `app` from [the quick example]
 
 ### Generated file names
 
+Use lowercase command names. Generated instructions lowercase invocations too, so `app Sub` becomes `app sub` even though routing is case-sensitive.
+
 Command file names are trimmed and lowercased: each command renders to `<name>.md`, and each nested group gets a `<name>` directory. Generation fails before replacing output if a name is not portable across filesystems or collides after lowercasing and Unicode normalization.
 
 <auto-type-table

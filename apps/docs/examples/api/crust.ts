@@ -1,5 +1,5 @@
 //#region define
-import { run, at, defineCommand, defineContext, defineFlag } from "crustjs";
+import { defineCommand, defineContext, defineFlag } from "crustjs";
 
 const verbose = defineFlag({ type: "boolean" });
 const logging = defineContext("logging")
@@ -37,6 +37,8 @@ const app = defineCommand("my-cli", { description: "Deploy tool", version: "1.2.
 //#endregion
 
 //#region run
+import { run } from "crustjs";
+
 const outcome = await run(app, ["deploy"], { args: { target: "prod" }, flags: { verbose: true } });
 if (outcome.status === "failed") {
 	throw outcome.error;
@@ -47,6 +49,8 @@ if (outcome.status === "completed") {
 //#endregion
 
 //#region at
+import { at } from "crustjs";
+
 const ship = at(app, ["ship"]);
 const shipped = await ship.run({ args: { target: "staging" } });
 console.log(shipped.status); // => completed

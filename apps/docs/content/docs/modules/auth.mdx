@@ -36,7 +36,9 @@ On an interactive desktop, `login()` calls `onUrl` to start browser sign-in. In 
 
 ### Signing in
 
-`auth.login(options)` discovers the server (cached per process), runs the browser or device flow, and stores the tokens. With `flow: "auto"` (the default), it picks a flow via [Choosing a login](#choosing-a-login) and throws `LoginRequiresInteractionError` on `"refuse"`. If a logout or another login commits while sign-in waits, this login fails with `StaleCommitError` and stores nothing.
+`auth.login(options)` discovers the server, runs the browser or device flow, and stores the tokens. Discovery is cached per process. The default [`flow: "auto"`](#choosing-a-login) throws `LoginRequiresInteractionError` on `"refuse"`.
+
+A competing login or logout after this login records the profile state causes `StaleCommitError`. That check starts **after discovery**. If you sign out during discovery, the pending login can still save tokens.
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
 
@@ -316,6 +318,8 @@ Errors never include server `error_description`, `error_uri`, response bodies, U
 
 ## Cancellation
 
-- **Signal support:** Every async method performing network or file I/O accepts `{ signal }` (except `status()` and `profiles.list()`, which take no arguments) and rejects with `AbortError` when aborted. Pass a Crust command's `ctx.signal` down.
-- **Before vs. after first write:** Mutations can be cancelled until their first write, including while waiting for a lock. Once a write starts—a refresh mark, login commit, logout deletion, or reset—it runs to completion.
-- **Aborting `logout()`:** Aborting after local deletion cancels only remote revocation, reporting `remote: "unknown"`.
+Pass the [action's `signal`](/docs/guide/login) to calls such as `auth.token({ signal })`. `status()` and `profiles.list()` take no arguments.
+
+- A pending read can still return a cached token after cancellation. Check `signal.throwIfAborted()` before using it.
+- You can cancel while waiting for a lock. Once a write starts (refresh mark, login commit, logout deletion, or reset), it runs to completion.
+- Aborting `logout()` after local deletion cancels only remote revocation and reports `remote: "unknown"`.

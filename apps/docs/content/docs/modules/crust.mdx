@@ -2,24 +2,26 @@
 title: "Crust CLI"
 ---
 
-`@crustjs/cli` provides the `crust` CLI and its [`build()`](#programmatic-api) library. The [Build and distribution guide](/docs/guide/build-and-distribution) walks through the workflow; this page is the reference.
+Use `crust` to [build and publish your CLI](/docs/guide/build-and-distribution), or call [`build()`](#programmatic-api) from TypeScript.
 
 ## Install
 
-`@crustjs/cli` requires `crustjs` as a peer. Install the framework as an app dependency and the build tools as dev dependencies:
+Install `crustjs` (a required peer) and the build tools:
 
 ```npm
 npm install crustjs
 npm install -D @crustjs/cli typescript
 ```
 
-These are requirements of the build machine, not of users running your binaries:
+`crust` runs on Node.js 24+. Install these tools locally and in CI:
 
-- **Runtime:** `@crustjs/cli` ships as one Node.js package. `crust` needs Node.js 24+ and does not install a platform binary or bundle Bun.
-- **Bun on `PATH`:** `crust build` and [`build()`](#programmatic-api) need [Bun](https://bun.com/docs/installation) 1.4+ on `PATH` for **all** targets, including Node.js (locally and in each CI build job). AOT and trimming need Bun 1.5+.
-- **Combine and publish:** `crust combine` and `crust publish` do not need Bun. Publishing uses `npm` on `PATH`.
-- **[Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries):** Use Node.js 26+ on `PATH` and install `tsdown` and `@tsdown/exe` as dev dependencies at the exact versions `crust build` requests. The CLI does not install them. Update both together if a CLI upgrade reports a mismatch.
-- **TypeScript:** `crust build` runs the project's own TypeScript (5.9+) via `tsc --noEmit`. Missing `typescript` or a missing root `tsconfig.json` fails the build unless you pass `--no-typecheck`.
+| Task                                                                           | Additional requirements                                                                                                        |
+| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `crust build` or [`build()`](#programmatic-api), **including Node.js targets** | [Bun](https://bun.com/docs/installation) 1.4+ on `PATH` (1.5+ for AOT or trimming)                                             |
+| Type check (on by default)                                                     | TypeScript 5.9+ and a root `tsconfig.json` for `tsc --noEmit`. Skip with `--no-typecheck`.                                     |
+| [Node.js binaries](/docs/guide/build-and-distribution#nodejs-binaries)         | Node.js 26+ on `PATH`. Install `tsdown` and `@tsdown/exe` together as dev dependencies at the exact versions the CLI requests. |
+| `crust combine`                                                                | None                                                                                                                           |
+| `crust publish`                                                                | `npm` on `PATH`                                                                                                                |
 
 ## Quick example
 
@@ -87,9 +89,10 @@ crust publish --dry-run
 
 `crust publish` publishes staged packages with `npm` on `PATH` (including CI [trusted publishing](https://docs.npmjs.com/trusted-publishers)):
 
-- **Stage verification:** checks that `.crust/manifest.json` exists and matches `package.json` (`name`, `version`, `crust.artifact` when set, and the exact `crust.targets` for binaries; binaries require `crust.targets`). Missing, stale, or incomplete stages fail before upload.
-- **Pre-upload safety checks:** rejects invalid or duplicate packages, missing files, paths outside their package, and npm's own `dry-run` setting (unset it, or use `crust publish --dry-run` to preview).
-- **Resumable publish:** checks `name@version` with `npm view` and runs `npm publish` only when missing. Already-published versions are skipped and never re-tagged, so rerunning resumes safely. `--dry-run` stays offline.
+- **Stage checks:** `.crust/manifest.json` must match the project's `name`, `version`, `crust.artifact` (if set), and exact `crust.targets` (required for binaries). Crust checks package paths, launchers, and binaries. After transferring a stage, verify exported files and man pages separately.
+- **Preview:** `--dry-run` skips npm commands. For an offline preview with `crust` already installed, run `CRUST_TELEMETRY=0 NO_UPDATE_NOTIFIER=1 crust publish --dry-run`.
+- **Resume:** Crust checks `name@version` with `npm view` and publishes only missing versions. It never re-tags existing versions. Unset npm's own `dry-run` setting before publishing.
+- **Cancellation:** Interrupting the CLI may not stop subsequent uploads. Check the registry before retrying.
 - **Terminal and output:** when stdin is a TTY, npm keeps the terminal for browser or OTP auth and writes to stderr. Stdout carries only `crust publish`'s own lines, and nothing with `--json`.
 - **Access and credentials:** npm reads `publishConfig.access` from each staged `package.json` (copied from your project). Scoped public packages need `"publishConfig": { "access": "public" }`. See [Publishing from CI](/docs/guide/build-and-distribution#publishing-from-ci) for credentials.
 

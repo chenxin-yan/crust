@@ -23,9 +23,7 @@
 
 ## What is Crust?
 
-Crust is a TypeScript CLI framework for Bun and Node.js. It infers input types from your command definitions and can generate help and shell completions.
-
-Agents with shell access can run your CLI directly. You can also generate [agent skills](https://crustjs.com/docs/modules/skills) or expose the same commands as [MCP tools](https://crustjs.com/docs/modules/mcp).
+Crust builds typed CLIs for Bun and Node.js. The same commands can generate help, shell completions, [agent skills](https://crustjs.com/docs/modules/skills), and [MCP tools](https://crustjs.com/docs/modules/mcp).
 
 ## Getting Started
 
@@ -34,18 +32,19 @@ Choose a runtime and accept dependency installation when prompted.
 ```sh
 npm create crust@latest my-cli
 cd my-cli
-npm run dev
+npm run dev -- Ada --greet Welcome
+# Welcome, Ada!
 ```
 
 See [Quick start](https://crustjs.com/docs/quick-start) for other package managers and your first subcommand.
 
 ### Existing project
 
-Install the framework once. Add the build CLI as a dev dependency when you're ready to distribute your app.
+Install `crustjs` to run from source. Add the build tools when you're ready to ship.
 
 ```sh
 pnpm add crustjs
-pnpm add -D @crustjs/cli
+pnpm add -D @crustjs/cli typescript
 ```
 
 [Define your first command](https://crustjs.com/docs/quick-start#manual-setup) or [choose a module](https://crustjs.com/docs/modules).

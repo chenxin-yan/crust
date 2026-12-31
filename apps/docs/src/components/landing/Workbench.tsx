@@ -69,7 +69,7 @@ function outputFor(mask: number, bit: number, order: Order) {
 		case 1:
 			return ["toast --help", builds.help[mask >> 1]];
 		case 2:
-			return [invocation(order) + " --json", JSON.stringify(order, null, 2)];
+			return [invocation(order) + " --json", JSON.stringify(order)];
 		case 4:
 			return ["toast completion zsh", builds.completion + "\n…"];
 		case 8:
