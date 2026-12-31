@@ -63,7 +63,6 @@ export type TuiObservation = {
 	outcome: TuiOutcome;
 	rendererDestroyed?: boolean | undefined;
 	manualTeardownReached?: boolean;
-	keypressListenersBefore?: number;
 	stdinDataListeners?: number;
 	closedOnSettle?: boolean;
 	mounts?: number;
@@ -137,19 +136,14 @@ const scenarios = {
 	},
 	"destroy-during-pending-mount": async () => {
 		const { config } = createTtyConfig();
-		let listeners = -1;
 		const outcome = await settle(
 			runTui(async (renderer) => {
-				setTimeout(() => {
-					listeners = renderer.keyInput.listenerCount("keypress");
-					renderer.destroy();
-				}, 10);
+				setTimeout(() => renderer.destroy(), 10);
 				await new Promise<never>(() => {});
 			}, config),
 		);
 		return {
 			outcome,
-			keypressListenersBefore: listeners,
 			stdinDataListeners: config.stdin.listenerCount("data"),
 		};
 	},

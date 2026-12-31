@@ -141,8 +141,7 @@ export type CommandGroup =
  * API boundaries (Command Action context, Extension hooks, and
  * `COMMAND_NOT_FOUND` error details) instead of internal command nodes.
  *
- * `flags` contains the effective (Context-owned + local merged) flags — the same
- * set the parser accepts for the command.
+ * `flags` includes all local, Context, and Extension flags the command parses.
  */
 export interface CommandSnapshot {
 	/**

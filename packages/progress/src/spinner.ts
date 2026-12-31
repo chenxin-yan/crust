@@ -272,7 +272,6 @@ export { withTerminalIO } from "@crustjs/utils/terminal";
 
 /**
  * Internal handle constructor shared by both `spinner()` modes and `progress()`.
- * `suffix` follows the message and is never cut when a frame is fitted to one row.
  */
 export function createSpinnerHandle(
 	options: SpinnerHandleOptions,

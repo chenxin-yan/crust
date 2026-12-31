@@ -305,8 +305,7 @@ export function validatePublishManifest(
 	assertPublishManifest(manifest);
 	// Resolve the explicitly selected root once; descendant links may not escape it.
 	stageDir = realpathSync(stageDir);
-	const listed = manifest.packages.map((pkg) => ({ pkg, dir: pkg.dir }));
-	const listedDirs = [...listed.map(({ dir }) => dir), manifest.root.dir];
+	const listedDirs = [...manifest.packages.map(({ dir }) => dir), manifest.root.dir];
 	assertUniqueDirs(listedDirs);
 	assertUniqueDirs(manifest.publishOrder);
 
@@ -340,7 +339,7 @@ export function validatePublishManifest(
 		}
 		return { path: canonical, position };
 	};
-	const packagePlaces = listed.map(({ pkg, dir }) => ({ pkg, dir, ...place(dir) }));
+	const packagePlaces = manifest.packages.map((pkg) => ({ pkg, ...place(pkg.dir) }));
 	const rootPlace = place(manifest.root.dir);
 	assertUniqueDirs([...packagePlaces.map(({ path }) => path), rootPlace.path]);
 
@@ -388,13 +387,13 @@ export function validatePublishManifest(
 		packageJson: rootPackageJson,
 	};
 
-	for (const { pkg, dir, path, position } of packagePlaces) {
+	for (const { pkg, path, position } of packagePlaces) {
 		if (names.has(pkg.name)) {
 			throw new Error(`manifest.json contains duplicate package names: ${pkg.name}`);
 		}
 		names.add(pkg.name);
-		const stagedPackageJson = readStagedPackageJson(stageDir, dir);
-		ordered[position] = { dir, path, packageJson: stagedPackageJson };
+		const stagedPackageJson = readStagedPackageJson(stageDir, pkg.dir);
+		ordered[position] = { dir: pkg.dir, path, packageJson: stagedPackageJson };
 
 		if (stagedPackageJson.name !== pkg.name) {
 			throw new Error(`Staged package name mismatch for ${pkg.dir}.`);

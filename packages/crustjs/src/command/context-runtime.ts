@@ -353,7 +353,7 @@ function matchesInput(node: CommandNode, name: string, owned: FlagsDef): boolean
 	return (
 		flags.length === Object.keys(owned).length &&
 		flags.every((flag) => {
-			const parsed = node.ownedFlags[flag];
+			const parsed = node.effectiveFlags[flag];
 			const def = owned[flag];
 			return parsed !== undefined && def !== undefined && sameFlag(parsed, def);
 		})

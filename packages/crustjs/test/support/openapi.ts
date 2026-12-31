@@ -1,7 +1,17 @@
+import { mkdtempSync, rmSync } from "node:fs";
 import type { Server } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { isJsonObject } from "@crustjs/utils/json";
 import type { JsonObject, JsonValue } from "@crustjs/utils/json";
+import { onTestFinished } from "vite-plus/test";
+
+export function tempDir(): string {
+	const dir = mkdtempSync(join(tmpdir(), "crust-openapi-"));
+	onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+	return dir;
+}
 
 export function jsonObject(value: JsonValue | undefined, what: string): JsonObject {
 	if (!isJsonObject(value)) {

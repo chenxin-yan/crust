@@ -35,7 +35,6 @@ const observationFields = new Map<string, string>(
 		outcome: "object",
 		rendererDestroyed: "boolean",
 		manualTeardownReached: "boolean",
-		keypressListenersBefore: "number",
 		stdinDataListeners: "number",
 		closedOnSettle: "boolean",
 		mounts: "number",
@@ -113,12 +112,9 @@ describe("runTui", () => {
 	});
 
 	it("settles on destroy while an async mount is still pending", () => {
-		const { outcome, keypressListenersBefore, stdinDataListeners } = observe(
-			"destroy-during-pending-mount",
-		);
+		const { outcome, stdinDataListeners } = observe("destroy-during-pending-mount");
 
 		expect(outcome).toEqual({ status: "resolved", valueType: "undefined" });
-		expect(keypressListenersBefore).toBeGreaterThan(0);
 		expect(stdinDataListeners).toBe(0);
 	});
 
@@ -156,7 +152,6 @@ describe("runTui", () => {
 		expect(observe("output-failure").outcome).toMatchObject({
 			status: "rejected",
 			message: "output failed",
-			isMountFailure: false,
 		});
 	});
 

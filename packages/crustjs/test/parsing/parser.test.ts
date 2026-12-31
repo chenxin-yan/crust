@@ -511,7 +511,7 @@ describe("parseArgs — aliases", () => {
 describe("parseArgs — variadic args", () => {
 	it("omitted variadic resolves its default as one element on both front doors", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "files", type: "string", variadic: true, default: "fallback" }],
 		});
 		expect(parseArgs(cmd, []).args.files).toEqual(["fallback"]);
@@ -524,7 +524,7 @@ describe("parseArgs — variadic args", () => {
 
 	it("omitted variadic defaults run through parse, path, falsey, and required rules", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [
 				{ name: "a", type: "number", default: 1 },
 				{
@@ -542,13 +542,13 @@ describe("parseArgs — variadic args", () => {
 		expect(() => validateParsed(cmd, parsed)).not.toThrow();
 
 		const falsey = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "n", type: "number", variadic: true, default: 0 }],
 		});
 		expect(parseArgs(falsey, []).args.n).toEqual([0]);
 
 		const paths = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "files", type: "path", variadic: true, default: "./dist" }],
 		});
 		expect(parseArgs(paths, []).args.files).toEqual([resolve("./dist")]);
@@ -558,7 +558,7 @@ describe("parseArgs — variadic args", () => {
 describe("parseArgs — '--' separator", () => {
 	it("fills the remaining positionals after the ones before --, and rejects a word none takes", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [
 				{ name: "name", type: "string", required: true },
 				{ name: "offset", type: "number" },
@@ -574,7 +574,7 @@ describe("parseArgs — '--' separator", () => {
 
 	it("lets a variadic positional consume every token after --", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "files", type: "string", variadic: true, required: true }],
 		});
 		const result = parseArgs(cmd, ["a", "--", "-b", "--", "c"]);
@@ -584,14 +584,14 @@ describe("parseArgs — '--' separator", () => {
 
 	it("reports excess positionals on both sides of -- once every declared one is filled", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "file", type: "string" }],
 		});
 		const result = parseArgs(cmd, ["a", "b", "--", "c"]);
 		expect(result.args.file).toBe("a");
 		expect(result.excessArgs).toEqual(["b", "c"]);
 		// A command without arguments takes nothing after `--` either.
-		const bare = makeNode({ meta: { name: "ps" } });
+		const bare = makeNode({ meta: "ps" });
 		expect(() => validateParsed(bare, parseArgs(bare, ["--", "anything"]))).toThrow(
 			'Unexpected positional argument: "anything"',
 		);
@@ -600,7 +600,7 @@ describe("parseArgs — '--' separator", () => {
 
 describe('parseArgs — variadic: "afterDoubleDash"', () => {
 	const run = makeNode({
-		meta: { name: "run" },
+		meta: "run",
 		args: [
 			{ name: "task", type: "string", required: true },
 			{ name: "pkgs", type: "string", variadic: true },
@@ -646,7 +646,7 @@ describe('parseArgs — variadic: "afterDoubleDash"', () => {
 
 	it("rejects a word before -- as excess and hints where a missing required tail goes", () => {
 		const cmd = makeNode({
-			meta: { name: "test" },
+			meta: "test",
 			args: [{ name: "script", type: "string", required: true, variadic: "afterDoubleDash" }],
 		});
 		const result = parseArgs(cmd, ["build"]);
@@ -673,7 +673,7 @@ describe('parseArgs — variadic: "afterDoubleDash"', () => {
 
 describe('parseArgs — variadic: "passthrough"', () => {
 	const run = makeNode({
-		meta: { name: "run" },
+		meta: "run",
 		args: [
 			{ name: "image", type: "string", required: true },
 			{ name: "command", type: "string", variadic: "passthrough" },
@@ -711,7 +711,7 @@ describe('parseArgs — variadic: "passthrough"', () => {
 
 	it("starts at the first positional when it is the only argument", () => {
 		const exec = makeNode({
-			meta: { name: "exec" },
+			meta: "exec",
 			args: [{ name: "argv", type: "string", variadic: "passthrough", required: true }],
 			flags: { verbose: { type: "boolean", short: "v" } },
 		});
@@ -727,7 +727,7 @@ describe('parseArgs — variadic: "passthrough"', () => {
 		const words = Array.from({ length: 150_000 }, () => "x");
 		expect(parseArgs(run, ["alpine", ...words]).args.command).toHaveLength(150_000);
 		const list = makeNode({
-			meta: { name: "list" },
+			meta: "list",
 			args: [{ name: "files", type: "string", variadic: true }],
 		});
 		expect(parseArgs(list, ["--", ...words]).args.files).toHaveLength(150_000);

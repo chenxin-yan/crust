@@ -7,7 +7,7 @@ import { execute } from "../../src/command/execute-invocation.ts";
 import type { CommandAction, CommandNode } from "../../src/command/node.ts";
 import { childRegistry, createCommandNode, registerFlag } from "../../src/command/node.ts";
 import type { RunOutcome } from "../../src/command/typed-run.ts";
-import type { ArgsDef, CommandMeta, CommandValues, FlagsDef, OutputSink } from "../../src/types.ts";
+import type { ArgsDef, CommandValues, FlagsDef, OutputSink } from "../../src/types.ts";
 
 /** The value, or an error that names what was missing. */
 export function defined<T>(value: T | null | undefined, what: string): T {
@@ -80,20 +80,13 @@ export function makeNode<
 	const A extends ArgsDef = ArgsDef,
 	const F extends FlagsDef = FlagsDef,
 >(config: {
-	meta: string | CommandMeta;
+	meta: string;
 	args?: A;
 	flags?: F;
 	subCommands?: Record<string, CommandNode>;
 	run?: CommandAction;
 }): CommandNode & { args: A; effectiveFlags: F } {
-	const meta = typeof config.meta === "string" ? { name: config.meta } : config.meta;
-	const node = createCommandNode(meta.name);
-	if (meta.description) {
-		node.meta.description = meta.description;
-	}
-	if (meta.usage) {
-		node.meta.usage = meta.usage;
-	}
+	const node = createCommandNode(config.meta);
 	if (config.flags) {
 		for (const [name, def] of Object.entries(config.flags)) {
 			registerFlag(node, name, def, "local");

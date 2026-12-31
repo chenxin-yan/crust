@@ -324,9 +324,9 @@ export interface StoreOptions<F extends FieldsDef, L extends StoreLock | undefin
 	/**
 	 * Field definitions that declare the store's config schema.
 	 *
-	 * Each key maps to a {@link FieldDef}: either a core definition or a
-	 * schema-backed definition. Core fields without `default` are optional unless
-	 * `required`; schema fields use the schema's exact output type.
+	 * Each {@link FieldDef} is a core, schema-backed, or raw field. Core fields without
+	 * `default` are optional unless `required`. Schema fields use the schema's output
+	 * type; raw fields read back as `unknown`.
 	 */
 	fields: F & JsonCompatibleFields<F>;
 

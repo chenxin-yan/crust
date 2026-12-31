@@ -1,5 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -14,6 +13,7 @@ import { apiCommand, defineApi } from "../../src/openapi/define-api.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { runBuildHooks } from "../support/build-hooks.ts";
 import { defined } from "../support/helpers.ts";
+import { tempDir } from "../support/openapi.ts";
 
 const spec = {
 	openapi: "3.1.0",
@@ -306,7 +306,7 @@ describe("crust build checks the handle", () => {
 	const swagger = { swagger: "2.0", paths: { "/users": { get: { operationId: "listUsers" } } } };
 
 	it("skips generation checks for the standalone raw command", async () => {
-		const file = join(mkdtempSync(join(tmpdir(), "crust-openapi-api-only-")), "acme.openapi.json");
+		const file = join(tempDir(), "acme.openapi.json");
 		writeFileSync(file, JSON.stringify(clash));
 		const unhandled = defineApi({
 			command: apiCommand,

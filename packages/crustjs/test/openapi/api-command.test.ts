@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { RequestListener } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -28,7 +27,7 @@ import type { DefineApiOptions } from "../../src/openapi/define-api.ts";
 import { ApiResponseError } from "../../src/openapi/request.ts";
 import { captureExecute } from "../../src/testing/index.ts";
 import { runBuildHooks } from "../support/build-hooks.ts";
-import { jsonObject, portOf } from "../support/openapi.ts";
+import { jsonObject, portOf, tempDir } from "../support/openapi.ts";
 
 const spec = {
 	openapi: "3.1.0",
@@ -410,7 +409,7 @@ describe("the spec", () => {
 }
 `;
 	const writeSpec = (text = jsonc) => {
-		const file = join(mkdtempSync(join(tmpdir(), "crust-openapi-spec-")), "acme.openapi.jsonc");
+		const file = join(tempDir(), "acme.openapi.jsonc");
 		writeFileSync(file, text);
 		return file;
 	};
@@ -446,7 +445,7 @@ describe("the spec", () => {
 
 	it("reads a file: URL from source, with comments and trailing commas, only when a command needs it", async () => {
 		stubFetch();
-		const file = join(mkdtempSync(join(tmpdir(), "crust-openapi-spec-")), "acme.openapi.jsonc");
+		const file = join(tempDir(), "acme.openapi.jsonc");
 		const app = buildApp({ spec: pathToFileURL(file) });
 
 		// Not read for a request: the file does not exist yet.
@@ -488,8 +487,7 @@ describe("the spec", () => {
 		["missing", undefined, "ENOENT"],
 		["not JSON", "{ paths: {} }", "JSON"],
 	])("fails naming the file and the reason when it is %s", async (_, text, reason) => {
-		const file =
-			text === undefined ? join(tmpdir(), "crust-openapi-missing.openapi.jsonc") : writeSpec(text);
+		const file = text === undefined ? join(tempDir(), "missing.openapi.jsonc") : writeSpec(text);
 		const { stdout, stderr, exitCode } = await captureExecute(
 			buildApp({ spec: pathToFileURL(file) }),
 			["api", "--list"],
@@ -767,7 +765,7 @@ describe("api <path>", () => {
 	});
 
 	it("reads --body @file", async () => {
-		const dir = mkdtempSync(join(tmpdir(), "crust-openapi-"));
+		const dir = tempDir();
 		const file = join(dir, "body.json");
 		writeFileSync(file, '{"name":"grace"}');
 		const calls = stubFetch();

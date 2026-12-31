@@ -80,21 +80,13 @@ function rgbToAnsi256(r: number, g: number, b: number): number {
 /**
  * Quantize `[r, g, b]` to a foreground SGR parameter (`30`–`37`, `90`–`97`).
  * Same algorithm as `ansi-styles` / `chalk`: bucket each channel at 50%,
- * pack into a 3-bit base color, then add 60 for bright when the max
- * channel rounds up. Call sites add `+10` for backgrounds.
+ * pack into a 3-bit color, and use the bright palette from 75% intensity.
+ * Call sites add `+10` for backgrounds.
  */
 function rgbToAnsi16Param(r: number, g: number, b: number): number {
-	const maxChannel = Math.max(r, g, b);
-	const brightnessBucket = Math.round(maxChannel / 127.5); // 0 → black, 1 → normal, 2 → bright
-	if (brightnessBucket === 0) {
-		return 30; // black
-	}
-	let ansi =
-		30 + (((Math.round(b / 255) << 2) | (Math.round(g / 255) << 1) | Math.round(r / 255)) & 0b111);
-	if (brightnessBucket === 2) {
-		ansi += 60;
-	}
-	return ansi;
+	const base = Math.max(r, g, b) >= 192 ? 90 : 30;
+	const index = (Math.round(b / 255) << 2) | (Math.round(g / 255) << 1) | Math.round(r / 255);
+	return base + index;
 }
 
 function color(kind: "fg" | "bg", input: ColorInput): PlainStyleFn {

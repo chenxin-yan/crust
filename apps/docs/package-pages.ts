@@ -28,19 +28,16 @@ function packageGroup({
 }
 
 /** Only public module metadata reaches the browser, in sidebar order. */
-export const MODULE_PAGES = modulesMeta.pages.flatMap((slug, index, pages) => {
+export const MODULE_PAGES = modulesMeta.pages.flatMap((slug) => {
 	if (!isModuleSlug(slug)) {
 		return [];
 	}
-	const heading = pages[index - 1]?.match(/^---(.+)---$/)?.[1];
 	const entry = MODULES[slug];
 	const pkg = typeof entry === "string" ? PACKAGES.core : entry;
 	return [
 		{
 			slug,
-			heading,
 			name: typeof entry === "string" ? `${pkg.name}/${slug}` : pkg.name,
-			version: pkg.version,
 			description: typeof entry === "string" ? entry : pkg.description,
 			group: typeof entry === "string" ? ("module" as const) : packageGroup(pkg),
 		},
