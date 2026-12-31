@@ -1,5 +1,13 @@
 # @crustjs/mcp
 
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`e890056`](https://github.com/chenxin-yan/crust/commit/e89005611741ce0603339adc7ae472f38c0d8271), [`72aa557`](https://github.com/chenxin-yan/crust/commit/72aa557aae50b559b27fe30384a4800e228f5769), [`9ba47b3`](https://github.com/chenxin-yan/crust/commit/9ba47b3de3efc43a412ee63a52514e4da49b629e)]:
+  - crustjs@0.16.0
+  - @crustjs/utils@0.6.1
+
 ## 0.6.0
 
 ### Minor Changes

@@ -154,20 +154,60 @@ Bun 1.5 以降では、Crust はスタンドアロンの Bun バイナリをデ�
 
 ### 処理をコマンド実行時まで遅らせる [#defer-work-until-a-command-runs]
 
-[action 内での動的インポート](/ja/docs/guide/performance#load-expensive-dependencies-on-demand)を使えば初期化を遅らせられますが、コード自体はバンドルに含まれたままです。パッケージをバンドルから除外したい場合は、[外部依存として扱いましょう](#keep-dependencies-external)。
+[action 内での動的インポート](/ja/docs/guide/performance#load-expensive-dependencies-on-demand)を使えば初期化を遅らせることができますが、コード自体はバンドルに含まれたままです。パッケージをバンドルから除外したい場合は、[外部依存として扱いましょう](#keep-dependencies-external)。
 
 ### Node.js パッケージの起動 [#nodejs-package-startup]
 
-Node.js のランタイムパッケージは、2 回目以降の実行で [V8 コードキャッシュ](https://nodejs.org/api/vm.html#scriptcreatecacheddata)を再利用できます。キャッシュが有効かどうか、また Crust が通常のバンドルのままにした理由は、ビルド出力の `Bundle` 行で確認できます。
+Crust は Node.js 向けのランタイムパッケージで、デフォルトで [V8 コードキャッシュ](https://nodejs.org/api/vm.html#scriptcreatecacheddata)を有効にします。インストール済みの同じ CLI をユーザーが繰り返し実行する場合、特に大きな依存関係をバンドルしている場合は、有効のままにしておきましょう。一度きりのインストーラーや、キャッシュが空の状態で 1〜2 回しか実行されない CI ジョブでは、`package.json` で [`crust.codeCache`](/ja/docs/modules/crust#packagejson-configuration) を `false` に設定し、リビルドしてください。
 
-- キャッシュの場所：`$XDG_CACHE_HOME/crust-code-cache` (デフォルト値は `~/.cache/crust-code-cache`) 、Windows では `%LOCALAPPDATA%\crust-code-cache\Cache`。
-- 実行時にキャッシュを使わないようにするには、`NODE_DISABLE_COMPILE_CACHE=1` を設定します。通常のバンドルを配布するには、`crust` で `"codeCache": false` を設定します。こうすると、動的に生成されたコード内のインポートで Node が出す実験的ローダーの警告も表示されなくなります。
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "codeCache": false
+  }
+}
+```
+
+初回の起動では小さなヘッダーを書き込みます。2回目の起動では、終了時にコンパイル済みコードをディスクに保存します。以降の起動ではそのコードを再利用でき、同じバンドル内であれば別のコマンド間でも再利用できます。Node.js 24 と 26 を使った Linux でのテストでは、2回目の起動に 12–29 ms の追加時間がかかりました。合計の起動時間は、およそ 3–6 回起動した時点でプレーンなパッケージを下回りました。ビルド、インストールパス、Node.js のバージョンが異なる場合は、キャッシュを新たに作成し直す必要があることがあります。
+
+キャッシュを使うとランチャーが追加され、ビルド時間が長くなる場合があります。Crust がキャッシュするのはバンドルのみで、CLI がランタイムにインポートするモジュールはキャッシュしません。破損を検出するため、コンパイル済みデータを2つ保存します。テストでは、キャッシュファイルのサイズは小規模な CLI で約 270 kB、TypeScript をバンドルした CLI で 7 MB でした。
+
+- ビルド出力の `Bundle` 行を見ると、キャッシュが有効かどうか、または Crust がプレーンなバンドルのままにした理由を確認できます。
+- ランタイムに生成されるコード：`eval` を直接呼び出すバンドルや、`import()` を `eval` または `Function` に明示的に渡すバンドルは、プレーンのままになります。Bun パッケージの場合、これに該当するのは `eval` の直接呼び出しのみです。
+- キャッシュの場所：`$XDG_CACHE_HOME/crust-code-cache` (デフォルト値は `~/.cache/crust-code-cache`) 、Windows では `%LOCALAPPDATA%\crust-code-cache\Cache` です。
+- ユーザーは `NODE_DISABLE_COMPILE_CACHE=1` を指定してキャッシュを無効にできます。この場合もランチャーは実行されます。動的に生成されたコード内のインポートで Node の実験的ローダーの警告が出るのを避けたい場合は、代わりにプレーンなバンドルを配布してください。
+
+### Bun パッケージの起動 [#bun-package-startup]
+
+Bun のランタイムパッケージは、デフォルトではプレーンなバンドルとして配布されます。ユーザーがアップデートまでの間に同じインストール済み CLI を何度も実行し、実行をまたいでキャッシュが保持される場合は、[Bun のコンパイルキャッシュ](https://bun.com/reference/node/module/default/enableCompileCache)を有効にしましょう。一度しか使わないインストーラーや、空のキャッシュから始まり少数のコマンドしか実行しない CI ジョブでは、無効のままにしておきます。
+
+**Bun がキャッシュするもの:** バンドルのみをキャッシュする [Node.js ランチャー](#nodejs-package-startup)とは異なり、Bun は CLI が実行時にインポートする他のモジュールのソースもキャッシュできます。これにはユーザーの `config.ts` も含まれます。これらのファイルに機密情報が含まれる可能性がある場合は、`"codeCache": false` を設定してください。
+
+有効にするには、`package.json` で [`crust.codeCache`](/ja/docs/modules/crust#packagejson-configuration) を `true` に設定し、再ビルドします。[Node.js パッケージ](#nodejs-package-startup)では、独自のキャッシュがデフォルトで有効になっています。この設定はスタンドアロンバイナリには影響しません。
+
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "bun",
+    "artifact": "package",
+    "codeCache": true
+  }
+}
+```
+
+キャッシュを有効にすると、パッケージにランチャーが追加され、ビルドに時間がかかるようになります。キャッシュの対象となる最初の起動でキャッシュディレクトリが準備され、2 回目の起動でコードがコンパイルされて保存されます。それ以降の起動では保存済みのコードが再利用されます。Linux でのテストでは、2 回目の起動には通常の起動の約 2〜5 倍の時間がかかりました。キャッシュありの合計起動時間は、約 7–9 回の起動で通常のパッケージを下回りました。ビルド、インストールパス、Bun のバージョンが異なる場合は、キャッシュの作り直しが必要になることがあります。
+
+- **ビルドを確認する。** `Bundle` 行で、Crust がキャッシュランチャーをインストールしたかどうかを確認できます。外部パッケージを静的インポートしている場合、バンドルは通常のままになります。`bin/<command>.js` と同じ場所にあるファイルは、`bin/_<command>.cjs` があればそれも含めてすべて配布してください。
+- **ユーザーの実行環境を確認する。** 作業ディレクトリ内の `bunfig.toml`、Bun のフラグ、`BUN_OPTIONS`、プリロードされたモジュールがある場合や、別のプログラムから CLI をインポートした場合は、キャッシュが使われません。その場合もランチャー自体は実行されます。ユーザーは `NODE_DISABLE_COMPILE_CACHE=1` でキャッシュを無効にすることもできます。
+- **キャッシュの場所とクリーンアップ。** Bun は [Node.js と同じキャッシュルート](#nodejs-package-startup)を使用します。キャッシュのファイル数が約 1,000 に達し、作成から 1 日以上経過している場合、Crust はキャッシュをリセットすることがあります。CLI がキャッシュを作成するとき、Crust は 30 日より古い他のエントリを削除することがあります。クリーンアップが実行されない場合、ファイルはそれより長く残ることがあります。
 
 ### Bun パッケージのバイトコード [#bun-package-bytecode]
 
-`--bytecode` (または `build()` の `bytecode: true`) を指定すると、Bun ランタイムパッケージをプリコンパイルできます。バイトコードやフォールバック用のバンドルを含むすべてのファイルを、`bin/<command>.js` と同じ場所に配置して配布してください。
+Bun のバージョンを固定でき、初回起動を高速化したい場合は、`--bytecode` (または `build()` の `bytecode: true`) を使用します。これは `codeCache` よりも優先されます。プリコンパイルするとパッケージのサイズが約5倍になることがあり、効果があるのはビルドに使ったものと同じバージョンの Bun を使っているユーザーだけです。バンドルとその `.jsc` バイトコードを含め、`bin/<command>.js` と同じ場所にあるファイルをすべて配布してください。
 
-ランチャーは、ユーザーの Bun のバージョンとリビジョンがビルド時のコンパイラと一致すればバイトコードを読み込み、一致しなければ ESM バンドルにフォールバックします。ラッパー関数内で実行できないバンドル (静的な外部インポートや組み込みモジュールのインポートを含むものなど) は通常のバンドルのままとなり、その理由は `Bundle` 行に表示されます。
+それ以外のバージョンの Bun では、同じバンドルがコンパイルキャッシュを使わずにソースから実行されます。ラッパー関数内で実行できないバンドル (外部パッケージを静的インポートしているものなど) はプレーンなバンドルのままとなり、その理由は `Bundle` 行に表示されます。
 
 ### Node.js バイナリ [#nodejs-binaries]
 
@@ -326,7 +366,7 @@ npm に除外されてしまうドットファイル (`.gitignore`、`.npmignore
 ```
 
 - **使用する場面:** ネイティブアドオン (`better-sqlite3`) 、ディスクから起動または読み込まれるパッケージ (`typescript` の `tsc`) 、あるいはバンドルせずにインストールしたい大きな依存関係。
-- **オプションの外部依存:** `await import("pkg")` や `require("pkg")` で動的に読み込めば、起動時に必須になりません。
+- **初回使用時に読み込む:** パッケージを必要とする action 内で `await import("pkg")` を呼び出します。この場合も、パッケージは `dependencies` に含めておく必要があります。Node.js の ES モジュールでは素の `require()` は使えません。バンドル後にその呼び出しが動作したとしても同様です。
 - **バイナリのビルド:** `crust.external` と同時に `crust.artifact` を `"binary"` に設定するとエラーになります。`--artifact binary` でパッケージのビルドを上書きした場合、このリストは無視され、それらの依存関係はバンドルされます。詳しくは [`crust.external` のルール](/ja/docs/modules/crust#packagejson-configuration)を参照してください。
 
 ### `package.json` から `name` と `version` を読み込む [#read-name-and-version-from-packagejson]

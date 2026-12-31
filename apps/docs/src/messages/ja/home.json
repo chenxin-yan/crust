@@ -1,6 +1,6 @@
 {
   "title": "Crust - TypeScript CLIフレームワーク",
   "siteName": "Crust CLIフレームワーク",
-  "description": "TypeScriptでコマンドを一度定義するだけ。型安全なCLI、エージェント向けスキル、MCPツールを届けよう。",
+  "description": "TypeScriptでコマンドを一度定義するだけ。必要に応じてエージェント向けスキルやMCPツールを追加しよう。",
   "roadmap": "ロードマップ"
 }

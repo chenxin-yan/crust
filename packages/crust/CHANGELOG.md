@@ -1,5 +1,23 @@
 # @crustjs/crust
 
+## 0.16.0
+
+### Minor Changes
+
+- [#1097](https://github.com/chenxin-yan/crust/pull/1097) [`6c716d5`](https://github.com/chenxin-yan/crust/commit/6c716d5619412f5fa4a5ba6d4cc677fc9ec44527) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Set `"codeCache": true` under `crust` in `package.json` to speed up repeated launches of a Bun runtime package. **Earlier releases ignored this setting on Bun.** If you already set it to `true`, your next build can include `bin/_<command>.cjs` beside the launcher. Omit it or set it to `false` to keep the plain bundle. Node.js packages still enable caching by default.
+  
+  The second eligible launch writes the cache and can take several times as long. Leave caching off for short-lived installations or if the CLI imports sensitive modules: Bun can store their source, including a user's configuration file. Users can bypass the cache with `NODE_DISABLE_COMPILE_CACHE=1`. Explicit `--bytecode` takes precedence.
+
+### Patch Changes
+
+- [#1096](https://github.com/chenxin-yan/crust/pull/1096) [`c31b73d`](https://github.com/chenxin-yan/crust/commit/c31b73d6760d6d834aa4776571cddcfa253af4e6) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - A Bun package built with `--bytecode` ships its bundle once instead of twice. A Bun version that cannot use the bytecode runs that bundle from source. Bundles that import built-ins statically, such as `node:fs`, now get bytecode too.
+
+- [#1095](https://github.com/chenxin-yan/crust/pull/1095) [`8efcb1b`](https://github.com/chenxin-yan/crust/commit/8efcb1b94439f740e724266d506d8a613d27574d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Node.js packages now keep their code cache when the bundle uses `eval` or `Function`, as bundles with Zod or TypeScript do. A bundle that calls `eval` directly, or visibly passes an `import()` to either, stays plain. If an `import()` still runs in generated code, Node.js prints its experimental loader warning; set `crust.codeCache` to `false` to avoid it.
+- Updated dependencies [[`e890056`](https://github.com/chenxin-yan/crust/commit/e89005611741ce0603339adc7ae472f38c0d8271), [`72aa557`](https://github.com/chenxin-yan/crust/commit/72aa557aae50b559b27fe30384a4800e228f5769), [`7b1657b`](https://github.com/chenxin-yan/crust/commit/7b1657bbd542065aba775664dcf38cce2caaed54), [`9ba47b3`](https://github.com/chenxin-yan/crust/commit/9ba47b3de3efc43a412ee63a52514e4da49b629e)]:
+  - crustjs@0.16.0
+  - @crustjs/format@0.1.2
+  - @crustjs/utils@0.6.1
+
 ## 0.15.1
 
 ### Patch Changes

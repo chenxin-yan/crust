@@ -1,5 +1,11 @@
 # @crustjs/utils
 
+## 0.6.1
+
+### Patch Changes
+
+- [#1102](https://github.com/chenxin-yan/crust/pull/1102) [`9ba47b3`](https://github.com/chenxin-yan/crust/commit/9ba47b3de3efc43a412ee63a52514e4da49b629e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Avoid looking up `node:fs` for every chunk written to stdout or stderr on non-Windows platforms.
+
 ## 0.6.0
 
 ### Minor Changes

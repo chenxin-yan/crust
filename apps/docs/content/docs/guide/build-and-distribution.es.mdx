@@ -153,20 +153,60 @@ Ambas funciones son experimentales en Bun, y AOT debe activarse explícitamente.
 
 ### Aplazar el trabajo hasta que se ejecute un comando [#defer-work-until-a-command-runs]
 
-Una [importación dinámica dentro de una acción](/es/docs/guide/performance#load-expensive-dependencies-on-demand) retrasa la inicialización, pero el código se sigue incluyendo en el bundle. Para dejar un paquete fuera del bundle, [mantenlo como externo](#keep-dependencies-external).
+Una [importación dinámica dentro de una acción](/es/docs/guide/performance#load-expensive-dependencies-on-demand) puede retrasar la inicialización, pero el código se sigue incluyendo en el bundle. Para dejar un paquete fuera del bundle, [mantenlo como externo](#keep-dependencies-external).
 
-### Inicio de paquetes de Node.js [#nodejs-package-startup]
+### Arranque de paquetes de Node.js [#nodejs-package-startup]
 
-Los paquetes para entorno de ejecución de Node.js pueden reutilizar una [caché de código de V8](https://nodejs.org/api/vm.html#scriptcreatecacheddata) a partir de la segunda ejecución. Consulta la línea `Bundle` de la compilación para saber si la caché está activada o por qué Crust conservó el bundle simple.
+Crust habilita de forma predeterminada una [caché de código de V8](https://nodejs.org/api/vm.html#scriptcreatecacheddata) en los paquetes para entorno de ejecución de Node.js. Mantenla activada cuando los usuarios ejecuten repetidamente la misma CLI instalada, sobre todo si incluye dependencias grandes. Si se trata de un instalador de un solo uso o de un trabajo de CI que se ejecuta solo una o dos veces con una caché vacía, establece [`crust.codeCache`](/es/docs/modules/crust#packagejson-configuration) en `false` en `package.json` y vuelve a compilar:
 
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "codeCache": false
+  }
+}
+```
+
+El primer inicio escribe una pequeña cabecera. El segundo guarda el código compilado en disco al salir. Los inicios posteriores pueden reutilizar ese código, incluso entre comandos del mismo bundle. En nuestras pruebas en Linux con Node.js 24 y 26, el segundo inicio tardó entre 12 y 29 ms más. El tiempo total de arranque bajó por debajo del paquete simple tras unos 3–6 inicios. Una compilación, una ruta de instalación o una versión de Node.js diferentes pueden requerir una caché nueva.
+
+La caché añade un lanzador y puede aumentar el tiempo de compilación. Crust solo almacena en caché el bundle, no los módulos que la CLI importa en tiempo de ejecución. Guarda dos copias de los datos compilados para detectar si se corrompen. En nuestras pruebas, el archivo de caché osciló entre unos 270 kB para una CLI pequeña y 7 MB para una que incluía TypeScript en su bundle.
+
+- Revisa la línea `Bundle` de la compilación para ver si la caché está activada o por qué Crust mantuvo el bundle simple.
+- Código generado en tiempo de ejecución: un bundle que llama a `eval` directamente, o que pasa de forma visible un `import()` a `eval` o `Function`, se queda como bundle simple. En un paquete de Bun, solo un `eval` directo provoca esto.
 - Ubicación de la caché: `$XDG_CACHE_HOME/crust-code-cache` (valor predeterminado: `~/.cache/crust-code-cache`) o `%LOCALAPPDATA%\crust-code-cache\Cache` en Windows.
-- Para omitir la caché en tiempo de ejecución, define `NODE_DISABLE_COMPILE_CACHE=1`. Para distribuir un bundle simple, define `"codeCache": false` en `crust`. Así también se evita la advertencia del cargador experimental de Node sobre las importaciones en código generado dinámicamente.
+- Los usuarios pueden omitir la caché con `NODE_DISABLE_COMPILE_CACHE=1`. Aun así, el lanzador se sigue ejecutando. Para evitar la advertencia del cargador experimental de Node sobre las importaciones en código generado dinámicamente, distribuye el bundle simple.
 
-### Bytecode de paquetes de Bun [#bun-package-bytecode]
+### Inicio de paquetes de Bun [#bun-package-startup]
 
-Usa `--bytecode` (o `bytecode: true` en `build()`) para precompilar un paquete para el entorno de ejecución Bun. Distribuye todos los archivos que hay junto a `bin/<command>.js`, incluidos el bytecode y el bundle de respaldo.
+Los paquetes para entorno de ejecución de Bun incluyen por defecto un bundle simple. Activa la [caché de compilación de Bun](https://bun.com/reference/node/module/default/enableCompileCache) cuando los usuarios ejecuten muchas veces la misma CLI instalada entre actualizaciones y conserven su caché entre ejecuciones. Déjala desactivada en un instalador de un solo uso o en un trabajo de CI que empiece con la caché vacía y ejecute solo unos pocos comandos.
 
-El lanzador carga el bytecode cuando la versión y la revisión de Bun del usuario coinciden con las del compilador que lo generó; si no, recurre al bundle ESM. Los bundles que no pueden ejecutarse dentro de una función envolvente (por ejemplo, los que tienen importaciones estáticas externas o integradas) se quedan como bundles normales; la línea `Bundle` indica el motivo.
+**Qué almacena Bun:** A diferencia del [lanzador de Node.js](#nodejs-package-startup), que solo almacena en caché el bundle, Bun puede almacenar en caché el código fuente de otros módulos que la CLI importa en tiempo de ejecución, incluido el `config.ts` de un usuario. Establece `"codeCache": false` si esos archivos pueden contener secretos.
+
+Para activarla, establece [`crust.codeCache`](/es/docs/modules/crust#packagejson-configuration) en `true` en `package.json` y vuelve a compilar. Los [paquetes de Node.js](#nodejs-package-startup) activan su propia caché por defecto. Este ajuste no afecta a los binarios independientes.
+
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "bun",
+    "artifact": "package",
+    "codeCache": true
+  }
+}
+```
+
+El almacenamiento en caché añade un lanzador al paquete y hace que la compilación tarde más. El primer inicio apto prepara el directorio de caché. El segundo compila y guarda el código. Los inicios posteriores lo reutilizan. En nuestras pruebas en Linux, el segundo inicio tardó entre dos y cinco veces más que un inicio sin caché. El tiempo total de inicio con caché quedó por debajo del paquete sin caché tras unos 7–9 inicios. Si cambia la compilación, la ruta de instalación o la versión de Bun, puede hacer falta una nueva caché.
+
+- **Revisa tu compilación.** La línea `Bundle` indica si Crust instaló el lanzador de caché. Una importación estática de un paquete externo hace que el bundle quede sin caché. Distribuye todos los archivos junto a `bin/<command>.js`, incluido `bin/_<command>.cjs` si existe.
+- **Revisa dónde lo ejecutan los usuarios.** La caché se omite si hay un `bunfig.toml` en el directorio de trabajo, si se usan flags de Bun, `BUN_OPTIONS` o módulos precargados, o si se importa la CLI desde otro programa. El lanzador se sigue ejecutando igualmente. Los usuarios también pueden omitir la caché con `NODE_DISABLE_COMPILE_CACHE=1`.
+- **Ubicación de la caché y cleanup.** Bun usa la [misma raíz de caché que Node.js](#nodejs-package-startup). Crust puede restablecer la caché cuando contiene unos 1,000 archivos y tiene al menos un día de antigüedad. Cuando una CLI crea una caché, Crust puede eliminar otras entradas con más de 30 días de antigüedad. Los archivos pueden permanecer más tiempo si el cleanup no se ejecuta.
+
+### Bytecode del paquete de Bun [#bun-package-bytecode]
+
+Si controlas la versión de Bun y necesitas un primer arranque rápido, usa `--bytecode` (o `bytecode: true` en `build()`). Tiene prioridad sobre `codeCache`. La precompilación puede multiplicar por cinco aproximadamente el tamaño del paquete y solo beneficia a los usuarios que tengan la misma versión de Bun con la que se compiló. Distribuye todos los archivos que hay junto a `bin/<command>.js`, incluidos el bundle y su bytecode `.jsc`.
+
+Cualquier otra versión de Bun ejecuta el mismo bundle desde el código fuente, sin la caché de compilación. Los bundles que no pueden ejecutarse dentro de una función envolvente (por ejemplo, los que importan estáticamente paquetes externos) se mantienen como bundles simples; la línea `Bundle` indica el motivo.
 
 ### Binarios de Node.js [#nodejs-binaries]
 
@@ -325,7 +365,7 @@ Los paquetes para entorno de ejecución incluyen todas las dependencias en el bu
 ```
 
 - **Cuándo usarlo:** complementos nativos (`better-sqlite3`), paquetes que se ejecutan o se leen desde el disco (el `tsc` de `typescript`) o dependencias grandes que prefieras instalar en lugar de incluir en el bundle.
-- **Dependencias externas opcionales:** cárgalas de forma dinámica con `await import("pkg")` o `require("pkg")` para que no sean necesarias al arrancar.
+- **Carga en el primer uso:** llama a `await import("pkg")` en la acción que necesita el paquete. Aun así, el paquete debe seguir figurando en `dependencies`. Los módulos ES de Node.js no tienen un `require()` global, aunque la llamada funcione después de generar el bundle.
 - **Compilaciones binarias:** asignar `"binary"` a `crust.artifact` junto con `crust.external` produce un error. Si sobrescribes la compilación de un paquete con `--artifact binary`, se ignora la lista y esas dependencias se incluyen en el bundle. Consulta las [reglas de `crust.external`](/es/docs/modules/crust#packagejson-configuration).
 
 ### Leer `name` y `version` desde `package.json` [#read-name-and-version-from-packagejson]

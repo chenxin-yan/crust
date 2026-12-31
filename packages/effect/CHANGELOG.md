@@ -1,5 +1,12 @@
 # @crustjs/effect
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [[`e890056`](https://github.com/chenxin-yan/crust/commit/e89005611741ce0603339adc7ae472f38c0d8271), [`72aa557`](https://github.com/chenxin-yan/crust/commit/72aa557aae50b559b27fe30384a4800e228f5769)]:
+  - crustjs@0.16.0
+
 ## 0.7.0
 
 ### Minor Changes

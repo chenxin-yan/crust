@@ -157,16 +157,16 @@ import {
 
 `crust build` は出力を `.crust/` に配置します (ツリー構成は [ビルド](/ja/docs/guide/build-and-distribution#build) を参照) ：
 
-| パス            | 内容                                                                                                                   |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `manifest.json` | パッケージのパス、公開順序、`runtime`、`artifact`、各ランチャーが実行するファイル、および Extension ビルドフックの出力 |
-| `root/`         | ルート npm パッケージ：バイナリの場合は npm ランチャー、ランタイムパッケージの場合はバンドル                           |
-| `<platform>/`   | 選択したターゲットごとに 1 つのパッケージ (バイナリのみ) 。実行ファイルは `bin/` に格納                                |
-| `artifacts/`    | [Extension ビルドフック](#extension-artifacts) が出力したファイル                                                      |
+| パス            | 内容                                                                                                                  |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `manifest.json` | パッケージのパス、公開順序、`runtime`、`artifact`、各ランチャーが実行するファイル、および 拡張機能 ビルドフックの出力 |
+| `root/`         | ルート npm パッケージ：バイナリの場合は npm ランチャー、ランタイムパッケージの場合はバンドル                          |
+| `<platform>/`   | 選択したターゲットごとに 1 つのパッケージ (バイナリのみ) 。実行ファイルは `bin/` に格納                               |
+| `artifacts/`    | [拡張機能 ビルドフック](#extension-artifacts) が出力したファイル                                                      |
 
 - `--no-validate` を指定した場合でも、`package.json` には npm が新規パッケージとして受け付ける `name` (小文字、必要に応じて `@scope/name` 形式、`http` などの Node.js コアモジュール名は不可) と、空でない `version` が必要です。
-- バイナリビルドでは `manifest.json` に `embeddedRuntimeVersion` が記録されます ([バイナリのランタイムバージョン](/ja/docs/guide/build-and-distribution#binary-runtime-version)) 。npm を使わずに直接配布する場合は、`<platform>/bin/` を隣接するアーティファクトディレクトリとあわせて配布してください。実行ファイルにはランタイムが組み込まれているため、Node.js が必要なのは npm ランチャーだけです。
-- ランタイムパッケージでは `root/` のみが配置され (ユーザー環境にインストール済みのランタイムが必要) 、`root/bin/<command>.js` と同じ場所にランチャーやキャッシュ用の補助ファイルが含まれる場合があります ([Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)、[Bun パッケージのバイトコード](/ja/docs/guide/build-and-distribution#bun-package-bytecode)) 。
+- バイナリビルドでは `manifest.json` に `embeddedRuntimeVersion` が記録されます ([バイナリのランタイムバージョン](/ja/docs/guide/build-and-distribution#binary-runtime-version)) 。npm を使わずに直接配布する場合は、`<platform>/bin/` を隣接する成果物ディレクトリとあわせて配布してください。実行ファイルにはランタイムが組み込まれているため、Node.js が必要なのは npm ランチャーだけです。
+- ランタイムパッケージでは `root/` のみが配置され (ユーザー環境にインストール済みのランタイムが必要) 、`root/bin/<command>.js` と同じ場所にランチャーやキャッシュ用の補助ファイルが含まれる場合があります ([Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)、[Bun パッケージの起動](/ja/docs/guide/build-and-distribution#bun-package-startup)) 。
 
 ### ステージングされた `package.json` ファイル [#staged-packagejson-files]
 
@@ -273,7 +273,7 @@ CLI と一緒にライブラリも配布する場合:
 | `crust.external`   | Node または Bun のランタイムパッケージがバンドルから除外し、ステージングされたルートパッケージの `dependencies` として、`dependencies` のバージョン範囲とともにこの順序で同梱するパッケージ。[依存関係を外部に保つ](/ja/docs/guide/build-and-distribution#keep-dependencies-external)を参照してください。`"artifact": "binary"` と併用するとエラーになり、`--artifact binary` を渡した場合は無視されます。                             |
 | `crust.aot`        | 真偽値。デフォルト値は `false` です。ホスト上で[事前コンパイル](/ja/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)を有効にします。                                                                                                                                                                                                                                                              |
 | `crust.trim`       | Bun 1.5 以降のバイナリではデフォルト値で有効、それ以外では無効です。`false` で無効化、`true` でサポートを必須にできるほか、[Bun のトリムオプション](https://bun.com/docs/compiler/size)を渡すこともできます。`allow` と `remove` は機能名の配列、`locales` はロケール名の配列で、`log: true` を指定するとコンパイラのトリムレポートを出力します。削除を強制すると、ランタイムでの呼び出しが動作しなくなる可能性があります。            |
-| `crust.codeCache`  | `true` (デフォルト値) または `false`。Node ランタイムパッケージは、ユーザーのキャッシュディレクトリにある V8 コードキャッシュを使うランチャーから各バンドルを実行します。バンドルをスクリプトとして実行できない場合、ビルドはプレーンなバンドルを同梱し、その理由を表示します。[Node.js パッケージの起動](/ja/docs/guide/build-and-distribution#nodejs-package-startup)を参照してください。                                            |
+| `crust.codeCache`  | デフォルト値は [Node.js パッケージ](/ja/docs/guide/build-and-distribution#nodejs-package-startup)では `true`、[Bun パッケージ](/ja/docs/guide/build-and-distribution#bun-package-startup)では `false` です。`true` に設定すると、2 回目の起動が遅くなる代わりに、それ以降の起動が高速になります。Bun はインポートした設定ソースもキャッシュできます。`--bytecode` が優先されます。バイナリでは無視されます。                           |
 | `crust.define`     | [ビルド時定数](/ja/docs/guide/build-and-distribution#build-time-constants)。各キーは `process.env.APP_RELEASE` のような置換対象の式で、各値は出力およびビルド準備時にそれを置き換える文字列、数値、真偽値、または `null` です。`--define` でキーを上書きできます。                                                                                                                                                                     |
 
 ### `crust.include` [#crustinclude]

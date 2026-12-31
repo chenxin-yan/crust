@@ -156,16 +156,56 @@ Bun 二进制文件默认会预编译为[字节码](https://bun.com/docs/compile
 
 ### Node.js 包启动 [#nodejs-package-startup]
 
-Node.js 运行时包在运行两次后即可复用 [V8 代码缓存](https://nodejs.org/api/vm.html#scriptcreatecacheddata)。查看构建输出中的 `Bundle` 行，即可确认缓存是否已启用，或 Crust 为何保留了普通打包产物。
+对于 Node.js 运行时包，Crust 默认启用 [V8 代码缓存](https://nodejs.org/api/vm.html#scriptcreatecacheddata)。如果用户会反复运行同一个已安装的 CLI，尤其是它打包了大型依赖时，建议保持启用。如果是一次性安装程序，或是在全新缓存下只运行一两次的 CI 任务，请在 `package.json` 中将 [`crust.codeCache`](/zh-Hans/docs/modules/crust#packagejson-configuration) 设为 `false`，然后重新构建：
 
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "node",
+    "artifact": "package",
+    "codeCache": false
+  }
+}
+```
+
+首次启动会写入一个很小的头部。第二次启动会在退出时将编译后的代码保存到磁盘。之后的启动都可以复用这些代码，即使是同一打包产物中的不同命令也不例外。在我们于 Linux 上对 Node.js 24 和 26 进行的测试中，第二次启动会额外耗时 12–29 ms。大约启动 3–6 次后，总启动时间便会低于普通包。更换构建、安装路径或 Node.js 版本后，可能需要重新生成缓存。
+
+启用缓存会额外引入一个启动器，并可能延长构建时间。Crust 只缓存打包产物，不缓存 CLI 在运行时导入的模块。它会存储两份编译数据，用于检测数据损坏。在我们的测试中，缓存文件大小从小型 CLI 的约 270 kB 到打包了 TypeScript 的 CLI 的 7 MB 不等。
+
+- 查看构建输出中的 `Bundle` 行，即可了解缓存是否已启用，或 Crust 为何保留了普通打包产物。
+- 运行时生成的代码：如果打包产物直接调用 `eval`，或明显将 `import()` 传给 `eval` 或 `Function`，则会保持为普通打包产物。对于 Bun 包，只有直接调用 `eval` 才会如此。
 - 缓存位置：`$XDG_CACHE_HOME/crust-code-cache` (默认为 `~/.cache/crust-code-cache`) ，Windows 上为 `%LOCALAPPDATA%\crust-code-cache\Cache`。
-- 如需在运行时绕过缓存，请设置 `NODE_DISABLE_COMPILE_CACHE=1`。如需发布普通打包产物，请在 `crust` 中设置 `"codeCache": false`。这样还能避免 Node 在动态生成的代码中遇到导入时发出实验性加载器警告。
+- 用户可以通过 `NODE_DISABLE_COMPILE_CACHE=1` 绕过缓存，但启动器仍会运行。若要避免动态生成代码中的导入触发 Node 的实验性加载器警告，请改为发布普通打包产物。
+
+### Bun 包启动 [#bun-package-startup]
+
+Bun 运行时包默认发布普通的打包产物。如果用户在两次更新之间会多次运行同一个已安装的 CLI，并且会在多次运行之间保留缓存，请启用 [Bun 的编译缓存](https://bun.com/reference/node/module/default/enableCompileCache)。如果是一次性安装程序，或是从空缓存启动、只运行少量命令的 CI 任务，则请保持关闭。
+
+**Bun 会存储哪些内容：** [Node.js 启动器](#nodejs-package-startup)只缓存打包产物，而 Bun 还可能缓存 CLI 在运行时导入的其他模块的源代码，包括用户的 `config.ts`。如果这些文件可能包含机密信息，请设置 `"codeCache": false`。
+
+如需启用，请在 `package.json` 中将 [`crust.codeCache`](/zh-Hans/docs/modules/crust#packagejson-configuration) 设为 `true`，然后重新构建。[Node.js 包](#nodejs-package-startup)默认会启用自己的缓存。此配置项不影响独立二进制文件。
+
+```json title="package.json"
+{
+  "crust": {
+    "runtime": "bun",
+    "artifact": "package",
+    "codeCache": true
+  }
+}
+```
+
+启用缓存会在包中添加一个启动器，构建耗时也会更长。第一次符合条件的启动会准备缓存目录，第二次启动会编译并保存代码，之后的启动则直接复用。在我们的 Linux 测试中，第二次启动耗时约为普通启动的两到五倍。大约启动 7–9 次后，启用缓存的总启动时间会低于普通包。更换构建、安装路径或 Bun 版本后，可能需要重新生成缓存。
+
+- **检查你的构建。** `Bundle` 一行会显示 Crust 是否安装了缓存启动器。静态导入外部包会使打包产物保持普通形式。请将 `bin/<command>.js` 旁的所有文件一并发布；如果存在 `bin/_<command>.cjs`，也要一并包含。
+- **检查用户的运行环境。** 工作目录中的 `bunfig.toml`、Bun flag、`BUN_OPTIONS`、预加载模块，或从其他程序中导入 CLI，都会绕过缓存，但启动器仍会运行。用户也可以通过 `NODE_DISABLE_COMPILE_CACHE=1` 绕过缓存。
+- **缓存位置与清理。** Bun 使用[与 Node.js 相同的缓存根目录](#nodejs-package-startup)。当缓存包含约 1,000 个文件且已存在至少一天时，Crust 可以重置缓存。某个 CLI 创建缓存时，Crust 可以删除其他超过 30 天的条目。如果清理没有运行，文件可能会保留更长时间。
 
 ### Bun 包字节码 [#bun-package-bytecode]
 
-使用 `--bytecode` (或在 `build()` 中设置 `bytecode: true`) ，即可预编译 Bun 运行时包。发布时请将 `bin/<command>.js` 同目录下的所有文件一并发布，包括字节码和回退打包产物。
+如果你能控制 Bun 版本，并且需要更快的首次启动，请使用 `--bytecode` (或在 `build()` 中设置 `bytecode: true`) 。它的优先级高于 `codeCache`。预编译可能会让包体积增大约五倍，而且只对使用构建时同一 Bun 版本的用户有效。发布时，请将所有文件与 `bin/<command>.js` 放在同一位置，包括打包产物及其 `.jsc` 字节码。
 
-如果用户的 Bun 版本和修订号与构建该字节码的编译器一致，启动器会加载字节码；否则回退到 ESM 打包产物。无法在包装函数中运行的打包产物 (例如包含静态外部导入或内置模块导入的打包产物) 将保留为普通打包产物，并在 `Bundle` 行中说明原因。
+其他版本的 Bun 会直接从源码运行同一个打包产物，不使用编译缓存。无法在包装函数内运行的打包产物 (例如静态导入了外部包的打包产物) 仍保持为普通打包产物，原因会在 `Bundle` 行中说明。
 
 ### Node.js 二进制文件 [#nodejs-binaries]
 
@@ -324,7 +364,7 @@ sha256sum my-cli-linux-x64.tar.gz
 ```
 
 - **适用场景：** 原生插件 (`better-sqlite3`) 、需要从磁盘启动或读取的包 (如 `typescript` 的 `tsc`) ，以及你宁愿安装也不想打包的大型依赖。
-- **可选的外部依赖：** 可以通过 `await import("pkg")` 或 `require("pkg")` 动态加载，这样启动时就不必加载它们。
+- **首次使用时加载：** 在需要该包的 action 中调用 `await import("pkg")`。该包仍需列在 `dependencies` 中。Node.js 的 ES 模块中没有裸 `require()`，即使打包后该调用能正常运行也不例外。
 - **二进制构建：** 在设置 `crust.external` 的同时将 `crust.artifact` 设为 `"binary"` 会报错。如果使用 `--artifact binary` 覆盖某个包的构建方式，该列表会被忽略，这些依赖将被打包进去。详见 [`crust.external` 规则](/zh-Hans/docs/modules/crust#packagejson-configuration)。
 
 ### 从 `package.json` 读取 `name` 和 `version` [#read-name-and-version-from-packagejson]

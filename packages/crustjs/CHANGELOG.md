@@ -1,5 +1,16 @@
 # crustjs
 
+## 0.16.0
+
+### Patch Changes
+
+- [#1105](https://github.com/chenxin-yan/crust/pull/1105) [`e890056`](https://github.com/chenxin-yan/crust/commit/e89005611741ce0603339adc7ae472f38c0d8271) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Clarify when to defer package and built-in imports in the Crust authoring skill so CLI examples work in Node.js ES modules and avoid loading unused dependencies.
+
+- [#1091](https://github.com/chenxin-yan/crust/pull/1091) [`72aa557`](https://github.com/chenxin-yan/crust/commit/72aa557aae50b559b27fe30384a4800e228f5769) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Reduce TypeScript's work for typed `run()` and `at()` calls. Checking a valid path no longer repeats work for every sibling command.
+- Updated dependencies [[`7b1657b`](https://github.com/chenxin-yan/crust/commit/7b1657bbd542065aba775664dcf38cce2caaed54), [`9ba47b3`](https://github.com/chenxin-yan/crust/commit/9ba47b3de3efc43a412ee63a52514e4da49b629e)]:
+  - @crustjs/format@0.1.2
+  - @crustjs/utils@0.6.1
+
 ## 0.15.1
 
 ### Patch Changes

@@ -9,7 +9,9 @@ Crust es un framework de TypeScript para crear herramientas de línea de comando
 
 ## ¿Por qué Crust? [#why-crust]
 
-Usa las mismas definiciones de comandos para generar la ayuda, el autocompletado del shell, las páginas de manual y las skills para agentes. Devuelve datos desde una acción y dales formato una sola vez para las personas, mientras que los scripts y los agentes leen el resultado como JSON.
+Usa tus definiciones de comandos para generar la ayuda, el autocompletado del shell y las páginas de manual. Devuelve datos desde una acción y dales formato una sola vez para las personas, mientras que los scripts y los agentes leen el resultado como JSON.
+
+Los agentes con acceso al shell pueden ejecutar tu CLI directamente. También puedes generar [skills para agentes](/es/docs/modules/skills) o exponer los mismos comandos como [herramientas MCP](/es/docs/modules/mcp).
 
 Instala `crustjs` una sola vez para las [importaciones del framework](/es/docs/modules#framework-modules), como `crustjs/extensions`. Instala `@crustjs/cli` por separado cuando estés listo para compilar. Las [bibliotecas independientes](/es/docs/modules#standalone-libraries), como las de estilos y prompts, también funcionan sin el framework.
 

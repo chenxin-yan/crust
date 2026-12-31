@@ -15,7 +15,7 @@ Crust は、コマンドのルーティング、ヘルプの表示、ビルド�
 
 ## 重い依存関係は必要なときに読み込む [#load-expensive-dependencies-on-demand]
 
-バンドラーが未使用のエクスポートを削除できるよう、静的インポートを優先して使用してください。デプロイ用 SDK の初期化に時間がかかり、しかもそれを必要とするのが `deploy` だけの場合は、その SDK を使うモジュールを action 内で読み込みます。
+バンドラーが未使用のエクスポートを削除できるよう、まずはツリーシェイキング可能なモジュールからの静的インポートを使用してください。デプロイ用 SDK の初期化に時間がかかり、しかもそれを必要とするのが `deploy` だけの場合は、その SDK を使うモジュールを action 内で読み込みます。
 
 ```ts
 import { defineCommand, execute } from "crustjs";
@@ -31,7 +31,11 @@ const app = defineCommand("my-cli").extend(help()).add(deploy);
 await execute(app);
 ```
 
-SDK がバンドルに含まれたままでも、[動的インポート](/ja/docs/guide/build-and-distribution#defer-work-until-a-command-runs)を使えば初期化を遅らせることができます。変更前と変更後で、ステージされた CLI の起動時間を比べてみてください。なお、認証情報なしで `deploy --help` を実行して確かめられるのは、ヘルプの表示にログインが不要であることだけで、SDK が読み込まれていないことまでは確認できません。
+[動的インポート](/ja/docs/guide/build-and-distribution#defer-work-until-a-command-runs)で遅らせられるのはヘルパーの初期化であり、そのヘルパーがインポートするものすべてが遅延されるとは限りません。単一ファイルのバンドルでは、Node.js 組み込みモジュールの静的インポートが、たとえ `deploy.ts` でしか使われていなくても、起動時の処理に移されることがあります。
+
+その組み込みモジュールのコストが他のコマンドにも及ぶ場合は、必要な場所で読み込むようにしてください。たとえば[プラグインのフォールバック](/ja/docs/guide/commands#plugins-and-scripts)では、プラグインを起動する必要があるときにだけ `process.getBuiltinModule("node:child_process")` を呼び出しています。これは Node.js と Bun のどちらでも同期的に動作します。ただし、npm パッケージは読み込めません。
+
+変更前と変更後で、ステージされた CLI の起動時間を比べてみてください。なお、認証情報なしで `deploy --help` を実行して確かめられるのは、ヘルプの表示にログインが不要であることだけで、SDK が読み込まれていないことまでは確認できません。
 
 ## Context でセットアップを共有する [#share-setup-with-a-context]
 
@@ -51,6 +55,7 @@ SDK がバンドルに含まれたままでも、[動的インポート](/ja/doc
 
 - 変更したコマンドと、よく使われるコマンドの両方について、変更前後の実行時間を計測してください。
 - 各実行でランタイムと入力は揃えておきます。
+- ランタイムパッケージの場合は、`crust.codeCache` を有効にしたビルドと無効にしたビルドを比較してください。デフォルト値は [Node.js](/ja/docs/guide/build-and-distribution#nodejs-package-startup) では `true`、[Bun](/ja/docs/guide/build-and-distribution#bun-package-startup) では `false` です。キャッシュが空の状態から始め、ユーザーがアップデートからアップデートまでの間に実行する一連のコマンド全体の時間を計測しましょう。ウォームアップ実行を挟むと、2 回目の起動時に発生するキャッシュ書き込みのコストが見えなくなってしまいます。
 - ネットワークの遅延で起動時間の差が埋もれてしまう場合は、ローカルのフィクスチャを使いましょう。
 
 再現性のある計測方法については、[ベンチマークの手法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)を参照してください。
