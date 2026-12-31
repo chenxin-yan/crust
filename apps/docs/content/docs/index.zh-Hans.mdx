@@ -9,7 +9,9 @@ Crust 是一个 TypeScript 框架，用于在 Bun 和 Node.js 上构建命令行
 
 ## 为什么选择 Crust？ [#why-crust]
 
-同一份命令定义即可生成帮助信息、shell 命令行补全、手册页和智能体 skills。在 action 中返回数据，只需格式化一次即可呈现给用户，脚本和智能体则以 JSON 形式读取结果。
+用你的命令定义即可生成帮助信息、shell 命令行补全和手册页。在 action 中返回数据，只需格式化一次即可呈现给用户，脚本和智能体则以 JSON 形式读取结果。
+
+具备 shell 访问权限的智能体可以直接运行你的 CLI。你还可以生成[智能体 skills](/zh-Hans/docs/modules/skills)，或将同样的命令以 [MCP 工具](/zh-Hans/docs/modules/mcp)的形式对外提供。
 
 只需安装一次 `crustjs`，即可使用 `crustjs/extensions` 等[框架导入](/zh-Hans/docs/modules#framework-modules)。准备构建时，再单独安装 `@crustjs/cli`。[独立库](/zh-Hans/docs/modules#standalone-libraries) (包括样式设置和交互式提示) 也可以脱离框架单独使用。
 

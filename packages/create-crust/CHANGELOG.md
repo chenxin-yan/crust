@@ -1,5 +1,14 @@
 # create-crust
 
+## 0.16.0
+
+### Patch Changes
+
+- Updated dependencies [[`c31b73d`](https://github.com/chenxin-yan/crust/commit/c31b73d6760d6d834aa4776571cddcfa253af4e6), [`6c716d5`](https://github.com/chenxin-yan/crust/commit/6c716d5619412f5fa4a5ba6d4cc677fc9ec44527), [`e890056`](https://github.com/chenxin-yan/crust/commit/e89005611741ce0603339adc7ae472f38c0d8271), [`72aa557`](https://github.com/chenxin-yan/crust/commit/72aa557aae50b559b27fe30384a4800e228f5769), [`8efcb1b`](https://github.com/chenxin-yan/crust/commit/8efcb1b94439f740e724266d506d8a613d27574d), [`9ba47b3`](https://github.com/chenxin-yan/crust/commit/9ba47b3de3efc43a412ee63a52514e4da49b629e)]:
+  - @crustjs/cli@0.16.0
+  - crustjs@0.16.0
+  - @crustjs/utils@0.6.1
+
 ## 0.15.1
 
 ### Patch Changes

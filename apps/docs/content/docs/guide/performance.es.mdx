@@ -15,7 +15,7 @@ En una CLI con cientos de comandos generados, mide el tiempo de una acción norm
 
 ## Carga bajo demanda las dependencias costosas [#load-expensive-dependencies-on-demand]
 
-Usa preferentemente importaciones estáticas para que los bundlers puedan descartar las exportaciones no utilizadas. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
+Empieza con importaciones estáticas desde módulos compatibles con tree-shaking para que los bundlers puedan descartar las exportaciones no utilizadas. Si un SDK de despliegue tarda en inicializarse y solo lo necesita `deploy`, carga el módulo que lo usa dentro de la acción:
 
 ```ts
 import { defineCommand, execute } from "crustjs";
@@ -31,7 +31,11 @@ const app = defineCommand("my-cli").extend(help()).add(deploy);
 await execute(app);
 ```
 
-Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) puede aplazar la inicialización aunque el SDK siga incluido en el bundle. Compara el arranque de la CLI del área de preparación antes y después del cambio. Ejecutar `deploy --help` sin credenciales comprueba que la ayuda no requiere inicio de sesión, no que el SDK no se haya cargado.
+Una [importación dinámica](/es/docs/guide/build-and-distribution#defer-work-until-a-command-runs) aplaza la inicialización del helper, pero no necesariamente todo lo que este importa. Un bundle de un solo archivo puede trasladar al arranque una importación estática de un módulo integrado de Node.js, aunque solo lo use `deploy.ts`.
+
+Si otros comandos pagan el coste de ese módulo integrado, cárgalo donde lo necesites. Por ejemplo, el [mecanismo alternativo de plugins](/es/docs/guide/commands#plugins-and-scripts) llama a `process.getBuiltinModule("node:child_process")` solo cuando necesita iniciar un plugin. Esto funciona de forma síncrona tanto en Node.js como en Bun. No carga paquetes de npm.
+
+Compara el arranque de la CLI del área de preparación antes y después del cambio. Ejecutar `deploy --help` sin credenciales comprueba que la ayuda no requiere inicio de sesión, no que el SDK no se haya cargado.
 
 ## Comparte la configuración con un Context [#share-setup-with-a-context]
 
@@ -51,6 +55,7 @@ Mide directamente el tiempo de la [CLI compilada](/es/docs/guide/build-and-distr
 
 - Mide tanto el comando que modificaste como algún comando de uso frecuente, antes y después del cambio.
 - Mantén el mismo entorno de ejecución y las mismas entradas en todas las ejecuciones.
+- En los paquetes para entorno de ejecución, compara compilaciones con `crust.codeCache` activado y desactivado. El valor predeterminado es `true` para [Node.js](/es/docs/guide/build-and-distribution#nodejs-package-startup) y `false` para [Bun](/es/docs/guide/build-and-distribution#bun-package-startup). Empieza con una caché vacía y mide el tiempo de toda la secuencia de comandos que un usuario ejecuta entre actualizaciones. Las ejecuciones de calentamiento ocultan el coste de escribir la caché en el segundo arranque.
 - Usa un fixture local cuando la latencia de red pueda ocultar las diferencias en el tiempo de arranque.
 
 Para obtener mediciones reproducibles, consulta el [método de benchmark](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured).

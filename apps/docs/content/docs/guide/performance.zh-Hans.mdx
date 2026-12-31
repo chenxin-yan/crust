@@ -15,7 +15,7 @@ Crust 会读取[命令定义](/zh-Hans/docs/guide/commands#split-across-files)�
 
 ## 按需加载开销较大的依赖 [#load-expensive-dependencies-on-demand]
 
-优先使用静态导入，以便打包工具剔除未使用的导出项。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
+优先从支持 tree-shaking 的模块静态导入，以便打包工具剔除未使用的导出项。如果某个部署 SDK 初始化较慢，且只有 `deploy` 用到它，就在该 action 内部再加载依赖它的模块：
 
 ```ts
 import { defineCommand, execute } from "crustjs";
@@ -31,7 +31,11 @@ const app = defineCommand("my-cli").extend(help()).add(deploy);
 await execute(app);
 ```
 
-即使 SDK 仍会打包进产物中，[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)也能推迟其初始化。请比较暂存内容中的 CLI 在修改前后的启动情况。在不提供凭据的情况下运行 `deploy --help`，只能验证查看帮助无需登录，而不能验证 SDK 未被加载。
+[动态导入](/zh-Hans/docs/guide/build-and-distribution#defer-work-until-a-command-runs)推迟的是该辅助模块的初始化，而不一定是它导入的所有内容。即使只有 `deploy.ts` 用到某个 Node.js 内置模块，单文件打包产物也可能把对它的静态导入挪到启动阶段。
+
+如果其他命令也要为这个内置模块付出开销，就在真正需要的地方再加载它。例如，[插件回退](/zh-Hans/docs/guide/commands#plugins-and-scripts)只在需要启动插件时才调用 `process.getBuiltinModule("node:child_process")`。这种方式在 Node.js 和 Bun 中都能同步运行，它不会加载 npm 包。
+
+请比较暂存内容中的 CLI 在修改前后的启动情况。在不提供凭据的情况下运行 `deploy --help`，只能验证查看帮助无需登录，而不能验证 SDK 未被加载。
 
 ## 通过 Context 共享初始化 [#share-setup-with-a-context]
 
@@ -51,6 +55,7 @@ await execute(app);
 
 - 在改动前后，分别测量你修改的命令和一个常用命令。
 - 在各次运行中保持运行时和输入不变。
+- 对于运行时包，请分别开启和关闭 `crust.codeCache` 进行构建，并比较两者的结果。[Node.js](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup) 的默认值为 `true`，[Bun](/zh-Hans/docs/guide/build-and-distribution#bun-package-startup) 的默认值为 `false`。请从全新的缓存开始，对用户在两次更新之间运行的完整命令序列计时。预热运行会掩盖第二次启动时写入缓存的开销。
 - 如果网络延迟会掩盖启动耗时的差异，请改用本地测试数据。
 
 如需获得可复现的测量结果，请参阅[基准测试方法](https://github.com/chenxin-yan/crust/tree/main/benchmarks#what-is-measured)。

@@ -163,12 +163,12 @@ import {
 | --------------- | ----------------------------------------------------------------------------------------- |
 | `manifest.json` | 包路径、发布顺序、`runtime`、`artifact`、各启动器运行所依赖的文件，以及扩展构建钩子的输出 |
 | `root/`         | 根 npm 包：二进制构建时为 npm 启动器，运行时包则为 bundle                                 |
-| `<platform>/`   | 每个所选目标对应一个包 (仅限二进制构建) ，可执行文件位于 `bin/` 中                        |
+| `<platform>/`   | 每个所选目标平台对应一个包 (仅限二进制构建) ，可执行文件位于 `bin/` 中                    |
 | `artifacts/`    | 来自[扩展构建钩子](#extension-artifacts)的文件                                            |
 
 - 即使使用 `--no-validate`，`package.json` 也必须包含 npm 允许用于新包的 `name` (小写，可采用 `@scope/name` 形式，且不能是 `http` 等 Node.js 核心模块名称) 以及非空的 `version`。
-- 二进制构建会在 `manifest.json` 中记录 `embeddedRuntimeVersion` (参见[二进制运行时版本](/zh-Hans/docs/guide/build-and-distribution#binary-runtime-version)) 。如需绕过 npm 直接分发，请将 `<platform>/bin/` 连同相邻的产物目录一起发布；可执行文件已内嵌运行时，只有 npm 启动器需要 Node.js。
-- 运行时包仅暂存 `root/` (依赖用户已安装的运行时) ，并可能在 `root/bin/<command>.js` 旁附带启动器/缓存辅助文件 (参见 [Node.js 包启动](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup)、[Bun 包字节码](/zh-Hans/docs/guide/build-and-distribution#bun-package-bytecode)) 。
+- 二进制构建会在 `manifest.json` 中记录 `embeddedRuntimeVersion` (参见[二进制运行时版本](/zh-Hans/docs/guide/build-and-distribution#binary-runtime-version)) 。如需绕过 npm 直接分发，请将 `<platform>/bin/` 连同相邻的构建产物目录一起发布；可执行文件已内嵌运行时，只有 npm 启动器需要 Node.js。
+- 运行时包仅暂存 `root/` (依赖用户已安装的运行时) ，并可能在 `root/bin/<command>.js` 旁附带启动器/缓存辅助文件 (参见 [Node.js 包启动](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup)、[Bun 包启动](/zh-Hans/docs/guide/build-and-distribution#bun-package-startup)) 。
 
 ### 暂存的 `package.json` 文件 [#staged-packagejson-files]
 
@@ -264,18 +264,18 @@ Crust 不会保留 `publishConfig.bin`、`publishConfig.directory` 和 `publishC
 
 除非每次构建都传入 `--artifact`，否则 `crust.artifact` 为必填项；其他键均为可选。`crust` 下的未知键会导致构建失败，因此像 `bunPlugin` 这样的拼写错误不会被忽略。
 
-| 键                 | 说明                                                                                                                                                                                                                                                                                                                          |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crust.runtime`    | `bun` 或 `node`。未设置时，若存在 `@types/node` 但没有 `@types/bun`，则选择 Node；否则选择 Bun。                                                                                                                                                                                                                              |
-| `crust.artifact`   | `package` (适用于 `bun` 或 `node` 的仅含根包的运行时包) 或 `binary` (适用于 `bun` 或 `node` 的独立可执行文件) 。`--artifact` 会覆盖此项。                                                                                                                                                                                     |
-| `crust.targets`    | 二进制发布的[目标平台](#supported-targets)：不带 `--target` 运行二进制构建时会暂存这些目标平台；`crust publish` 也需要此项，且要求所有目标平台均已暂存。未设置时，构建只暂存本机的目标平台，发布二进制文件会失败。与 `"artifact": "package"` 同时使用时会被拒绝；当 `--artifact package` 覆盖 `crust.artifact` 时会被忽略。   |
-| `crust.bunPlugins` | 按顺序应用于 Bun 构建和 Node 运行时包的 [Bun 打包器插件](https://bun.com/docs/bundler/plugins)模块。裸名称从 `node_modules` 解析，路径则相对于项目根目录解析；每个模块都必须以默认导出的形式导出插件。Node 二进制文件不支持此项。                                                                                             |
-| `crust.include`    | 相对于项目根目录的若干目录，`crust build` 会将其复制到 `.crust/root/` (列入 `files`) 以及每个平台包的 `bin/` 中。                                                                                                                                                                                                             |
-| `crust.external`   | Node 或 Bun 运行时包不打入其 bundle、而是作为已暂存根包的 `dependencies` 发布的包，沿用其在 `dependencies` 中的版本范围，并保持此顺序。参见[将依赖保留为外部依赖](/zh-Hans/docs/guide/build-and-distribution#keep-dependencies-external)。与 `"artifact": "binary"` 同时使用时会被拒绝；传入 `--artifact binary` 时会被忽略。 |
-| `crust.aot`        | 布尔值，默认值为 `false`。在主机上启用[预先编译](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)。                                                                                                                                                                             |
-| `crust.trim`       | 对 Bun 1.5+ 二进制文件默认启用，其他情况默认关闭。设为 `false` 可禁用，设为 `true` 则强制要求支持；也可传入 [Bun 裁剪选项](https://bun.com/docs/compiler/size)：`allow` 和 `remove` 为功能名称数组，`locales` 为区域设置名称数组，`log: true` 会输出编译器的裁剪报告。强制移除可能导致运行时调用出错。                        |
-| `crust.codeCache`  | `true` (默认) 或 `false`。Node 运行时包会通过启动器运行每个 bundle，并使用用户缓存目录中的 V8 代码缓存；若 bundle 无法作为脚本运行，构建会改为发布普通 bundle 并说明原因。参见 [Node.js 包启动](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup)。                                                          |
-| `crust.define`     | [构建时常量](/zh-Hans/docs/guide/build-and-distribution#build-time-constants)：每个键是要替换的表达式 (例如 `process.env.APP_RELEASE`) ，每个值则是在输出和构建准备阶段用来替换它的字符串、数字、布尔值或 `null`。`--define` 可覆盖单个键。                                                                                   |
+| 键                 | 说明                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crust.runtime`    | `bun` 或 `node`。未设置时，若存在 `@types/node` 但没有 `@types/bun`，则选择 Node；否则选择 Bun。                                                                                                                                                                                                                                  |
+| `crust.artifact`   | `package` (适用于 `bun` 或 `node` 的仅含根包的运行时包) 或 `binary` (适用于 `bun` 或 `node` 的独立可执行文件) 。`--artifact` 会覆盖此项。                                                                                                                                                                                         |
+| `crust.targets`    | 二进制发布的[目标平台](#supported-targets)：不带 `--target` 运行二进制构建时会暂存这些目标平台；`crust publish` 也需要此项，且要求所有目标平台均已暂存。未设置时，构建只暂存本机的目标平台，发布二进制文件会失败。与 `"artifact": "package"` 同时使用时会被拒绝；当 `--artifact package` 覆盖 `crust.artifact` 时会被忽略。       |
+| `crust.bunPlugins` | 按顺序应用于 Bun 构建和 Node 运行时包的 [Bun 打包器插件](https://bun.com/docs/bundler/plugins)模块。裸名称从 `node_modules` 解析，路径则相对于项目根目录解析；每个模块都必须以默认导出的形式导出插件。Node 二进制文件不支持此项。                                                                                                 |
+| `crust.include`    | 相对于项目根目录的若干目录，`crust build` 会将其复制到 `.crust/root/` (列入 `files`) 以及每个平台包的 `bin/` 中。                                                                                                                                                                                                                 |
+| `crust.external`   | Node 或 Bun 运行时包不打入其 bundle、而是作为已暂存根包的 `dependencies` 发布的包，沿用其在 `dependencies` 中的版本范围，并保持此顺序。参见[将依赖保留为外部依赖](/zh-Hans/docs/guide/build-and-distribution#keep-dependencies-external)。与 `"artifact": "binary"` 同时使用时会被拒绝；传入 `--artifact binary` 时会被忽略。     |
+| `crust.aot`        | 布尔值，默认值为 `false`。在主机上启用[预先编译](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)。                                                                                                                                                                                 |
+| `crust.trim`       | 对 Bun 1.5+ 二进制文件默认启用，其他情况默认关闭。设为 `false` 可禁用，设为 `true` 则强制要求支持；也可传入 [Bun 裁剪选项](https://bun.com/docs/compiler/size)：`allow` 和 `remove` 为功能名称数组，`locales` 为区域设置名称数组，`log: true` 会输出编译器的裁剪报告。强制移除可能导致运行时调用出错。                            |
+| `crust.codeCache`  | 对 [Node.js 包](/zh-Hans/docs/guide/build-and-distribution#nodejs-package-startup)默认为 `true`，对 [Bun 包](/zh-Hans/docs/guide/build-and-distribution#bun-package-startup)默认为 `false`。设为 `true` 可加快后续重复启动，代价是第二次启动会变慢。Bun 还可以缓存导入的配置源码。`--bytecode` 优先级更高。二进制文件会忽略此项。 |
+| `crust.define`     | [构建时常量](/zh-Hans/docs/guide/build-and-distribution#build-time-constants)：每个键是要替换的表达式 (例如 `process.env.APP_RELEASE`) ，每个值则是在输出和构建准备阶段用来替换它的字符串、数字、布尔值或 `null`。`--define` 可覆盖单个键。                                                                                       |
 
 ### `crust.include` [#crustinclude]
 

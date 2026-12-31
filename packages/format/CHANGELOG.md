@@ -1,5 +1,11 @@
 # @crustjs/format
 
+## 0.1.2
+
+### Patch Changes
+
+- [#1092](https://github.com/chenxin-yan/crust/pull/1092) [`7b1657b`](https://github.com/chenxin-yan/crust/commit/7b1657bbd542065aba775664dcf38cce2caaed54) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Shrink the character width table that Node.js bundles carry for help, tables and text layout by about 1.2 kB (0.6 kB gzipped). Measured widths are unchanged.
+
 ## 0.1.1
 
 ### Patch Changes

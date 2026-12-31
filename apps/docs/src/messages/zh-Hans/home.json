@@ -1,6 +1,6 @@
 {
   "title": "Crust - TypeScript 命令行框架",
   "siteName": "Crust 命令行框架",
-  "description": "用 TypeScript 定义一次命令，即可打造类型安全的命令行工具、智能体 skills 和 MCP 工具。",
+  "description": "用 TypeScript 定义一次命令。需要时再添加智能体 skills 或 MCP 工具。",
   "roadmap": "路线图"
 }
