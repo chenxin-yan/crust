@@ -255,7 +255,7 @@ Numeric enums stay plain `number`/`integer`, and `minimum`/`maximum` are left to
 Generated commands send requests through the client, inheriting `baseUrl`, `.auth()`, redirect handling, and 401 retry. Before sending:
 
 1. [`bind`](#overrides) computes values once per request for matching inputs (those inputs are omitted from the CLI).
-2. Body flags override fields in `--request-body`. Crust checks required and flag-typed fields declared in `properties`, reports mismatches as `VALIDATION`, and omits empty optional bodies.
+2. Body flags override fields in `--request-body`. Crust checks required and flag-typed fields declared in `properties` and reports mismatches as `VALIDATION`. It omits an optional body only when you supply neither a body nor field values. `--request-body '{}'` sends an empty object if it passes validation.
 3. [`confirm`](#confirmation) runs after these checks.
 
 For object bodies, declare every required field in `properties`. Generated commands can reject a nullable object passed as `null` or require a `readOnly` field listed in `required`. Use the client directly for those cases.

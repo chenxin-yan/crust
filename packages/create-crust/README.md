@@ -23,7 +23,7 @@ npx create-crust@latest my-tool --runtime bun --aot --no-install --no-git
 
 ## Options
 
-Without a terminal, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside a repository) `--git` or `--no-git`. To overwrite existing files, pass `--overwrite`.
+Without a terminal, pass a directory, `--runtime`, `--install` or `--no-install`, and (outside a repository) `--git` or `--no-git`. Pass `--overwrite` for an existing destination, even an empty one. For the current directory (`.`), you need it only if the directory is nonempty.
 
 | Option                          | Default                                 | Effect                                                                                                                       |
 | ------------------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
