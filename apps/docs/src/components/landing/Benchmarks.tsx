@@ -264,9 +264,7 @@ export function Benchmarks() {
 							<T>Startup at scale</T>
 						</h2>
 						<p>
-							<T>
-								We time the last command in each minified bundle. Crust uses <code>.defer()</code>.
-							</T>
+							<T>We time the last command in each minified bundle.</T>
 						</p>
 					</div>
 					<div aria-hidden={scaling}>
