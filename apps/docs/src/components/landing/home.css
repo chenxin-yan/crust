@@ -117,7 +117,10 @@
 		width: fit-content;
 		max-width: 100%;
 		margin-top: 12px;
-		padding-block: 8px;
+		padding: 8px 14px;
+		border-radius: 10px;
+		background: var(--paper);
+		color: var(--fg);
 		font-weight: 700;
 		text-decoration: underline;
 		text-underline-offset: 4px;

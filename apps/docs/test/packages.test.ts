@@ -113,7 +113,7 @@ it("keeps setup choices and links readable without MDX controls in agent Markdow
 	expect(quick).not.toMatch(/<\/?(?:Steps?|Tabs?)\b/);
 	expect(quick).toContain("**Node.js**");
 	expect(quick).toContain("**Bun**");
-	expect(quick).toContain("npx create-crust@latest");
+	expect(quick).toContain("npx --yes create-crust@latest my-cli");
 	expect(quick).toContain("defineCommand(");
 	const overview = await docs.getPage("index.mdx")?.getText("processed");
 	expect(overview).toContain(

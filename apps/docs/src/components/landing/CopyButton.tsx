@@ -45,7 +45,7 @@ export function CopyButton({
 			className={prompt ? "prompt-copy" : "install-command"}
 			onClick={() => void copy()}
 			title={label}
-			aria-label={prompt ? undefined : label + ": " + text}
+			aria-label={prompt ? label : label + ": " + text}
 		>
 			{!prompt && <code dir="ltr">{text}</code>}
 			{status === "copied" ? <Check size={17} /> : <Copy size={17} />}

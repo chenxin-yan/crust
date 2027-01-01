@@ -20,6 +20,7 @@ it("reports only successful copies and keeps the prompt out of telemetry", async
 	try {
 		const text = "Private instructions";
 		await act(async () => root.render(createElement(CopyButton, { text, placement: "prompt" })));
+		expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Copy prompt");
 		const click = async () => container.querySelector("button")?.click();
 		await act(click);
 		expect(container.textContent).toBe("Copy failed");

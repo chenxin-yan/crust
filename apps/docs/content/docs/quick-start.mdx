@@ -56,11 +56,11 @@ To skip prompts, pass a new directory, `--runtime node` or `--runtime bun`, and 
 For example, use this command instead of the interactive one above for a Node.js project:
 
 ```sh
-npx create-crust@latest my-cli --runtime node --artifact package --install --no-git
+npx --yes create-crust@latest my-cli --runtime node --artifact package --install --no-git
 cd my-cli
 ```
 
-Run `npx create-crust@latest --help` for all initializer options.
+`--yes` skips npm’s confirmation to download the initializer. Run `npx create-crust@latest --help` for all initializer options.
 
 </Step>
 <Step>
