@@ -1,0 +1,70 @@
+---
+title: Results and output
+description: Return data, format it for people, and send events to programs.
+---
+
+Return the answer from `.action()`. Use [`.print()`](/docs/api/crust#printprinter) to show it to people. Register [`json()`](/docs/modules/extensions/json) once at the root so scripts can ask for the same answer as data.
+
+<include lang="ts" meta='title="src/cli.ts"'>
+  ../../../examples/guide/results-and-output.ts
+</include>
+
+```sh
+$ check api
+Checking api...             # stderr
+api: ok                     # stdout
+$ check api --json
+Checking api...             # stderr
+{"target":"api","ok":true}  # stdout
+```
+
+The progress message stays on stderr, so it never becomes part of the answer. Piping doesn't select JSON. Use `check api --json | jq .ok` to get `true`.
+
+## Choose what the command produces
+
+| If you need to…                               | Use                                                                                                           |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Give callers the final answer                 | `return` a value. It doesn't print on its own, even if it's a string.                                         |
+| Format that answer for people                 | `.print()` after `.action()`. Return a string for one line or write to the printer's `stdout`.                |
+| Write text or bytes directly                  | `stdout(text)` adds a newline. `stdout.write(chunk)` doesn't.                                                 |
+| Show live progress to people                  | `stderr(text)` or a [progress indicator](/docs/modules/progress). Writing to stderr doesn't fail the command. |
+| Send intermediate values to programs          | `yield` from an `async function*` action. `return` still gives the final answer.                              |
+| Stop because the check couldn't run           | `throw` an actionable `Error`. Don't print it first.                                                          |
+| Return a result but signal a negative finding | Call `exitCode(1)` and return the result. The action continues after `exitCode()`.                            |
+
+Use direct writes when the text or bytes are the product. With `--json`, explicit stdout writes from actions and Contexts move to stderr. If an ordinary action only writes text and returns `undefined`, there's no JSON result on stdout. See [Terminal I/O](/docs/guide/terminal-io).
+
+## Stream events
+
+If a program needs updates before the check finishes, replace the action with an async generator. A `yield` alone writes to **neither** stream in default text mode. The printer receives only the final return value.
+
+<include lang="ts">../../../examples/guide/results-and-output-stream.ts#action</include>
+
+```sh
+$ check api --json
+Checking api...                                    # stderr
+{"type":"event","data":{"step":"connect"}}         # stdout
+{"type":"result","data":{"target":"api","ok":true}} # stdout
+```
+
+With `--json`, read one JSON record per line on stdout. If the action fails after streaming starts, the stream ends with an error record instead of a result. Failures after a result, such as a cleanup error, go to stderr. Cancellation can end it without a final record. Check the exit status. See [generator actions](/docs/modules/extensions/json#generator-actions).
+
+## Who prints the result?
+
+After the action returns, Crust applies any [result schema](/docs/guide/values-and-validation#command-results). It then asks [`onResult` hooks](/docs/guide/extensions#handle-command-results) for the first applicable decision. Crust uses the first available way to print the final value:
+
+1. The selected Renderer's `result` method, if present, as with `--json`.
+2. Otherwise, the command's `.print()`.
+3. Otherwise, the decision's fallback `print`, if any.
+
+If none applies, the result stays silent. Skipping the fallback printer doesn't discard the decision's exit code. An explicit action exit code wins, even `0`.
+
+## Read the result in code
+
+[`execute()`](/docs/api/crust#executeapp-options) runs the CLI, renders failures and sets the process exit code. [`run()`](/docs/api/crust#runapp-path-input-options) captures stdout and stderr separately and returns an outcome. Check `outcome.status` before reading the value:
+
+- `completed`: read `outcome.result`, even if `outcome.exitCode` is nonzero.
+- `handled`: an Extension took over, for example to show help.
+- `failed`: narrow `outcome.error` before using it. `run()` doesn't render the failure.
+
+Both entry points can receive live events through `onEvent`. `run()` also retains the events from a generator that started, even if it later failed. Use `execute()` for an unbounded stream. See [testing](/docs/guide/testing) and [error handling](/docs/guide/error-handling#exit-status).

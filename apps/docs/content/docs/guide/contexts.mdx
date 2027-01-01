@@ -7,6 +7,8 @@ A Context supplies a dependency, such as an API client or database connection, t
 
 Use a Context when commands share a service, setup or cleanup needs managing, or tests need a replacement. For stateless helpers, a plain import is enough.
 
+In `.action(({ args, ctx, stderr }) => …)`, the whole argument is the **action context**. Only `ctx` is the bag of dependencies declared with `.use()`. An [Extension hook](/docs/guide/extensions#hooks) receives its own context: its `ctx` holds the dependencies the Extension uses, not the action’s.
+
 ## Define and provide
 
 Start the definition with `defineContext()`, finish it with `.setup()`, supply an instance with `.provide()`, declare that the command reads it with `.use()`, and await its value in the action:

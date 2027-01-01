@@ -23,6 +23,7 @@ import {
 import { app as completeExample } from "../examples/modules/completion-complete";
 import { app as extensionsExample } from "../examples/modules/extensions/index";
 import { users } from "../examples/modules/format";
+import { app as quickStart } from "../examples/quick-start/subcommand";
 
 const read = (path: string) => readFile(new URL(path, import.meta.url), "utf8");
 const runGuideExample = (file: string, args: Array<string>, cwd?: string) =>
@@ -71,6 +72,37 @@ it("the docs overview command prints the file size as text or JSON without extra
 		expect(result.status, result.stderr).toBe(0);
 		expect(result.stderr).toBe("");
 		expect(result.stdout).toBe(args.length ? JSON.stringify({ bytes }) + "\n" : `${bytes} bytes\n`);
+	}
+});
+
+it("both Quick start actions return data when the root selects JSON", async () => {
+	for (const [argv, data] of [
+		[["Ada"], { name: "Ada", greeting: "Hello" }],
+		[["build", "--minify"], { minify: true }],
+	] as const) {
+		expect(await captureExecute(quickStart, [...argv, "--json"])).toEqual({
+			stdout: JSON.stringify(data) + "\n",
+			stderr: "",
+			exitCode: 0,
+		});
+	}
+});
+
+it("the output guide keeps progress separate from answers and events", () => {
+	for (const file of ["results-and-output.ts", "results-and-output-stream.ts"]) {
+		const text = runGuideExample(file, ["api"]);
+		expect(text).toMatchObject({ status: 0, stdout: "api: ok\n", stderr: "Checking api...\n" });
+		const json = runGuideExample(file, ["api", "--json"]);
+		expect(json).toMatchObject({ status: 0, stderr: text.stderr });
+		const result = { target: "api", ok: true };
+		const records =
+			file === "results-and-output.ts"
+				? [result]
+				: [
+						{ type: "event", data: { step: "connect" } },
+						{ type: "result", data: result },
+					];
+		expect(json.stdout).toBe(records.map((record) => JSON.stringify(record) + "\n").join(""));
 	}
 });
 
@@ -185,6 +217,7 @@ it.each([
 		'{"target":"staging","release":"latest","dryRun":false}\n',
 		"Deploying latest to staging\nNext steps:\n  Watch the rollout:\n    my-cli status staging\n",
 	],
+	[["status", "prod"], 0, "prod: healthy\n", "build: done\nship: done\n"],
 	[
 		["status", "prod", "--json"],
 		0,

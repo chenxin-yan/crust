@@ -11,6 +11,7 @@
     "commands",
     "arguments-and-flags",
     "values-and-validation",
+    "results-and-output",
     "---Composition---",
     "contexts",
     "extensions",
