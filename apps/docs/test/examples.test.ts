@@ -217,6 +217,7 @@ it.each([
 		'{"target":"staging","release":"latest","dryRun":false}\n',
 		"Deploying latest to staging\nNext steps:\n  Watch the rollout:\n    my-cli status staging\n",
 	],
+	[["status", "prod"], 0, "prod: healthy\n", "build: done\nship: done\n"],
 	[
 		["status", "prod", "--json"],
 		0,

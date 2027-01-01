@@ -46,7 +46,8 @@ const status = defineCommand("status", { description: "Watch a rollout" })
 			yield { step };
 		}
 		return { target: args.target, healthy: true };
-	});
+	})
+	.print(({ target, healthy }) => `${target}: ${healthy ? "healthy" : "unhealthy"}`);
 //#endregion
 
 //#region prompts

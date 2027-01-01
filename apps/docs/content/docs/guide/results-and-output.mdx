@@ -47,7 +47,7 @@ Checking api...                                    # stderr
 {"type":"result","data":{"target":"api","ok":true}} # stdout
 ```
 
-With `--json`, read one JSON record per line on stdout. After streaming starts, a failure ends the stream with an error record instead of a result. Cancellation can end it without a final record. Check the exit status. See [generator actions](/docs/modules/extensions/json#generator-actions).
+With `--json`, read one JSON record per line on stdout. If the action fails after streaming starts, the stream ends with an error record instead of a result. Failures after a result, such as a cleanup error, go to stderr. Cancellation can end it without a final record. Check the exit status. See [generator actions](/docs/modules/extensions/json#generator-actions).
 
 ## Who prints the result?
 
