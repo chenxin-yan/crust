@@ -11,6 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { startupBudget } from "../../../packages/crust/test/support/perf-budget";
 import { database } from "../examples/guide/contexts-setup";
+import { limits } from "../examples/guide/diagnostics";
 import { debug } from "../examples/guide/error-handling";
 import { audited, list } from "../examples/guide/extensions-provider-flags";
 import {
@@ -140,6 +141,10 @@ it("the audited confirmation example reads its Context only after a completed ru
 	expect(outcome.stderr).toContain("confirmation skipped with --yes");
 });
 
+it("the diagnostics example reads typed advice separately from the items", () => {
+	expect(limits).toEqual([2]);
+});
+
 it("the terminal I/O examples write bytes, answer for the terminal, and read stdin", async () => {
 	expect((await captureExecute(listExample, ["-0"], { raw: true })).stdout).toBe("a.txt\0b.txt\0");
 	expect((await captureExecute(statusExample, [])).stdout).toBe("api\trunning\nworker\tstopped\n");
@@ -215,7 +220,17 @@ it.each([
 		["deploy", "staging", "--json"],
 		0,
 		'{"target":"staging","release":"latest","dryRun":false}\n',
-		"Deploying latest to staging\nNext steps:\n  Watch the rollout:\n    my-cli status staging\n",
+		"Deploying latest to staging\n" +
+			JSON.stringify({
+				type: "diagnostic",
+				code: "NEXT_STEPS",
+				level: "notice",
+				message: "Next steps:\n  Watch the rollout:\n    my-cli status staging",
+				details: {
+					steps: [{ command: "my-cli status staging", description: "Watch the rollout" }],
+				},
+			}) +
+			"\n",
 	],
 	[["status", "prod"], 0, "prod: healthy\n", "build: done\nship: done\n"],
 	[

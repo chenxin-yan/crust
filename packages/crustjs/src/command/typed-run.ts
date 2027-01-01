@@ -1,6 +1,7 @@
 import type { JsonCompatible, JsonValue } from "@crustjs/utils/json";
 
 import type { ContextValue } from "../api/context.ts";
+import type { Diagnostic } from "../diagnostic.ts";
 import type {
 	ArgsDef,
 	FlagsDef,
@@ -88,6 +89,8 @@ type FailedEvents<Events extends ReadonlyArray<unknown> | undefined> = [Events] 
 export type RunOutcome<Result, Events extends ReadonlyArray<unknown> | undefined = undefined> = {
 	readonly stdout: string;
 	readonly stderr: string;
+	/** Advisories in reporting order, including those reported during cleanup. */
+	readonly diagnostics: ReadonlyArray<Diagnostic>;
 	/**
 	 * The exit code `execute()` would end with. A completed action's explicit code wins over
 	 * an `onResult` default, otherwise `0`. A handled invocation exits `0`. A failure uses the

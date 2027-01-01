@@ -45,11 +45,14 @@ The command or an ancestor must call `.extend(nextSteps())` for any command that
 
 ## Behavior
 
-After the invocation completes or fails, `nextSteps()` prints a `Next steps:` block to stderr as plain text, even under [`json()`](/docs/modules/extensions/json).
+After the invocation completes or fails, `nextSteps()` reports one `NEXT_STEPS` notice only if it can display at least one step. It prints a `Next steps:` block to stderr by default. With [`--json`](/docs/modules/extensions/json), stderr gets one diagnostic record. Its `details.steps` lists each displayed `command` string and optional `description`, in order.
+
+Only suggest commands that are safe to publish. Crust does not attach the invocation's argv, but values you pass to a step appear in its command line.
 
 - On a failure, `onError` steps come first, then the steps the action added before it failed. In `execute()`, the block follows the error message.
+- If every step is [skipped](#skipped-steps), only the `nextSteps():` notes appear on stderr. There is no `NEXT_STEPS` record.
 - Nothing is printed when there are no steps, or when a flag handler or `noAction` hook handled the invocation.
-- Under [`run()`](/docs/api/crust#runapp-path-input-options), the block is captured in `outcome.stderr`.
+- Under [`run()`](/docs/api/crust#runapp-path-input-options), the notice is captured in `outcome.diagnostics` and its rendered form in `outcome.stderr`.
 
 ### Command lines
 
@@ -57,7 +60,7 @@ Each step renders as shell-quoted argv (flags first, then positionals in declara
 
 ### Skipped steps
 
-Each definition is looked up in `nextSteps()`'s attached subtree by identity (`commandPathOf`) and printed as an absolute command line: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once in that subtree prints its shallowest path. Any definition outside that subtree, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result.
+Each definition is looked up in `nextSteps()`'s attached subtree by identity (`commandPathOf`) and printed as an absolute command line: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once in that subtree prints its shallowest path. Any definition outside that subtree, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result. If writing a note fails, `run()` still captures the valid steps in `outcome.diagnostics`.
 
 ## Limitations
 

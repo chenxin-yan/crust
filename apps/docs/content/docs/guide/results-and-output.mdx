@@ -29,6 +29,7 @@ The progress message stays on stderr, so it never becomes part of the answer. Pi
 | Write text or bytes directly                  | `stdout(text)` adds a newline. `stdout.write(chunk)` doesn't.                                                 |
 | Show live progress to people                  | `stderr(text)` or a [progress indicator](/docs/modules/progress). Writing to stderr doesn't fail the command. |
 | Send intermediate values to programs          | `yield` from an `async function*` action. `return` still gives the final answer.                              |
+| Give advice without changing the result       | Define a [diagnostic](/docs/guide/terminal-io#report-advice) and pass the record to `report()`.               |
 | Stop because the check couldn't run           | `throw` an actionable `Error`. Don't print it first.                                                          |
 | Return a result but signal a negative finding | Call `exitCode(1)` and return the result. The action continues after `exitCode()`.                            |
 

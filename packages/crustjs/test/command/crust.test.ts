@@ -3309,22 +3309,14 @@ describe("Extension onError hooks", () => {
 			const { seen, observer } = onErrorObserver();
 			const app = defineCommand("cli")
 				.extend(observer)
-				.flags({ old: { type: "boolean", deprecated: "Use --new." } })
 				.action(() => {});
-			let writes = 0;
-			// The deprecation warning is written after argv parsed and before dispatch has a context.
-			await executeApp(app, {
-				argv: ["--old", "--trace"],
-				io: {
-					stderr: {
-						write() {
-							if (writes++ === 0) {
-								throw thrown;
-							}
-						},
-					},
+			// Context replacements are read after parsing but before hooks get a context.
+			const provide = new Proxy([], {
+				get() {
+					throw thrown;
 				},
 			});
+			await executeApp(app, { argv: ["--trace"], provide, io: quiet });
 			expect(seen).toEqual([{ command: "cli", path: ["cli"], flags: {} }]);
 		});
 	});

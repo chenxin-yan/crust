@@ -7,6 +7,7 @@ import type {
 } from "../command/crust.ts";
 import { applyExtensions } from "../command/extension-runtime.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
+import type { Diagnostic } from "../diagnostic.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { flagRecordEntries, ownDefinition, toFlagsRecord } from "../parsing/spellings.ts";
@@ -406,6 +407,8 @@ export interface Renderer {
 	text: (chunk: string | Uint8Array) => void;
 	/** What the Command Action or a Context wrote to `stderr`, as `text` receives stdout's. Default: the invocation's stderr. */
 	diag: (chunk: string | Uint8Array) => void;
+	/** A reported advisory. Default: its message and a newline through diag. Rendering never changes status. */
+	diagnostic?(record: Diagnostic): void;
 	/**
 	 * The Command Action's awaited return value, after any `.result()` schema validated it, only
 	 * when the invocation ran an action that completed; called before `postRun`. A throw becomes

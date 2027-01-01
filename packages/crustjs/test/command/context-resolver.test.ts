@@ -13,6 +13,7 @@ const unused = (): never => {
 };
 const unusedOutput = Object.assign(() => unused(), {
 	write: unused,
+	lineEnded: true,
 	isTTY: false,
 	columns: undefined,
 });
@@ -20,6 +21,7 @@ const unusedIO: InvocationIO = {
 	stdin: { isTTY: false, text: unused, stream: unused },
 	stdout: unusedOutput,
 	stderr: unusedOutput,
+	report: unused,
 };
 
 /** A resolver with IO that must stay unused and a signal that never aborts. */

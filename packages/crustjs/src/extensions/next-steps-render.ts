@@ -4,6 +4,8 @@ import { isUrl } from "@crustjs/utils/url";
 
 import type { ExtensionContext } from "../api/extension.ts";
 import type { ArgSnapshot, CommandSnapshot, FlagSnapshot } from "../command/snapshot.ts";
+import { defineDiagnostic } from "../diagnostic.ts";
+import type { Diagnostic } from "../diagnostic.ts";
 import { checkNumber } from "../parsing/parser.ts";
 import type { RunInputValue } from "../types.ts";
 import type { NextStep } from "./next-steps.ts";
@@ -189,17 +191,30 @@ function stepArgv(
 	return [...names, ...options, ...(separator ? ["--"] : []), ...positionals];
 }
 
+type Advice = { command: string; description?: string };
+
+const nextSteps = defineDiagnostic("NEXT_STEPS", (steps: ReadonlyArray<Advice>) => ({
+	level: "notice",
+	message: [
+		"Next steps:",
+		...steps.map(({ command, description }) =>
+			description ? `  ${description}:\n    ${command}` : `  ${command}`,
+		),
+	].join("\n"),
+	details: { steps },
+}));
+
 /** {@link renderNextSteps}' result. */
 interface RenderedNextSteps {
 	/** One note per skipped step. */
 	readonly notes: ReadonlyArray<string>;
-	/** The `Next steps:` block; empty when no step fits. */
-	readonly text: string;
+	/** The explicitly suggested command lines, never the invocation's argv or raw input. */
+	readonly advice: Diagnostic | undefined;
 }
 
 /**
  * The `Next steps:` block for the steps whose command `root`'s application adds and
- * whose input fits it (`text` is empty when none do), and one note per skipped step.
+ * whose input fits it, and one note per skipped step.
  */
 export function renderNextSteps(
 	root: CommandSnapshot,
@@ -207,12 +222,12 @@ export function renderNextSteps(
 	commandPathOf: ExtensionContext["commandPathOf"],
 ): RenderedNextSteps {
 	const notes: Array<string> = [];
-	const lines: Array<string> = [];
-	const print = (line: string, description: string | undefined) =>
-		lines.push(...(description ? [`  ${description}:`, `    ${line}`] : [`  ${line}`]));
+	const advice: Array<Advice> = [];
+	const add = (command: string, description: string | undefined) =>
+		advice.push(description ? { command, description } : { command });
 	for (const step of steps) {
 		if (typeof step.command === "string") {
-			print(step.command, step.description);
+			add(step.command, step.description);
 			continue;
 		}
 		let path: ReadonlyArray<string> | undefined;
@@ -228,7 +243,7 @@ export function renderNextSteps(
 			notes.push(`skipped "${name}": ${error instanceof Error ? error.message : String(error)}`);
 			continue;
 		}
-		print([root.meta.name, ...argv].map(shellQuote).join(" "), step.description);
+		add([root.meta.name, ...argv].map(shellQuote).join(" "), step.description);
 	}
-	return { notes, text: lines.length > 0 ? ["Next steps:", ...lines].join("\n") : "" };
+	return { notes, advice: advice.length ? nextSteps(advice) : undefined };
 }

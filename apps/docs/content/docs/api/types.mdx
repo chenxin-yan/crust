@@ -311,7 +311,7 @@ Crust copies JSON input before hooks see it. The action receives that copy unles
 
 ### `RunOutcome<Result, Events>`
 
-The inferred return value of `run()`. Every branch carries readonly captured `stdout` and `stderr`, and the `exitCode` that `execute()` would end with for the same invocation (see [exit status](/docs/guide/error-handling#exit-status); a cancelled `run()` reports `130`). Narrow `status` before reading its branch-specific field:
+The inferred return value of `run()`. Every branch carries captured `stdout`, `stderr`, a readonly `diagnostics` array, and the `exitCode` that `execute()` would end with for the same invocation (see [exit status](/docs/guide/error-handling#exit-status); a cancelled `run()` reports `130`). Narrow `status` before reading its branch-specific field:
 
 - `completed`: the `result`: the awaited output of the command's [`.result()`](/docs/api/crust#resultschema) schema, or else the action's awaited return value (an async generator's `return` value).
 - `handled`: the handling Extension id, `by`.
@@ -331,7 +331,7 @@ For parser integrations and tooling. `ParseResult<A, F>` is the syntax-parsed in
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationIO" />
 
-The same streams are passed to the Command Action, every Context setup, and every Extension hook in the invocation; Extension hooks write past the [`Renderer`](#renderer). See [Terminal I/O](/docs/guide/terminal-io).
+The Command Action, Context setups and Extension hooks with I/O receive `report(record)` alongside the streams. It takes a `Diagnostic` from [`defineDiagnostic`](/docs/api/crust#definediagnosticcode-make). Extension stream writes bypass the [Renderer](#renderer), but reports do not. See [Terminal I/O](/docs/guide/terminal-io#report-advice).
 
 ### `OutputStream`
 
@@ -631,6 +631,8 @@ Hints from every active Extension on the path are kept, in inner-to-outer (then 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
 A root-only Extension can select a [renderer](/docs/guide/extensions#renderers) for action and Context output. Crust buffers their writes until selection finishes. Extension writes bypass it.
+
+Reports from Extension hooks still go through the renderer. Crust queues reports, including command-line deprecations, alongside buffered writes. Implement `diagnostic(record)` to present structured advice. If omitted or if it throws synchronously, Crust tries `diag` with the message and a newline. Keep both callbacks synchronous: Crust does not await or retry rejected promises. A failure to present advice does not change the invocation’s status.
 
 A renderer's `error` takes precedence over `onError` printers, including for routing and syntax failures. [Cancellation](/docs/api/errors#cancellation) skips both. Omitted methods use Core defaults. Exit codes do not change.
 

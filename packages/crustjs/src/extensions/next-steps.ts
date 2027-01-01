@@ -93,10 +93,6 @@ const nextStepsContext = /* @__PURE__ */ (() =>
 		return next;
 	}))();
 
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Provides the `nextSteps` Context and, after an invocation completes or fails,
  * prints a `Next steps:` block to stderr: on failure the `onError` steps first,
@@ -126,13 +122,21 @@ export const nextSteps: ExtensionFactory<
 				if (outcome.status === "handled") {
 					return;
 				}
+				const writeNote = (reason: unknown, prefix = "") => {
+					try {
+						const message = reason instanceof Error ? reason.message : String(reason);
+						context.stderr(`nextSteps(): ${prefix}${message}`);
+					} catch {
+						// A failed note must not prevent capture of the remaining steps.
+					}
+				};
 				try {
 					const steps: Array<NextStep> = [];
 					if (outcome.status === "failed" && options.onError) {
 						try {
 							steps.push(...(options.onError(outcome.error) ?? []));
 						} catch (error) {
-							context.stderr(`nextSteps(): onError: ${errorMessage(error)}`);
+							writeNote(error, "onError: ");
 						}
 					}
 					steps.push(...(addedSteps.get(await context.ctx.nextSteps) ?? []));
@@ -140,23 +144,19 @@ export const nextSteps: ExtensionFactory<
 						return;
 					}
 					const { renderNextSteps } = await import("./next-steps-render.ts");
-					const { notes, text } = renderNextSteps(
+					const { notes, advice } = renderNextSteps(
 						context.rootCommand,
 						steps,
 						context.commandPathOf,
 					);
 					for (const note of notes) {
-						context.stderr(`nextSteps(): ${note}`);
+						writeNote(note);
 					}
-					if (text) {
-						context.stderr(text);
+					if (advice) {
+						context.report(advice);
 					}
 				} catch (error) {
-					try {
-						context.stderr(`nextSteps(): ${errorMessage(error)}`);
-					} catch {
-						// The report itself may fail (e.g. a throwing stderr sink); it must not escape either.
-					}
+					writeNote(error);
 				}
 			}),
 	))();

@@ -26,11 +26,13 @@ import { prompts } from "crustjs/extensions/prompts";
 defineCommand("acme").extend(prompts())${FLAG};
 `;
 
-const RESULTS = `import { defineCommand, defineExtension, run, type ResultDecision } from "crustjs";
+const RESULTS = `import { defineCommand, defineDiagnostic, defineExtension, run, type ResultDecision } from "crustjs";
 import { json } from "crustjs/extensions";
 
+const strict = defineDiagnostic("STRICT", () => ({ level: "notice", message: "Strict checks" }));
 const checks = defineExtension("acme:checks")
   .flags({ strict: { type: "boolean" } })
+  .preRun(({ flags, report }) => { if (flags.strict) report(strict()); })
   .onResult((value, { flags }): ResultDecision | undefined => {
     if (value !== "changed" || !flags.strict) return undefined;
     return { exitCode: 1, print: () => "Changes detected" };
@@ -38,6 +40,29 @@ const checks = defineExtension("acme:checks")
 
 const app = defineCommand("check").extend(checks, json()).action(() => "changed");
 console.log(JSON.stringify(await run(app, [], { flags: { strict: true, json: true } })));
+`;
+
+const REJECTIONS = `import { defineCommand, defineDiagnostic, defineExtension, run } from "crustjs";
+
+const ready = defineDiagnostic("READY", () => ({ level: "notice", message: "Ready" }));
+const direct = defineCommand("direct").action(({ stdout, report }) => {
+  stdout("result");
+  report(ready());
+});
+const captured = await run(direct, [], {}, {
+  async stdout() { throw new Error("stdout closed"); },
+  async stderr() { throw new Error("stderr closed"); },
+});
+console.log(captured.status, captured.exitCode, captured.diagnostics.length);
+for (const fallback of [false, true]) {
+  const view = defineExtension("view", { scope: "root" }).renderer(() => ({
+    text() {},
+    async diag() { throw new Error("fallback failed"); },
+    ...(fallback ? null : { async diagnostic() { throw new Error("diagnostic failed"); } }),
+  }));
+  const result = await run(defineCommand("app").extend(view).action(({ report }) => report(ready())), []);
+  console.log(result.status, result.exitCode, result.diagnostics.length);
+}
 `;
 
 let fixtureDir: string;
@@ -68,6 +93,7 @@ beforeAll(() => {
 		"root-only": ROOT_ONLY,
 		prompts: PROMPTS,
 		results: RESULTS,
+		rejections: REJECTIONS,
 	})) {
 		writeFileSync(join(fixtureDir, `${file}.ts`), source);
 		writeFileSync(
@@ -99,12 +125,23 @@ it("lets an external Extension decide status without taking over JSON", () => {
 	});
 	expect(result.status, result.stderr).toBe(0);
 	expect(JSON.parse(result.stdout)).toEqual({
+		diagnostics: [{ code: "STRICT", level: "notice", message: "Strict checks" }],
 		status: "completed",
 		result: "changed",
 		exitCode: 1,
 		stdout: '"changed"\n',
-		stderr: "",
+		stderr: '{"type":"diagnostic","code":"STRICT","level":"notice","message":"Strict checks"}\n',
 	});
+});
+
+it("keeps a host alive when a live observer, diagnostic renderer or fallback rejects", () => {
+	const result = spawnSync(process.execPath, ["--unhandled-rejections=strict", "rejections.ts"], {
+		cwd: fixtureDir,
+		timeout: 30_000,
+		encoding: "utf8",
+	});
+	expect(result.status, result.stderr).toBe(0);
+	expect(result.stdout).toBe("completed 0 1\n".repeat(3));
 });
 
 it("accepts a `prompt` key once crustjs/extensions/prompts is imported", () => {

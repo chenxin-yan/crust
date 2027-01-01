@@ -9,7 +9,7 @@ Start with one invocation. Decide what the caller passes, what a script can read
 
 Keep command definitions importable. Tests, help and build tools need the tree without starting the CLI. Chain the returned builders and call `await execute(app)` from `crustjs` once in the executable entry.
 
-Return data from `.action()` and format it in `.print()`. That gives typed callers and `--json` the same result without parsing human text. Send diagnostics to `stderr` so pipes stay clean.
+Return data from `.action()` and format it in `.print()`. That gives typed callers and `--json` the same result without parsing human text. Use `stderr` for progress and [`report`](references/io.md) for structured advice.
 
 ```ts
 import { defineCommand } from "crustjs";

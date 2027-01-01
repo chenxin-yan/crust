@@ -620,6 +620,7 @@ describe("json", () => {
 			expect(await captureExecute(app, ["--json"])).toEqual(expected);
 			expect(await run(app, [], { flags: { json: true } })).toEqual({
 				...expected,
+				diagnostics: [],
 				status: "completed",
 				result: { id: 7 },
 			});
@@ -711,6 +712,31 @@ describe("json", () => {
 			});
 		});
 
+		it("starts result and error records on new lines after direct hook writes", async () => {
+			const app = defineCommand("app").extend(
+				json(),
+				defineExtension("partial")
+					.preRun(({ stdout }) => stdout.write("header"))
+					.onError((_, { stderr }) => {
+						stderr.write("footer");
+					}),
+			);
+			expect(
+				(
+					await captureExecute(
+						app.action(() => 42),
+						["--json"],
+					)
+				).stdout,
+			).toBe("header\n42\n");
+			const failed = app.action(() => {
+				throw new Error("failed");
+			});
+			expect((await captureExecute(failed, ["--json"])).stderr).toBe(
+				'footer\n{"message":"failed"}\n',
+			);
+		});
+
 		it("does not retry a failed result write through the printer", async () => {
 			const print = vi.fn(() => "RESPONSE-BODY");
 			const app = defineCommand("app")
@@ -780,6 +806,7 @@ describe("json", () => {
 			});
 
 			expect(await run(app, [], { flags: { json: true } })).toEqual({
+				diagnostics: [],
 				status: "failed",
 				error: failure,
 				exitCode: 1,
@@ -1114,6 +1141,7 @@ describe("json", () => {
 				});
 
 			expect(await run(app, [], { flags: { json: true } })).toEqual({
+				diagnostics: [],
 				status: "failed",
 				error: failure,
 				exitCode: 1,
@@ -1127,6 +1155,7 @@ describe("json", () => {
 	it("captures the result on stdout under run() and leaves failures to outcome.error", async () => {
 		const ok = appReturning(() => [1, 2]);
 		expect(await run(ok, [], { flags: { json: true } })).toEqual({
+			diagnostics: [],
 			status: "completed",
 			result: [1, 2],
 			exitCode: 0,
@@ -1139,6 +1168,7 @@ describe("json", () => {
 			throw failure;
 		});
 		expect(await run(failing, [], { flags: { json: true } })).toEqual({
+			diagnostics: [],
 			status: "failed",
 			error: failure,
 			exitCode: 2,

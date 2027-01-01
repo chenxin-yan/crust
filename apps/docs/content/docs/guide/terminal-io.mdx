@@ -9,7 +9,7 @@ Write data on stdout and diagnostics on stderr, so a pipe receives only the data
 
 Write direct output with `stdout()`. If both people and scripts need the result, [return the data and format it with `.print()`](/docs/guide/results-and-output).
 
-Send diagnostics to `stderr()` or a [logger](/docs/modules/log). Use [progress indicators](/docs/modules/progress) for long tasks.
+Use `stderr()` or a [progress indicator](/docs/modules/progress) for live status. Use [structured diagnostics](#report-advice) for advice callers can act on. A [logger](/docs/modules/log) controls its own levels and destinations; Crust does not copy logs into diagnostics.
 
 ## Write output
 
@@ -18,6 +18,20 @@ Send diagnostics to `stderr()` or a [logger](/docs/modules/log). Use [progress i
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
 `stderr(text)` and `stderr.write(chunk)` work the same way. Outside Windows, when the reader of stdout goes away (as in `app | head -1`), the next write cancels the run with exit code 141; other stdout write failures exit 1. See [Cancellation](/docs/guide/error-handling#cancellation).
+
+## Report advice
+
+Return the facts a program needs, such as whether a page is complete. Use `report()` to explain a limit without changing the result:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#report</include>
+
+`report` comes from the outer action argument, alongside `stderr`, not from the `ctx` dependency bag. It also works in Context setups and Extension hooks with I/O. By default the message goes to stderr. With [`--json`](/docs/modules/extensions/json#behavior), stderr gets a diagnostic record. Neither changes the result or exit code.
+
+With [`run()`](/docs/api/crust#runapp-path-input-options), read the records directly. The definition's `.is()` narrows the details, so `limits` is a `number[]` containing `2`:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#inspect</include>
+
+Publish only safe messages and [details](/docs/api/crust#definediagnosticcode-make). Never include credentials, raw command lines or error causes.
 
 ## Ask about the terminal
 

@@ -4,7 +4,7 @@ import { errorCode, stringifyJsonValue } from "@crustjs/utils/json";
 import { defineExtension } from "../api/extension.ts";
 import type { ExtensionFactory } from "../api/extension.ts";
 import { CrustError } from "../errors.ts";
-import type { NoKeys } from "../types.ts";
+import type { NoKeys, OutputStream } from "../types.ts";
 
 const JSON_OUTPUT = "crust:json";
 
@@ -43,6 +43,11 @@ function serialize(value: unknown, what: string): string {
 		const reason = error instanceof Error ? ` (${error.message})` : "";
 		throw new Error(`--json: ${what} is not JSON data${reason}.`, { cause: error });
 	}
+}
+
+/** Include direct hook writes in framing, not just the chunks routed through this Renderer. */
+function writeLine(stream: OutputStream, text: string): void {
+	stream(stream.lineEnded ? text : `\n${text}`);
 }
 
 /** One NDJSON line of a generator action's stream. */
@@ -86,41 +91,33 @@ export const json: ExtensionFactory<
 				// result line is out, a later failure goes to stderr so stdout keeps exactly one final line.
 				let streaming = false;
 				let ended = false;
-				let lineEnded = true;
-				const diagnostic = (chunk: string | Uint8Array) => {
-					if (chunk.length) {
-						lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
-						ctx.stderr.write(chunk);
-					}
-				};
-				const writeRecord = (data: unknown) => {
-					ctx.stderr(`${lineEnded ? "" : "\n"}${JSON.stringify(data)}`);
-					lineEnded = true;
-				};
+				const writeRecord = (data: unknown) => writeLine(ctx.stderr, JSON.stringify(data));
 				return {
 					interactive: false,
-					text: diagnostic,
-					diag: diagnostic,
+					text: ctx.stderr.write,
+					diag: ctx.stderr.write,
+					diagnostic: ({ code, level, message, details }) =>
+						writeRecord({ type: "diagnostic", code, level, message, details }),
 					stream() {
 						streaming = true;
 					},
-					event: (value) => ctx.stdout(line("event", serialize(value, "an event"))),
+					event: (value) => writeLine(ctx.stdout, line("event", serialize(value, "an event"))),
 					result(value) {
 						if (value === undefined) {
 							// The stream still ends with one result line; an `undefined` result has no `data`.
 							if (streaming) {
-								ctx.stdout('{"type":"result"}');
+								writeLine(ctx.stdout, '{"type":"result"}');
 							}
 						} else {
 							const data = serialize(value, "the command result");
-							ctx.stdout(streaming ? line("result", data) : data);
+							writeLine(ctx.stdout, streaming ? line("result", data) : data);
 						}
 						ended = streaming;
 					},
 					error(error) {
 						const data = errorData(error);
 						if (streaming && !ended) {
-							ctx.stdout(JSON.stringify({ type: "error", error: data }));
+							writeLine(ctx.stdout, JSON.stringify({ type: "error", error: data }));
 						} else {
 							writeRecord(data);
 						}

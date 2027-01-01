@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { help } from "../../src/extensions/help.ts";
+import { json } from "../../src/extensions/json.ts";
 import { nextSteps } from "../../src/extensions/next-steps.ts";
 import type { NextStepsOptions } from "../../src/extensions/next-steps.ts";
 import {
@@ -774,6 +775,40 @@ describe("nextSteps", () => {
 		const omitted = {};
 		expect(seen).toEqual([omitted, { constructor: "x" }]);
 	});
+
+	it.each([false, true])(
+		"captures valid steps if a skip note fails (json: %s)",
+		async (structured) => {
+			const app = defineCommand("app")
+				.extend(nextSteps(), json())
+				.use(nextSteps)
+				.action(async ({ ctx }) => {
+					const next = await ctx.nextSteps;
+					next.add(defineCommand("missing"));
+					next.add("app status");
+					return 42;
+				});
+			const outcome = await runApp(
+				app,
+				[],
+				{ flags: { json: structured } },
+				{
+					stderr(chunk) {
+						if (typeof chunk === "string" && chunk.startsWith("nextSteps():")) {
+							throw new Error("observer failed");
+						}
+					},
+				},
+			);
+			expect(outcome).toMatchObject({
+				status: "completed",
+				result: 42,
+				diagnostics: [{ code: "NEXT_STEPS", details: { steps: [{ command: "app status" }] } }],
+			});
+			expect(outcome.stderr).toContain('skipped "missing"');
+			expect(outcome.stderr).toContain(structured ? '"code":"NEXT_STEPS"' : "Next steps:");
+		},
+	);
 
 	it("keeps a completed result when writing to stderr throws", async () => {
 		const outcome = await runApp(

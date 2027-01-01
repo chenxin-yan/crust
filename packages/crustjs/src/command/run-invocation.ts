@@ -1,5 +1,6 @@
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 
+import type { Diagnostic } from "../diagnostic.ts";
 import { parseStructured } from "../parsing/structured.ts";
 import type { InvocationIO, InvocationOptions, RunInputPayload } from "../types.ts";
 import type {
@@ -15,7 +16,7 @@ import { failureStatus } from "./failure-status.ts";
 import type { FailureStatus } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
 import type { RootBuilder } from "./invocation.ts";
-import { inputStream, outputStream } from "./io.ts";
+import { ignoreRejection, inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
 	CheckedRunInput,
@@ -209,6 +210,7 @@ async function runInvocation(
 ): Promise<ShapeRunOutcome<CommandShape>> {
 	const stdout: Array<Buffer> = [];
 	const stderr: Array<Buffer> = [];
+	const diagnostics: Array<Diagnostic> = [];
 	let events: Array<unknown> | undefined;
 	const stream: ActionEventStream = {
 		onEvent: options?.onEvent,
@@ -221,6 +223,8 @@ async function runInvocation(
 		...(events && { events: Object.freeze(events) }),
 		stdout: capturedText(stdout),
 		stderr: capturedText(stderr),
+		// A callback can outlive the invocation. Freeze the outcome, not its writer's buffer.
+		diagnostics: Object.freeze([...diagnostics]),
 	});
 	let failed: FailureStatus | undefined;
 	try {
@@ -228,7 +232,7 @@ async function runInvocation(
 		// Keep the same per-invocation callback snapshot semantics as execute.
 		const { signal = new AbortController().signal, stdin: given, ...live } = options ?? {};
 		// Captured output is no terminal; input is only what the caller passed, never the process's.
-		const resolvedIO: InvocationIO = {
+		const resolvedIO: Omit<InvocationIO, "report"> = {
 			stdin: inputStream(
 				(async function* () {
 					if (given !== undefined) {
@@ -237,18 +241,16 @@ async function runInvocation(
 				})(),
 				signal,
 			).stdin,
-			stdout: outputStream({
-				write(chunk) {
-					stdout.push(Buffer.from(chunk));
-					live.stdout?.(chunk);
-				},
-			}),
-			stderr: outputStream({
-				write(chunk) {
-					stderr.push(Buffer.from(chunk));
-					live.stderr?.(chunk);
-				},
-			}),
+			stdout: outputStream(
+				{ write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+				undefined,
+				(chunk) => ignoreRejection(live.stdout?.(chunk)),
+			),
+			stderr: outputStream(
+				{ write: (chunk) => void stderr.push(Buffer.from(chunk)) },
+				undefined,
+				(chunk) => ignoreRejection(live.stderr?.(chunk)),
+			),
 		};
 		const outcome = await withAmbientTerminalIO(
 			{ stdout: resolvedIO.stdout, stderr: resolvedIO.stderr, interactive: false },
@@ -258,7 +260,7 @@ async function runInvocation(
 				return await dispatch(
 					{ resolved },
 					prepared,
-					prepared.createOutput(resolvedIO),
+					prepared.createOutput(resolvedIO, diagnostics),
 					signal,
 					stream,
 					options?.provide,

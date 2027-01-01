@@ -119,7 +119,14 @@ async function callCommandTool(
 		input = parseCommandInput(command, values);
 	} catch (error) {
 		// Input shaping failures (bad URL, non-JSON value) surface like action failures.
-		return toolResultFromOutcome({ status: "failed", error, exitCode: 2, stdout: "", stderr: "" });
+		return toolResultFromOutcome({
+			status: "failed",
+			error,
+			exitCode: 2,
+			stdout: "",
+			stderr: "",
+			diagnostics: [],
+		});
 	}
 	const { signal, notify, _meta: meta } = ctx.mcpReq;
 	const progressToken = meta?.progressToken;

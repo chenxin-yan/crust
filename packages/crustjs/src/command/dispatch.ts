@@ -13,19 +13,14 @@ import type {
 	ParsedCommandArgv,
 	ResultDecision,
 } from "../api/extension.ts";
+import { Diagnostic } from "../diagnostic.ts";
 import { CrustError } from "../errors.ts";
 import type { CaughtError } from "../errors.ts";
 import { parseArgs, validateParsed } from "../parsing/parser.ts";
 import type { ArgvParseResult } from "../parsing/parser.ts";
 import { applyOutputSchema, applySchemas } from "../parsing/schema.ts";
 import { flagEntries, flagsMayDeclare } from "../parsing/spellings.ts";
-import type {
-	Awaitable,
-	ExecuteOptions,
-	InvocationIO,
-	OutputStream,
-	ParsedFlagValue,
-} from "../types.ts";
+import type { Awaitable, ExecuteOptions, InvocationIO, ParsedFlagValue } from "../types.ts";
 import { createContextResolver } from "./context-resolver.ts";
 import type { ContextResolver } from "./context-resolver.ts";
 import type { AnyCommandDefinition, CrustCommandContext } from "./crust.ts";
@@ -185,12 +180,23 @@ export interface ActionEventStream {
 }
 
 /** One stderr warning for each deprecated command on the route and each deprecated flag argv gave. */
-function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: OutputStream): void {
+function warnDeprecated(
+	route: CommandRoute,
+	parsed: ArgvParseResult,
+	report: InvocationIO["report"],
+): void {
 	for (const [index, node] of route.commands.entries()) {
 		const { deprecated } = node.meta;
 		if (deprecated !== undefined) {
-			stderr(
-				`Warning: command "${route.commandPath.slice(0, index + 1).join(" ")}" is deprecated. ${deprecated}`,
+			const command = route.commandPath.slice(0, index + 1).join(" ");
+			report(
+				new Diagnostic(
+					warnDeprecated,
+					"DEPRECATED_COMMAND",
+					"warning",
+					`Warning: command "${command}" is deprecated. ${deprecated}`,
+					Object.freeze({ command }),
+				),
 			);
 		}
 	}
@@ -209,7 +215,16 @@ function warnDeprecated(route: CommandRoute, parsed: ArgvParseResult, stderr: Ou
 				: undefined;
 		const deprecated = member === undefined ? def.deprecated : def.flags?.[member]?.deprecated;
 		if (deprecated !== undefined) {
-			stderr(`Warning: flag "--${member ?? name}" is deprecated. ${deprecated}`);
+			const flag = member ?? name;
+			report(
+				new Diagnostic(
+					warnDeprecated,
+					"DEPRECATED_FLAG",
+					"warning",
+					`Warning: flag "--${flag}" is deprecated. ${deprecated}`,
+					Object.freeze({ flag }),
+				),
+			);
 		}
 	}
 }
@@ -274,7 +289,7 @@ async function dispatchIn(
 	const resolvedNode = route.command;
 	const plan = resolvedNode.plan;
 	if ("argv" in input) {
-		warnDeprecated(route, parsed, output.io.stderr);
+		warnDeprecated(route, parsed, output.io.report);
 	}
 	// An explicit zero also takes precedence over an Extension's default.
 	let actionExitCode: number | undefined;
@@ -325,9 +340,7 @@ async function dispatchIn(
 				get rootCommand() {
 					return snapshots.rootCommand();
 				},
-				stdin: output.routed.stdin,
-				stdout: output.routed.stdout,
-				stderr: output.routed.stderr,
+				...output.routed,
 				exitCode: (code: number) => {
 					actionExitCode = checkedExitCode(code, "action");
 				},
@@ -665,9 +678,7 @@ export function createHookContexts(
 			let ctx = cache.get(owner);
 			if (!ctx) {
 				ctx = create(owner, {
-					stdin: output.io.stdin,
-					stdout: output.io.stdout,
-					stderr: output.io.stderr,
+					...output.io,
 					defer(cleanup: () => void | PromiseLike<void>) {
 						if (!contexts.defer) {
 							throw new CrustError(
