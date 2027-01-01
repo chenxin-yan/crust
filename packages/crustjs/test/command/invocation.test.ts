@@ -1140,7 +1140,7 @@ describe("Invocation pipeline — streams", () => {
 
 	it("passes Renderers each chunk as it was written", async () => {
 		const chunks: Array<unknown> = [];
-		const render = defineExtension("render").renderer(() => ({
+		const render = defineExtension("render", { scope: "root" }).renderer(() => ({
 			text: (chunk) => void chunks.push(chunk),
 			diag: (chunk) => void chunks.push(chunk),
 		}));

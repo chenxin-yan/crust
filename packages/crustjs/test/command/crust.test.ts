@@ -2297,9 +2297,11 @@ function brokenSetup(failure: unknown = new Error("setup failed")) {
 		});
 }
 
-const silentRenderer = (name: string) => defineExtension(name).renderer(() => undefined);
+const silentRenderer = (name: string) =>
+	defineExtension(name, { scope: "root" }).renderer(() => undefined);
 
 describe("Extension renderer", () => {
+	const output = defineExtension("render", { scope: "root" });
 	let originalExitCode: number | string | null | undefined;
 
 	beforeEach(() => {
@@ -2313,7 +2315,7 @@ describe("Extension renderer", () => {
 	it("routes action and Context output and the result through the renderer, but not the Extension's own output", async () => {
 		const lines: Array<string> = [];
 		const logger = defineContext("logger").setup(({ stderr }) => stderr);
-		const render = defineExtension("render")
+		const render = output
 			.renderer(() => tagging(lines))
 			.preRun((ctx) => ctx.stdout("preRun"))
 			.postRun((ctx, outcome) => ctx.stderr(`postRun:${outcome.status}`));
@@ -2355,7 +2357,7 @@ describe("Extension renderer", () => {
 			});
 		let configured = false;
 		const seen: Array<boolean> = [];
-		const render = defineExtension("render")
+		const render = output
 			.setup(() => void (configured = true))
 			.renderer(() => (seen.push(configured), tagging(lines)));
 		// The selector runs after every setup, so `.extend()` order doesn't matter.
@@ -2379,16 +2381,14 @@ describe("Extension renderer", () => {
 
 	it("keeps the default for an undefined selection and for omitted members", async () => {
 		const lines: Array<string> = [];
-		const render = defineExtension("render")
-			.flags({ tagged: { type: "boolean" } })
-			.renderer((ctx) =>
-				ctx.flags.tagged === true
-					? {
-							text: (chunk) => void lines.push(`text:${String(chunk).trimEnd()}`),
-							diag: (chunk) => void lines.push(`diag:${String(chunk).trimEnd()}`),
-						}
-					: undefined,
-			);
+		const render = output.flags({ tagged: { type: "boolean" } }).renderer((ctx) =>
+			ctx.flags.tagged === true
+				? {
+						text: (chunk) => void lines.push(`text:${String(chunk).trimEnd()}`),
+						diag: (chunk) => void lines.push(`diag:${String(chunk).trimEnd()}`),
+					}
+				: undefined,
+		);
 		const app = defineCommand("cli")
 			.extend(render)
 			.action(({ stdout }) => {
@@ -2405,7 +2405,7 @@ describe("Extension renderer", () => {
 
 	it("routes a setup failure, and the output waiting for it, through the renderer an argv flag selected", async () => {
 		const lines: Array<string> = [];
-		const render = defineExtension("render")
+		const render = output
 			.flags({ tagged: { type: "boolean" } })
 			.renderer((ctx) => (ctx.flags.tagged === true ? tagging(lines) : undefined))
 			.onError(() => void lines.push("onError"));
@@ -2433,7 +2433,7 @@ describe("Extension renderer", () => {
 			},
 		]) {
 			lines.length = 0;
-			const render = defineExtension("render").renderer(select);
+			const render = output.renderer(select);
 			const app = defineCommand("cli")
 				.extend(render, brokenSetup())
 				.action(() => {});
@@ -2445,7 +2445,7 @@ describe("Extension renderer", () => {
 	it("keeps a setup failure when flushing waiting output through the renderer throws", async () => {
 		const lines: Array<string> = [];
 		const seen: Array<string> = [];
-		const render = defineExtension("render")
+		const render = output
 			.renderer(() => ({
 				...tagging(lines),
 				text() {
@@ -2517,7 +2517,7 @@ describe("Extension renderer", () => {
 			.setup(async ({ ctx }) => {
 				await ctx.logger;
 			});
-		const render = defineExtension("render").renderer(() => tagging(lines));
+		const render = output.renderer(() => tagging(lines));
 		const app = defineCommand("cli")
 			.extend(render, early)
 			.action(() => {});
@@ -2530,7 +2530,7 @@ describe("Extension renderer", () => {
 		const lines: Array<string> = [];
 		const seen: Array<unknown> = [];
 		let broken = false;
-		const render = defineExtension("render")
+		const render = output
 			.globalFlags({ tagged: { type: "boolean" } })
 			.renderer((ctx) => {
 				seen.push(ctx.flags.tagged);
@@ -2561,9 +2561,7 @@ describe("Extension renderer", () => {
 
 	it("does not select the renderer for a failure before dispatch that is not a routing or argv failure", async () => {
 		const lines: Array<string> = [];
-		const render = defineExtension("render")
-			.flags({ tagged: { type: "boolean" } })
-			.renderer(() => tagging(lines));
+		const render = output.flags({ tagged: { type: "boolean" } }).renderer(() => tagging(lines));
 		const db = defineContext("db")
 			.flags({ url: { type: "string" } })
 			.setup(() => 1);
@@ -2596,7 +2594,7 @@ describe("Extension renderer", () => {
 			},
 		]) {
 			lines.length = 0;
-			const failingRender = defineExtension("render").renderer(select);
+			const failingRender = output.renderer(select);
 			const app = defineCommand("cli")
 				.extend(failingRender)
 				.action(() => {});
@@ -2611,7 +2609,7 @@ describe("Extension renderer", () => {
 			stdout("logger:setup");
 			return stdout;
 		});
-		const render = defineExtension("render")
+		const render = output
 			.provide(logger())
 			.use(logger)
 			.setup(async ({ ctx }) => {
@@ -2645,7 +2643,7 @@ describe("Extension renderer", () => {
 			}
 			return () => ctx.stderr(`claimed:${messageOf(error)}`);
 		});
-		const render = defineExtension("render").renderer(() => tagging(lines));
+		const render = output.renderer(() => tagging(lines));
 		const app = defineCommand("cli")
 			.extend(presenter, render)
 			.action(() => {
@@ -2665,7 +2663,7 @@ describe("Extension renderer", () => {
 
 		// A renderer without `error` leaves the failure to the function returned.
 		lines.length = 0;
-		const plain = defineExtension("render").renderer(() => ({
+		const plain = output.renderer(() => ({
 			text: (chunk) => void lines.push(`text:${String(chunk)}`),
 			diag: (chunk) => void lines.push(`diag:${String(chunk)}`),
 		}));
@@ -2680,7 +2678,7 @@ describe("Extension renderer", () => {
 
 	it("calls error for postRun and cleanup failures after a successful action", async () => {
 		const lines: Array<string> = [];
-		const render = defineExtension("render").renderer(() => tagging(lines));
+		const render = output.renderer(() => tagging(lines));
 		const late = defineExtension("late").postRun(() => {
 			throw new Error("postRun failed");
 		});
@@ -2706,7 +2704,7 @@ describe("Extension renderer", () => {
 	it("calls cleanup once per disposal failure after a rendered failure, else writes Core's lines", async () => {
 		const lines: Array<string> = [];
 		let cleanup: ((error: unknown) => void) | undefined;
-		const render = defineExtension("render").renderer(() => ({
+		const render = output.renderer(() => ({
 			...tagging(lines),
 			...(cleanup && { cleanup }),
 		}));
@@ -2752,7 +2750,7 @@ describe("Extension renderer", () => {
 
 	it("falls back to Core's rendering when error throws, and stays silent on cancellation", async () => {
 		const lines: Array<string> = [];
-		const render = defineExtension("render").renderer(() => ({
+		const render = output.renderer(() => ({
 			...tagging(lines),
 			error() {
 				throw new Error("renderer broke");
@@ -2768,7 +2766,7 @@ describe("Extension renderer", () => {
 
 		lines.length = 0;
 		const cancelled = defineCommand("cli")
-			.extend(defineExtension("render").renderer(() => tagging(lines)))
+			.extend(output.renderer(() => tagging(lines)))
 			.action(() => {
 				throw new DOMException("stop", "AbortError");
 			});
@@ -2779,7 +2777,7 @@ describe("Extension renderer", () => {
 	it("calls result only for a completed action, and a throwing result fails the invocation", async () => {
 		const lines: Array<string> = [];
 		const outcomes: Array<string> = [];
-		const render = defineExtension("render")
+		const render = output
 			.globalFlags({ info: { type: "boolean" } })
 			.handle("info", (ctx) => ctx.stdout("info"))
 			.renderer(() => ({

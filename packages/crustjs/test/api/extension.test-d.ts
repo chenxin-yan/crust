@@ -40,7 +40,7 @@ function _infersFlagsDependenciesProvidersAndCommandsThroughTheChain() {
 	> = logging;
 }
 
-function _subtreeScope(scope: "root" | "subtree") {
+function _subtreeScope() {
 	type Policy = Extension<NoKeys, [], NoKeys, [], never, NoKeys, NoKeys, "policy", "subtree">;
 	const _default: Policy = defineExtension("policy");
 	const _explicit: Policy = defineExtension("policy", { scope: "subtree" });
@@ -56,8 +56,6 @@ function _subtreeScope(scope: "root" | "subtree") {
 		"policy",
 		"subtree"
 	> = defineExtension("policy").factory((e) => e);
-	// @ts-expect-error -- dynamic options do not guarantee subtree placement
-	const _dynamic: Policy = defineExtension("policy", { scope });
 }
 
 function _metadataRequirements() {
@@ -352,7 +350,7 @@ function _conditionalFactoryDependencies() {
 function _positionalCallbacks() {
 	const ID = "test:positions";
 	const logger = defineContext("logger").setup(() => "logger");
-	defineExtension(ID)
+	defineExtension(ID, { scope: "root" })
 		.preRun(({ ctx, flags }) => {
 			// @ts-expect-error Callbacks do not see Contexts declared after them.
 			const _ctxLogger = ctx.logger;
@@ -468,7 +466,7 @@ function _postRunOutcome() {
 
 function _rendererSelector() {
 	const logger = defineContext("logger").setup(() => "logger");
-	const owned = defineExtension("test:renderer")
+	const owned = defineExtension("test:renderer", { scope: "root" })
 		.use(logger)
 		.flags({ json: { type: "boolean" } });
 	owned.renderer((ctx) => {
@@ -665,11 +663,14 @@ function _erasedExtensionFactoryIsNotCallable() {
 	configured("https://example.com");
 }
 
-// A factory whose callback returns its handle through an erasing helper still returns an Extension.
+// Erasing contributions is fine if the helper preserves scope.
 function _erasedFactoryResult(
 	erase: (source: UseSource) => Exclude<UseSource, AnyExtensionFactory | AnyContextFactory>,
+	eraseContributions: (source: UseSource) => AnyExtension<keyof RootCommandMeta, "subtree">,
 ) {
-	const made = defineExtension("erased").factory((extension) => erase(extension));
-	type _callable = Expect<Equal<ReturnType<typeof made>, AnyExtension>>;
+	// @ts-expect-error -- the helper erased the scope as well
+	defineExtension("erased").factory((extension) => erase(extension));
+	const made = defineExtension("erased").factory((extension) => eraseContributions(extension));
+	type _callable = Expect<Equal<ReturnType<typeof made>, ReturnType<typeof eraseContributions>>>;
 	made();
 }

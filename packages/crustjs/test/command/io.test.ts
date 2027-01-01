@@ -13,7 +13,7 @@ function probeApp(renderer: Renderer) {
 	const seen: Array<unknown> = [];
 	const app = defineCommand("app")
 		.extend(
-			defineExtension("render")
+			defineExtension("render", { scope: "root" })
 				.flags({ render: { type: "boolean" } })
 				.renderer((ctx) => {
 					seen.push(["renderer stdout", rendersResult(ctx.stdout)]);
@@ -71,7 +71,13 @@ describe("rendersResult", () => {
 	it("is false for a stream that inherits from a rendered stdout", async () => {
 		let seen: Array<boolean> = [];
 		const app = defineCommand("app")
-			.extend(defineExtension("render").renderer(() => ({ text() {}, diag() {}, result() {} })))
+			.extend(
+				defineExtension("render", { scope: "root" }).renderer(() => ({
+					text() {},
+					diag() {},
+					result() {},
+				})),
+			)
 			.action(({ stdout }) => {
 				const other: typeof stdout = Object.setPrototypeOf(
 					Object.assign((_text: string) => {}, { write() {} }),

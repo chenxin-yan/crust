@@ -26,7 +26,7 @@ const namedCommand = (name: string) => defineCommand(name).action(() => name);
 
 describe("command definitions", () => {
 	it("rejects an entry-only renderer below the root, even when deferred", async () => {
-		const renderer = defineExtension("output").renderer(() => undefined);
+		const renderer = defineExtension("output", { scope: "root" }).renderer(() => undefined);
 		const direct = defineCommand("direct").extend(renderer);
 		const deferred = defineCommand("lazy").defer((command) => command.extend(renderer));
 		const children: ReadonlyArray<AnyCommandDefinition> = [direct, deferred];

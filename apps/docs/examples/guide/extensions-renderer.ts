@@ -1,6 +1,6 @@
 import { run, defineCommand, defineExtension } from "crustjs";
 
-export const quiet = defineExtension("acme:quiet")
+export const quiet = defineExtension("acme:quiet", { scope: "root" })
 	.globalFlags({ quiet: { type: "boolean" } })
 	// [!code highlight:4]
 	.renderer((ctx) =>

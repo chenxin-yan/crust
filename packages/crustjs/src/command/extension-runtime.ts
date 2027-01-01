@@ -118,7 +118,7 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 		for (const extension of local) {
 			if (typeof __CRUST_BUILT__ === "undefined") {
 				const { id } = extension;
-				if (extension.rootOnly || extension.hooks.renderer) {
+				if (extension.scope === "root") {
 					throw new CrustError(
 						"DEFINITION",
 						`Extension "${id}" on "${node.meta.name}" must be registered at the application root`,

@@ -474,13 +474,13 @@ Declared in [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/main/
   name="ExtensionBuilder"
 />
 
-`defineExtension(id, options?)` starts an immutable fluent definition, defaulting to `{ scope: "subtree" }`. Pass `{ scope: "root" }` for entry-only behavior; this scope is required when requesting [root metadata](#rootmetakey). Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
+`defineExtension(id, options?)` starts an immutable fluent definition, defaulting to `{ scope: "subtree" }`. Pass `{ scope: "root" }` for entry-only behavior, including `.renderer()` and required [root metadata](#rootmetakey). Scope is fixed at declaration. Narrow a dynamic scope before calling `defineExtension()`. Every method except `.factory()` returns a new frozen handle, and every handle is an `Extension` accepted by `.extend()`. There is no final build step.
 
 - Collection methods append. `.add()` contributes subcommands to the attachment command. `.flags(record)` declares flags on the attachment command only and `.globalFlags(record)` declares flags on the attachment command and its descendants. A spelling cannot occur in both scopes.
 - `.provide()` supplies default Contexts to the attachment command and its subtree. Hooks read only Contexts declared with `.use()`. See [Dependency injection](/docs/guide/extensions#dependency-injection) for which commands parse their flags.
-- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()` (automatically root-only), `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
+- Lifecycle setters replace the previous callback: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()`, and `.onError()` set the [hooks](#extensionhooks); `.handle(flag, run, options)` sets the [handler](#extensionhandleoptions) for one owned flag; `.sections(snapshot)` returns [section contributions](#extensionsectioncontribution); `.build(ctx)` returns [`BuildArtifacts`](#buildartifacts) for build tooling to write.
 - Each callback is typed by the declarations made before it in the chain.
-- Flag spellings are checked for collisions when the method runs, and contributed command names and scope rules when the app prepares, by the [definition checks](/docs/api/crust#definition-checks).
+- Crust checks flag spellings and `.renderer()` scope at the builder call, then contributed command names and root-only placement when the app prepares.
 - `.owns(...keys)` or `.owns({ args?, flags?, commands? })` declares [custom definition keys](#argextras-flagextras-valueflagextras-and-commandextras). The object form limits each key to specific definitions. Set its rule to `true`, a validator, or `{ validate?, shared?: true }`. All owners of the same key on the same surface along a command path must opt into sharing.
 - [Definition checks](/docs/api/crust#definition-checks) reject reserved names (`toJSON`, `inputSchema`, `extension`, `inherited`), duplicate owners, root-only Extensions attached below the root (`root-only-extension`), and unowned keys.
 
@@ -497,7 +497,7 @@ An `OwnedKeyValidator` runs synchronously from source and during `crust build`. 
 
 The factory has the handle's `id`. Its arguments match those after `extension` in `.factory((extension, ...args) => ...)`, including optional and defaulted parameters. TypeScript infers flags, dependencies, providers, and commands.
 
-Return an Extension with the same id, typically by chaining methods on the handle. A different id causes a `DEFINITION` error (`factory-id-mismatch`).
+Let TypeScript infer the builder's scope. A bare `ExtensionBuilder` annotation loses the scope that `.factory()` needs to check its return value. Return an Extension with the same id and scope by chaining methods on the supplied handle. Changing either causes a `DEFINITION` error (`factory-id-mismatch` or `factory-scope-mismatch`).
 
 When publishing a factory, keep literal tuples for typed invocation. If you explicitly annotate an entry-only `Extension` or `ExtensionFactory`, pass `"root"` as the `Scope` argument to preserve the [placement check](/docs/api/crust#adddefinitions). For a root-only factory without Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys, Owned>` describes its return type. Use `[]` for no commands; omitting `Commands` leaves the set open. For example, declare overloads when only some calls [require root metadata](/docs/guide/extensions#required-root-metadata):
 
@@ -590,7 +590,7 @@ Both helpers update the values and sources that subsequent hooks and the action 
 
 See [invocation order](/docs/api/crust#invocation-order) for the full lifecycle sequence and [propagation boundaries](/docs/api/errors#propagation-boundaries) for hook timing on failure.
 
-- `renderer` is automatically root-only (`root-only-extension` below the root) and may be set by at most one Extension per application (`duplicate-renderer`). `noAction` may be set by at most one Extension along any command path (`duplicate-no-action`; disjoint sibling subtrees may each set one). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
+- `renderer` requires `{ scope: "root" }` (`renderer-scope`). At most one Extension per application may set it (`duplicate-renderer`). `noAction` may be set by at most one Extension along any command path (`duplicate-no-action`; disjoint sibling subtrees may each set one). Without `noAction`, a command with subcommands and no action fails with `VALIDATION` (`Missing command. Available: …`), while a leaf without an action completes with `undefined`.
 - `setup`, `renderer`, flag handlers, `defaults`, and `preRun` run before validation, so their `ctx` omits flag-owning Contexts (pulling one rejects) and invalid argv or environment values read as `undefined` until validation.
 - Across nested scopes, `setup`, `preRun`, and `onError` run outer-to-inner. `defaults` and `onResult` run inner-to-outer. All five follow registration order within a scope. `postRun` runs inner-to-outer in reverse registration order. If a `setup` throws, unentered descendant scopes run neither `onError` nor `postRun`.
 - [`onResult(result, ctx)`](/docs/guide/extensions#handle-command-results) gets the validated value as `unknown` and a read-only context without I/O. Treat the result as read-only too: mutating it can invalidate the type promised by `run()`. The first [`ResultDecision`](#resultdecision) in inner-to-outer (then `.extend()`) order wins. Return `undefined` to decline.
@@ -630,7 +630,7 @@ Hints from every active Extension on the path are kept, in inner-to-outer (then 
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-One root-level Extension selects a [renderer](/docs/guide/extensions#renderers) for action and Context output; defining `.renderer()` makes an Extension automatically root-only. Crust buffers their writes until selection finishes. Extension writes bypass it.
+A root-only Extension can select a [renderer](/docs/guide/extensions#renderers) for action and Context output. Crust buffers their writes until selection finishes. Extension writes bypass it.
 
 A renderer's `error` takes precedence over `onError` printers, including for routing and syntax failures. [Cancellation](/docs/api/errors#cancellation) skips both. Omitted methods use Core defaults. Exit codes do not change.
 

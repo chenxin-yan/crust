@@ -51,7 +51,7 @@ describe(".print()", () => {
 	});
 
 	it("routes printer writes through text renderers but gives result renderers priority", async () => {
-		const render = defineExtension("render")
+		const render = defineExtension("render", { scope: "root" })
 			.flags({ machine: { type: "boolean" } })
 			.renderer(({ stdout, stderr, flags }) => ({
 				text: (chunk) => stdout.write(String(chunk).toUpperCase()),

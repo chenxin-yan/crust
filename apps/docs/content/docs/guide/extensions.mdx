@@ -50,7 +50,7 @@ Error: Pass --approved under "acme billing"
 ```
 
 - **Subtree (default):** `.flags()`, contributed commands, sections, and local handlers belong to the attachment command (`billing` or `replica`). Global flags, provider defaults, and hooks reach descendants such as `invoice`, not siblings such as `status`.
-- **Root only:** use `{ scope: "root" }` for whole-CLI policies and root metadata. A [renderer](#renderers) makes its Extension root-only automatically. Install these Extensions on the host so the command stays reusable.
+- **Root only:** use `{ scope: "root" }` for whole-CLI policies, including [renderers](#renderers) and [required root metadata](#required-root-metadata). Install these Extensions on the host so the command stays reusable.
 - **Reuse:** sibling branches can share an Extension id, but a single route cannot contain it twice. See [placement and collision checks](/docs/api/crust#extendextensions).
 
 ## Use an Extension's Contexts from a command
@@ -98,7 +98,7 @@ To accept options, chain `.factory()`:
   ../../../examples/guide/extensions-factory.ts
 </include>
 
-Return a chain on the supplied Extension to keep its id. See [`ExtensionBuilder` and `ExtensionFactory`](/docs/api/types#extension-types) for the full contracts.
+Return a chain on the supplied Extension to keep its id and scope. See [`ExtensionBuilder` and `ExtensionFactory`](/docs/api/types#extension-types) for the full contracts.
 
 ### Ids and builders
 
@@ -297,13 +297,13 @@ See [`ExtensionDefaults`](/docs/api/types#extensiondefaults) for hint formatting
 
 ### Renderers
 
-One root-level Extension per app can control how action and Context output renders by returning a [`Renderer`](/docs/api/types#renderer) from `.renderer(select)` (or `undefined` to keep Core's default):
+Declare `{ scope: "root" }` in `defineExtension()` before calling `.renderer(select)`. Return a [`Renderer`](/docs/api/types#renderer) to control action and Context output, or `undefined` to keep Core's default:
 
 <include lang="ts" meta='title="renderer.ts"'>
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-Setting `.renderer()` makes an Extension automatically root-only—attaching it to a non-root command fails with `DEFINITION` (`root-only-extension`), even without `{ scope: "root" }`. At most one Extension in an application may set `.renderer()` (`duplicate-renderer`).
+Install the Extension on the application root. Only one Extension can set `.renderer()`, even if its selector sometimes returns `undefined`.
 
 Return `interactive: false` on a renderer to disable prompts for the invocation, as [JSON](/docs/modules/extensions/json) does. Ask in a deferred `preRun` callback or the action, never in `setup`: while a renderer decision is pending, [`canPrompt()`](/docs/modules/prompts#non-interactive-environments) returns `false`.
 

@@ -229,8 +229,8 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 		() =>
 			snapshot(
 				defineCommand("cli").extend(
-					ext("a").renderer(() => undefined),
-					ext("b").renderer(() => undefined),
+					defineExtension("a", { scope: "root" }).renderer(() => undefined),
+					defineExtension("b", { scope: "root" }).renderer(() => undefined),
 				),
 			),
 	],
@@ -398,6 +398,16 @@ const checkedRules: ReadonlyArray<readonly [DefinitionErrorReason, Define]> = [
 	],
 	["reserved-name", () => ext("bad").owns({ flags: ownedSurface({ toJSON: true }) })],
 	["factory-id-mismatch", () => ext("a").factory(() => ext("b"))()],
+	[
+		"factory-scope-mismatch",
+		// @ts-expect-error -- a JavaScript factory can return another handle with the same id
+		() => ext("a").factory(() => defineExtension("a", { scope: "root" }))(),
+	],
+	[
+		"renderer-scope",
+		// @ts-expect-error -- reject a subtree selector at declaration, before attachment
+		() => ext("a").renderer(() => undefined),
+	],
 	[
 		"unknown-handle-flag",
 		() =>

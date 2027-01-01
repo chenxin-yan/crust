@@ -10,7 +10,7 @@ const quiet = { stdout: { write() {} }, stderr: { write() {} } };
 
 /** An Extension whose renderer logs its stream signals and passes text through. */
 function loggingRenderer(log: Array<string>, overrides: Partial<Renderer> = {}) {
-	return defineExtension("observe").renderer((ctx) => ({
+	return defineExtension("observe", { scope: "root" }).renderer((ctx) => ({
 		text: ctx.stdout.write,
 		diag: ctx.stderr.write,
 		stream: () => void log.push("stream"),
