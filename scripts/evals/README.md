@@ -26,11 +26,11 @@ pnpm evals prepare partial-results
 
 Use `pnpm evals compare <id> <other-id>` for two distinct observed runs of the same task. Hold the agent, tools, instructions and budget constant, vary one condition and repeat with fresh sessions. The artifact hash identifies the built CLI. The verifier checks only the exact unordered IDs, not a command sequence. A missing, invalid, duplicate or oversized answer (over 1 KiB) fails. An empty array can be correct.
 
-The launcher records starts and finishes, including invalid commands, failed flags and crashes. It forwards stdout, stderr and exit status, with a 15-second child timeout. It stores only a call ID, the snapshot-checked first word `list` or `null`, exit code or signal, byte counts and duration. It does not log argv, output, diagnostics or environment. `durationMs` totals child wall times, not agent time or token cost. An absent, malformed, unmatched or oversized journal (over 64 KiB) makes capture incomplete. `observed` cannot prove that all calls went through the launcher.
+The launcher records starts and finishes, including invalid commands, failed flags and crashes. If it cannot start the CLI, it records one failed attempt with exit code 127 and zero child output bytes. It forwards stdout, stderr and exit status, with a 15-second child timeout. It stores only a call ID, the snapshot-checked first word `list` or `null`, exit code or signal, byte counts and duration. It does not log argv, output, diagnostics or environment. `durationMs` totals child wall times, not agent time or token cost. An absent, malformed, unmatched or oversized journal (over 64 KiB) makes capture incomplete. `observed` cannot prove that all calls went through the launcher.
 
 ## Scripted baseline, not an agent evaluation
 
-[The focused checks](./evals.test.ts) replay these interactions, including wrong answers and failed calls. Run `pnpm -C scripts test --run evals/evals.test.ts --maxWorkers=1`. The table records the successful endpoints before adding structured diagnostics (Linux x64, Node 26.15.1, Bun 1.4.5). Durations vary and are not performance budgets.
+[The focused checks](../test/evals.test.ts) replay these interactions, including wrong answers and failed calls. Run `pnpm -C scripts test --run test/evals.test.ts --maxWorkers=1`. The table records the successful endpoints before adding structured diagnostics (Linux x64, Node 26.15.1, Bun 1.4.5). Durations vary and are not performance budgets.
 
 | Task            | Guidance   | Attempts | Failed | stdout bytes | stderr bytes | Correct |
 | --------------- | ---------- | -------: | -----: | -----------: | -----------: | ------- |

@@ -85,8 +85,8 @@ function capture(dir: string) {
 				return null;
 			}
 			const { id, command, exitCode, signal, stdoutBytes, stderrBytes, durationMs } = row;
-			if (command === "list" || command === null) {
-				if (pending.has(id)) {
+			if (command !== undefined) {
+				if ((command !== "list" && command !== null) || pending.has(id)) {
 					return null;
 				}
 				pending.set(id, command);

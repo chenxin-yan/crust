@@ -32,7 +32,7 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 	}
 
 	async function harness(exitCode: number, ...args: Array<string>) {
-		const result = await run(import.meta.dirname, "index.ts", ...args);
+		const result = await run(join(import.meta.dirname, "../evals"), "index.ts", ...args);
 		expect(result.exitCode, result.stderr).toBe(exitCode);
 		return result.stdout;
 	}
@@ -89,6 +89,23 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 			{ guidance: "text", correct: true, attempts: 2 },
 			{ guidance: "structured", correct: true, attempts: 2 },
 		]);
+	}, 60_000);
+
+	it("finishes a failed launch exactly once", async () => {
+		const session = await prepare("no-results");
+		const result = await run(
+			session.dir,
+			"--input-type=module",
+			"-e",
+			'process.execPath = "./missing-node"; await import("./launch.mts");',
+		);
+		expect(result.exitCode).toBe(127);
+		expect(result.stderr).toBe("Could not start the evaluation CLI.\n");
+		expect(await session.score(1)).toMatchObject({
+			capture: "observed",
+			metrics: { attempts: 1, failed: 1 },
+			calls: [{ exitCode: 127, signal: null, stdoutBytes: 0, stderrBytes: 0 }],
+		});
 	}, 60_000);
 
 	it("counts routing and flag failures without storing input, error text or results", async () => {
@@ -160,5 +177,19 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		symlinkSync(target, session.answer);
 		expect(await session.score(1)).toMatchObject({ correct: false });
 		await harness(2, "score", `../${session.id}`);
+	}, 60_000);
+
+	it("does not count an unknown command field as a completion", async () => {
+		const session = await prepare("no-results");
+		writeFileSync(session.answer, "[]");
+		writeFileSync(
+			join(session.dir, "calls.jsonl"),
+			'{"id":"a","command":"list"}\n{"id":"a","command":"other","exitCode":0,"signal":null,"stdoutBytes":0,"stderrBytes":0,"durationMs":1}\n',
+		);
+		expect(await session.score(1)).toMatchObject({
+			correct: true,
+			capture: "incomplete",
+			metrics: null,
+		});
 	}, 60_000);
 });
