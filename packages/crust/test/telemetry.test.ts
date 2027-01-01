@@ -67,6 +67,14 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 	expect(helpResult.stderr).toBe("");
 	expect(send).not.toHaveBeenCalled();
 
+	// A previous create-crust release may already have claimed the shared marker.
+	const dir = stateDir("crust");
+	mkdirSync(dir, { recursive: true, mode: 0o700 });
+	writeFileSync(
+		join(dir, "telemetry-activity.json"),
+		JSON.stringify({ lastReportedMonth: new Date().toISOString().slice(0, 7) }),
+		{ mode: 0o600 },
+	);
 	const notice = (await build()).stderr;
 	expect(notice).toBe(
 		"Crust collects anonymous usage data to improve the CLI.\n\n" +
@@ -76,7 +84,6 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 	expect(send).toHaveBeenCalledTimes(2);
 	expect(parseJsonText(defined(send.mock.calls[1], "monthly activity")[1])).toEqual({
 		event: "monthly_active_installation",
-		tool: "crust",
 		version: "0.15.1",
 	});
 	expect(send).toHaveBeenCalledWith(
@@ -120,7 +127,7 @@ it("still sends after disclosure if the notice cannot be saved", async () => {
 });
 
 it("recovers the monthly marker after its writer exits while holding the lock", async () => {
-	const path = join(stateDir("crust"), "telemetry-activity.json");
+	const path = join(stateDir("crust"), "telemetry-cli-activity.json");
 	const writer = spawnSync(
 		process.execPath,
 		[

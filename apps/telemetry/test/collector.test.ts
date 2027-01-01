@@ -465,15 +465,13 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	const active = { event: "monthly_active_installation" };
-	const versioned = { ...active, tool: "crust", version: "0.16.0" };
+	const versioned = { ...active, version: "0.16.0" };
 	const created = { event: "project_created", version: "0.15.1", ci: true };
 	for (const invalid of [
 		{ ...active, month: "2026-01" },
 		{ ...versioned, id: "private" },
-		{ ...versioned, tool: "private" },
+		{ ...versioned, tool: "crust" },
 		{ ...versioned, version: "0.16.0-private" },
-		{ ...active, version: "0.16.0" },
-		{ ...active, tool: "crust" },
 		{ ...created, name: "private" },
 		{ ...created, ci: undefined },
 		{ ...command, ci: "GitHub" },
@@ -482,14 +480,12 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 	}
 	expect((await receive(active)).status).toBe(204);
 	expect((await receive(versioned)).status).toBe(204);
-	expect((await receive({ ...versioned, tool: "create-crust" })).status).toBe(204);
 	expect((await receive(created)).status).toBe(204);
-	expect(send).toHaveBeenCalledTimes(4);
+	expect(send).toHaveBeenCalledTimes(3);
 	const events = send.mock.calls.map(forwardedEvent);
 	const privacy = { $geoip_disable: true, $process_person_profile: false };
 	expect(events[0]?.properties).toEqual(privacy);
-	expect(events[1]?.properties).toEqual({ ...privacy, tool: "crust", version: "0.16.0" });
-	expect(events[2]?.properties).toEqual({ ...privacy, tool: "create-crust", version: "0.16.0" });
-	expect(events[3]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
-	expect(new Set(events.map((event) => event.distinct_id)).size).toBe(4);
+	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.16.0" });
+	expect(events[2]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
+	expect(new Set(events.map((event) => event.distinct_id)).size).toBe(3);
 });

@@ -180,13 +180,8 @@ const commandFinished = z
 const payload = z.union([
 	z.strictObject({ locale, action: docs }),
 	z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
-	// Older clients only report the monthly count.
-	z.strictObject({ event: z.literal("monthly_active_installation") }),
-	z.strictObject({
-		event: z.literal("monthly_active_installation"),
-		tool: z.enum(["crust", "create-crust"]),
-		version,
-	}),
+	// Unversioned reports from older clients can also come from create-crust.
+	z.strictObject({ event: z.literal("monthly_active_installation"), version: version.optional() }),
 	commandFinished,
 ]);
 

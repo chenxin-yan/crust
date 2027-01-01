@@ -35,12 +35,13 @@ async function disclose({ stderr, signal }: TelemetrySendContext) {
 
 // Claim before delivery: prefer a missed count to retries or an installation ID.
 // The initial read keeps ordinary runs lock-free. Recheck under the store lock
-// so concurrent invocations of either CLI cannot both claim the same month.
+// so concurrent crust invocations cannot both claim the same month.
 export async function claimMonth(month: string, preview: boolean, signal: AbortSignal) {
 	const { createStore, stateDir, strictLock } = await import("@crustjs/store");
 	const activity = createStore({
 		dirPath: stateDir("crust"),
-		name: "telemetry-activity",
+		// Older create-crust releases can still claim the shared telemetry-activity marker.
+		name: "telemetry-cli-activity",
 		access: "private",
 		lock: strictLock({ timeoutMs: TELEMETRY_TIMEOUT_MS }),
 		fields: { lastReportedMonth: { type: "string", default: "" } },
@@ -83,12 +84,11 @@ export async function reportUsage(
 		}
 	};
 	const activity = async () => {
-		if (!ci && (await claimMonth(new Date().toISOString().slice(0, 7), preview, ctx.signal))) {
-			await deliver({
-				event: "monthly_active_installation",
-				tool: body.event === "project_created" ? "create-crust" : "crust",
-				version: body.version,
-			});
+		if (ci || body.event !== "command_finished") {
+			return;
+		}
+		if (await claimMonth(new Date().toISOString().slice(0, 7), preview, ctx.signal)) {
+			await deliver({ event: "monthly_active_installation", version: body.version });
 		}
 	};
 	// A failed notice write should repeat the disclosure, not block delivery.
