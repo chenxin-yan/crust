@@ -2,6 +2,7 @@ import type { BaseValueType, JsonValue } from "@crustjs/utils/json";
 import type { InferInput, InferOutput, StandardSchema } from "@crustjs/utils/schema";
 
 import type { AnyContextInstance } from "./api/context.ts";
+import type { Diagnostic } from "./diagnostic.ts";
 import type { IsClosedName, IsUnion } from "./validation/shared.ts";
 
 export type Awaitable<T> = T | Promise<T>;
@@ -29,6 +30,8 @@ export interface OutputStream {
 	(text: string): void;
 	/** Write text or bytes as they are, adding no newline. */
 	readonly write: (chunk: string | Uint8Array) => void;
+	/** True before the first write or when the last nonempty write to this stream ended in LF. */
+	readonly lineEnded: boolean;
 	/** Whether the stream is a terminal. */
 	readonly isTTY: boolean;
 	/** The terminal's width in columns; `undefined` when the stream has none, such as a pipe or a file. */
@@ -57,6 +60,8 @@ export interface InvocationIO {
 	readonly stdout: OutputStream;
 	/** Messages for people: progress, warnings, and errors. */
 	readonly stderr: OutputStream;
+	/** Publish an advisory made by defineDiagnostic, independently of the result and exit code. */
+	readonly report: (record: Diagnostic) => void;
 }
 
 /** An output stream an `execute()` caller passes instead of the process's. A Node.js writable stream fits. */

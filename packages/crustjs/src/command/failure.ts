@@ -190,6 +190,10 @@ export async function renderFailure(
 				// Core's default renders the failure.
 			}
 		}
+		// A failing selector must not strand reports from early onError hooks.
+		if (!output.renderer) {
+			output.choose(undefined);
+		}
 		if (contexts) {
 			contexts.defer = undefined;
 		}

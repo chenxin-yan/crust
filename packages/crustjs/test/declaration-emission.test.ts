@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineError, defineExtension, defineFlag, type AnyCrust } from "crustjs";
+const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineError, defineDiagnostic, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { helpCommand, json, search } from "crustjs/extensions";
@@ -54,6 +54,14 @@ export const configured = server.defaults(ctx => bindDefaults(ctx, { flags: { po
 export const binder = defineExtension("bind").setup(ctx => {
 	bindInput(ctx, { flags: { verbose: true } });
 	bindText(ctx, { flags: { port: "8080" } });
+});
+export const limited = defineDiagnostic("LIMITED", (limit: number) => ({
+	level: "warning", message: "Partial output", details: { limit },
+}));
+export const advice = defineExtension("vendor").preRun(({ report }) => {
+	report(limited(10));
+	// @ts-expect-error A spread does not carry the diagnostic's identity.
+	report({ ...limited(10) });
 });
 export const rootHandle = at(defineCommand("root"), []);
 export const checkedHandle = at(checkedApp, []);

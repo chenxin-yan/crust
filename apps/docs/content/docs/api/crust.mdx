@@ -267,6 +267,14 @@ const greet = defineCommand("greet")
 - **Nested invocations:** Import [`runCommand`](/docs/api/types#runcommandcontext-path-input-options) from `crustjs` and pass the original action context. It shares cancellation by default, not Context instances.
 - **Cancellation:** Pass `signal` to `fetch`, timers, or child processes. See [cancellation](/docs/api/errors#cancellation) for when it aborts and how the exit path is decided.
 
+## `defineDiagnostic(code, make)`
+
+Import from `crustjs`. Returns a factory with the arguments of `make`. Pass the record it creates to [`report(record)`](/docs/guide/terminal-io#report-advice), not a string or object literal.
+
+- **Code:** One string literal of 1–64 characters. Start with an ASCII letter and use only ASCII letters, digits, underscores, dots and hyphens. Invalid identifiers throw `TypeError` at definition.
+- **Maker:** Return `level` (`"notice"` or `"warning"`), a public `message` string and optionally a `details` object containing [JSON data](/docs/modules/extensions/json#what-can-i-return). The factory copies and freezes the details. Invalid data throws during creation. Neither arguments nor extra return fields are included automatically.
+- **Identity:** `factory.is(value)` narrows a [`Diagnostic`](/docs/api/types#invocationio) to this definition's code, level and details. Other definitions can reuse the code. Copies and parsed JSON never match. Validate external records separately.
+
 ## `.print(printer)`
 
 Formats a command's returned result for human output when no renderer takes over. Use `stdout()` in `.action()` to write output directly instead.
@@ -279,7 +287,7 @@ const whoami = defineCommand("whoami")
 ```
 
 - **Placement:** Call `.print()` after `.action()` and any [`.result()`](#resultschema) (a schema is optional). Here the printer sees the defaulted `role` and writes `1: member`. Bare return values, even strings, never print on their own.
-- **Signature and output:** Receives the final result (including `undefined`) and `{ args, flags, stdout, rootCommand }`. Return a string to write it with a newline, or call `stdout(text)` / `stdout.write(chunk)` and return nothing; a returned string follows any explicit writes. Send diagnostics from the action via `stderr`.
+- **Signature and output:** Receives the final result (including `undefined`) and `{ args, flags, stdout, rootCommand }`. Return a string to write it with a newline, or call `stdout(text)` / `stdout.write(chunk)` and return nothing; a returned string follows any explicit writes. Send live status from the action via `stderr` and advice via [`report`](#definediagnosticcode-make).
 - **Timing and errors:** Crust awaits the printer before `postRun`. A thrown error or rejected promise fails the invocation. For generator actions, the printer sees the final `return` value, not each event. No printer runs if the action did not run or validation failed.
 - **Renderer precedence:** A [Renderer](/docs/api/types#renderer) with a `result` method replaces the printer (for example, [`--json`](/docs/modules/extensions/json) skips formatting). A text-only renderer still intercepts printer writes. Piping stdout alone does not change the format.
 - **Programmatic runs:** [`run()`](#runapp-path-input-options) captures printer output in `outcome.stdout` without replacing `outcome.result`.
@@ -375,6 +383,7 @@ Editors complete command names, argument and flag names, and the action's result
 
 ### Capture output and events
 
+- **Diagnostics:** `outcome.diagnostics` contains the immutable records sent to [`report`](#definediagnosticcode-make), in order, even on failure. It excludes raw writes and events.
 - **Captured streams:** `outcome.stdout` and `outcome.stderr` hold everything written, decoded as UTF-8 (`stdout("a")` then `stdout("b")` captures `"a\nb\n"`). Streams are captured separately, so relative order is not preserved. Neither is a terminal (`isTTY` is `false`, `columns` is `undefined`).
 - **Scope of capture:** Default `@crustjs/prompts` and `@crustjs/progress` output goes into `stderr`. Direct `console` or `process` writes, subprocesses, and file writes are not captured.
 - **Live callbacks:** `options.stdout` and `options.stderr` receive writes live, including newlines and `Uint8Array` chunks. `options.onEvent` receives each typed event, and the action waits for the callback to finish before resuming.

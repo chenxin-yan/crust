@@ -101,6 +101,8 @@ describe("finished Bun/Node bundle with the build marker", () => {
 				"must return the group builder it received",
 				// Defining an application error is opt-in.
 				"expected an error exitCode",
+				"Invalid diagnostic code",
+				"Not a dense plain array",
 				...EXTENSION_TEXTS,
 			],
 		});

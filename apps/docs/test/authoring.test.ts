@@ -82,6 +82,7 @@ it("rejects translations with missing or mismatched examples", async () => {
 const shared = [
 	["auth", "SKILL", "modules/auth", "client"],
 	["crustjs", "references/contexts", "api/crust", "define", "root"],
+	["crustjs", "references/io", "guide/diagnostics", "report", "inspect"],
 	["crustjs", "references/testing", "modules/testing", "interactive"],
 	["effect", "SKILL", "modules/effect", "schemas"],
 	["log", "SKILL", "modules/log", "machine"],

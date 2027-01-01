@@ -794,6 +794,7 @@ interface Cyclic {
 
 const completed = (result: unknown) => ({
 	status: "completed" as const,
+	diagnostics: [],
 	result,
 	exitCode: 0,
 	stdout: "out",
@@ -811,6 +812,7 @@ describe("toolResultFromOutcome", () => {
 			"handled",
 			{
 				status: "handled" as const,
+				diagnostics: [],
 				by: "test:h",
 				exitCode: 0,
 				stdout: "out",
@@ -820,7 +822,14 @@ describe("toolResultFromOutcome", () => {
 		],
 		[
 			"failed",
-			{ status: "failed" as const, error: new Error("boom"), exitCode: 1, stdout: "", stderr: "" },
+			{
+				status: "failed" as const,
+				diagnostics: [],
+				error: new Error("boom"),
+				exitCode: 1,
+				stdout: "",
+				stderr: "",
+			},
 			{ content: [{ type: "text", text: "Error: boom" }], isError: true },
 		],
 		[

@@ -2,7 +2,13 @@ import { getAmbientTerminalIO, getTerminalIO, withTerminalIO } from "@crustjs/ut
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { run } from "../../src/command/run-invocation.ts";
-import { snapshot, defineCommand, defineContext, defineExtension } from "../../src/index.ts";
+import {
+	snapshot,
+	defineCommand,
+	defineContext,
+	defineDiagnostic,
+	defineExtension,
+} from "../../src/index.ts";
 import type { AnyCrust } from "../../src/index.ts";
 
 describe("captured run outcomes", () => {
@@ -24,6 +30,7 @@ describe("captured run outcomes", () => {
 				[],
 			);
 			expect(result).toEqual({
+				diagnostics: [],
 				status: "completed",
 				result: 42,
 				exitCode: 0,
@@ -49,6 +56,7 @@ describe("captured run outcomes", () => {
 				[],
 			);
 			expect(result).toEqual({
+				diagnostics: [],
 				status: "failed",
 				error,
 				exitCode: 1,
@@ -71,6 +79,7 @@ describe("captured run outcomes", () => {
 			},
 		);
 		expect(result).toEqual({
+			diagnostics: [],
 			status: "failed",
 			error,
 			exitCode: 1,
@@ -94,6 +103,7 @@ describe("captured run outcomes", () => {
 			exitCode: 2,
 		});
 		expect(await run(erased, [], { flags: { mode: "fast" } })).toEqual({
+			diagnostics: [],
 			status: "handled",
 			by: id,
 			exitCode: 0,
@@ -112,6 +122,7 @@ it("captures preparation output/failure while snapshot still rejects", async () 
 		}),
 	);
 	expect(await run(app, [])).toEqual({
+		diagnostics: [],
 		status: "failed",
 		error,
 		exitCode: 1,
@@ -147,6 +158,7 @@ it("captures cleanup failure only after disposal, without presenting errors or c
 		});
 	const outcome = await run(app, []);
 	expect(outcome).toEqual({
+		diagnostics: [],
 		status: "failed",
 		error,
 		exitCode: 1,
@@ -159,10 +171,14 @@ it("captures cleanup failure only after disposal, without presenting errors or c
 
 it("captures cancellation and postRun diagnostics with original error identity", async () => {
 	const error = new DOMException("cancelled", "AbortError");
+	const cancelled = defineDiagnostic("CANCELLED", (message: string) => ({
+		level: "notice",
+		message,
+	}));
 	const app = defineCommand("app")
 		.extend(
-			defineExtension("post").postRun(({ stderr }, outcome) => {
-				stderr(outcome.status);
+			defineExtension("post").postRun(({ report }, outcome) => {
+				report(cancelled(outcome.status));
 				throw "secondary";
 			}),
 		)
@@ -172,6 +188,7 @@ it("captures cancellation and postRun diagnostics with original error identity",
 		});
 	const outcome = await run(app, []);
 	expect(outcome).toEqual({
+		diagnostics: [cancelled("failed")],
 		status: "failed",
 		error,
 		exitCode: 130,
@@ -195,6 +212,7 @@ it("isolates nested and concurrent invocation terminal bridges", async () => {
 	});
 	const [a, b] = await Promise.all([run(outer, []), run(inner, [])]);
 	expect(a).toEqual({
+		diagnostics: [],
 		status: "completed",
 		result: undefined,
 		exitCode: 0,
@@ -202,6 +220,7 @@ it("isolates nested and concurrent invocation terminal bridges", async () => {
 		stderr: "before\nafter\n",
 	});
 	expect(b).toEqual({
+		diagnostics: [],
 		status: "completed",
 		result: undefined,
 		exitCode: 0,
@@ -295,6 +314,7 @@ it("accepts args and flags sections and treats undefined unknown keys as omitted
 		unknown: undefined,
 	};
 	expect(await run(app, [], input)).toEqual({
+		diagnostics: [],
 		status: "completed",
 		result: { args: { file: "file.txt" }, flags: { mode: "safe" } },
 		exitCode: 0,

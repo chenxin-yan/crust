@@ -44,6 +44,8 @@ export type {
 	UsedContexts,
 	UseSource,
 } from "./api/extension.ts";
+export { defineDiagnostic } from "./diagnostic.ts";
+export type { Diagnostic } from "./diagnostic.ts";
 export { defineExtension } from "./api/extension.ts";
 export { bindDefaults, bindInput, bindText } from "./command/input-binding.ts";
 export { defineArg, defineFlag } from "./api/flags.ts";

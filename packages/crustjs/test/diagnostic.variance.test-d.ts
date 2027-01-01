@@ -1,0 +1,61 @@
+import { defineCommand, defineDiagnostic, defineExtension, run } from "../src/index.ts";
+import type { Diagnostic, InvocationIO, Renderer } from "../src/index.ts";
+import type { Equal, Expect } from "./support/helpers.ts";
+
+const truncated = defineDiagnostic("TRUNCATED", (limit: number, paths: Array<string>) => ({
+	level: "warning",
+	message: `Showing ${limit} items.`,
+	details: { limit, paths },
+}));
+
+async function _capture() {
+	const app = defineCommand("app").action(({ report }) => report(truncated(20, [])));
+	const { diagnostics } = await run(app, []);
+	type _captured = Expect<Equal<typeof diagnostics, ReadonlyArray<Diagnostic>>>;
+	for (const record of diagnostics) {
+		if (truncated.is(record)) {
+			type _code = Expect<Equal<typeof record.code, "TRUNCATED">>;
+			type _level = Expect<Equal<typeof record.level, "warning">>;
+			type _limit = Expect<Equal<typeof record.details.limit, number>>;
+			type _fields = Expect<Equal<keyof typeof record.details, "limit" | "paths">>;
+			// @ts-expect-error Even details from mutable arguments are read-only.
+			record.details.paths.push("new");
+		}
+	}
+}
+
+function _report({ report }: InvocationIO, code: string, choice: "A" | "B", pattern: `A${string}`) {
+	const info = () => ({ level: "notice", message: "Ready" }) as const;
+	// @ts-expect-error A widened code is not a literal.
+	defineDiagnostic(code, info);
+	// @ts-expect-error Each definition has a single code.
+	defineDiagnostic(choice, info);
+	// @ts-expect-error An open template isn't a literal either.
+	defineDiagnostic(pattern, info);
+	// @ts-expect-error Misspelled fields must not silently disappear.
+	defineDiagnostic("TYPO", () => ({ ...info(), detials: {} }));
+	// @ts-expect-error An array is not an object payload.
+	defineDiagnostic("ARRAY", () => ({ ...info(), details: [1] }));
+	interface Page {
+		limit: number;
+		cursor?: string;
+	}
+	const page = defineDiagnostic("PAGE", (data: Page) => ({ ...info(), details: data }));
+	report(page({ limit: 10 }));
+	// @ts-expect-error Failures are not advisories.
+	defineDiagnostic("ERROR", () => ({ level: "error", message: "Failed" }));
+	// @ts-expect-error Details must be JSON data.
+	defineDiagnostic("BAD", () => ({ ...info(), details: { id: 1n } }));
+	// @ts-expect-error The maker expects a number and paths.
+	report(truncated("20"));
+	const raw = { code: "READY", ...info(), details: undefined };
+	type _raw = Expect<Equal<typeof raw extends Parameters<typeof report>[0] ? true : false, false>>;
+	const legacy: Renderer = { text() {}, diag() {} };
+	defineExtension("test", { scope: "root" })
+		.renderer(() => legacy)
+		.onResult((_, context) => {
+			// @ts-expect-error Result selection has no invocation I/O.
+			context.report(truncated(10, []));
+			return undefined;
+		});
+}

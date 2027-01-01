@@ -28,6 +28,14 @@ With `--json`, Crust never asks questions, even on a terminal. Supply required v
 
 For a regular action, Crust writes one line of JSON to stdout for the return value, or nothing for `undefined`. Progress, spinners, and diagnostics go to stderr. [Generator actions](#generator-actions) use NDJSON. Exit codes do not change.
 
+Each [report](/docs/guide/terminal-io#report-advice) writes a separate line on stderr, even during a stream:
+
+```text
+{"type":"diagnostic","code":"TRUNCATED","level":"warning","message":"Showing only the first 2 items.","details":{"limit":2}}
+```
+
+`details` is optional. Command-line deprecations use `DEPRECATED_COMMAND` or `DEPRECATED_FLAG`. Crust starts each record on a new line after invocation stream writes, including writes by Extension hooks. Raw text, bytes and other writers can still share stderr. Do not treat the whole stream as JSON.
+
 On failure, Crust writes one JSON line to stderr instead of the usual `Error:` line:
 
 | Thrown value                     | JSON fields                                                                                                              |
@@ -106,6 +114,7 @@ $ tool sync --json
 Pass `{ flags: { json: true } }` to [`run()`](/docs/api/crust#runapp-path-input-options):
 
 - `outcome.stdout` holds the JSON result. For a generator action, it holds the event lines and the result line, but no error line.
+- Read reports from `outcome.diagnostics` without parsing `outcome.stderr`.
 - A failure is not rendered; read it from `outcome.error`.
 - Explicit action and Context writes to `stdout` are captured in `outcome.stderr`.
 

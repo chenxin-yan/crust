@@ -140,7 +140,7 @@ export const nextSteps: ExtensionFactory<
 						return;
 					}
 					const { renderNextSteps } = await import("./next-steps-render.ts");
-					const { notes, text } = renderNextSteps(
+					const { notes, advice } = renderNextSteps(
 						context.rootCommand,
 						steps,
 						context.commandPathOf,
@@ -148,8 +148,8 @@ export const nextSteps: ExtensionFactory<
 					for (const note of notes) {
 						context.stderr(`nextSteps(): ${note}`);
 					}
-					if (text) {
-						context.stderr(text);
+					if (advice) {
+						context.report(advice);
 					}
 				} catch (error) {
 					try {

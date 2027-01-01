@@ -212,6 +212,7 @@ function createFullContextResolver(
 						stdin: io.stdin,
 						stdout: io.stdout,
 						stderr: io.stderr,
+						report: io.report,
 						signal,
 						flags: ownedFlags,
 						ctx: makeBag(context.use, current),

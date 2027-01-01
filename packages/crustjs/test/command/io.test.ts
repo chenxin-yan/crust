@@ -62,6 +62,7 @@ describe("rendersResult", () => {
 	it("is false for a stream that is not an invocation's stdout", () => {
 		const foreign = Object.assign((_text: string) => {}, {
 			write() {},
+			lineEnded: true,
 			isTTY: false,
 			columns: undefined,
 		});

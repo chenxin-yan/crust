@@ -47,9 +47,7 @@ Write live progress, like `deploy`'s `Deploying` line, with `stderr()` or a spin
 $ my-cli deploy staging --json
 Deploying latest to staging                              # stderr
 {"target":"staging","release":"latest","dryRun":false}   # stdout
-Next steps:                                              # stderr, see below
-  Watch the rollout:
-    my-cli status staging
+{"type":"diagnostic","code":"NEXT_STEPS",…}              # stderr, abbreviated
 ```
 
 - Failures print [a JSON error](/docs/modules/extensions/json#behavior) on stderr. Give your errors a stable `code`, such as `NOT_FOUND`, so an agent can branch on it instead of parsing the message.
@@ -144,7 +142,7 @@ Tell the agent what to run next. With [`nextSteps()`](/docs/modules/extensions/n
 - After success, a command that `.use(nextSteps)` awaits `ctx.nextSteps` and calls `.add(command, input, description)` with a command definition, as `deploy` does above.
 - After failure, `nextSteps({ onError })` returns recovery commands for errors you recognize with `instanceof`.
 
-Steps print to stderr as runnable command lines:
+Under `--json`, read the `NEXT_STEPS` diagnostic's `details.steps` on stderr. Without `--json`, stderr shows runnable command lines:
 
 ```sh
 $ my-cli deploy staging

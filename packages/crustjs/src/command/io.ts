@@ -1,6 +1,7 @@
 import { isTerminal, readInput, writeProcessOutput } from "@crustjs/utils/terminal";
 
 import type { Renderer } from "../api/extension.ts";
+import { Diagnostic } from "../diagnostic.ts";
 import type {
 	ExecuteOptions,
 	InputStream,
@@ -33,6 +34,7 @@ const streamState = /* @__PURE__ */ Symbol("state");
 /** What one OutputStream writes to. */
 interface StreamState {
 	readonly sink: OutputSink;
+	lineEnded: boolean;
 	readonly write: (chunk: string | Uint8Array) => void;
 	/**
 	 * The routed stdout itself, set when the Renderer selected for its invocation has `result`: a
@@ -55,8 +57,8 @@ export function rendersResult(stdout: OutputStream): boolean {
 }
 
 /**
- * Every OutputStream's `write`, `isTTY` and `columns`, read-only as before: an invocation makes
- * four streams, and defining the three on each fresh callable cost more than the rest of its setup.
+ * Every OutputStream's read-only properties: an invocation makes
+ * four streams, and defining the properties on each fresh callable cost more than the rest of its setup.
  */
 const outputStreamPrototype = /* @__PURE__ */ (() => {
 	const prototype = {};
@@ -65,6 +67,11 @@ const outputStreamPrototype = /* @__PURE__ */ (() => {
 		write: {
 			get(this: { readonly [streamState]: StreamState }) {
 				return this[streamState].write;
+			},
+		},
+		lineEnded: {
+			get(this: { readonly [streamState]: StreamState }) {
+				return this[streamState].lineEnded;
 			},
 		},
 		isTTY: {
@@ -85,11 +92,20 @@ export function outputStream(
 	sink: OutputSink,
 	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
 ): OutputStream {
-	const state: StreamState = { sink, write };
-	const stream = (text: string) => write(`${text}\n`);
+	const state: StreamState = {
+		sink,
+		lineEnded: true,
+		write(chunk) {
+			if (chunk.length) {
+				state.lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
+			}
+			write(chunk);
+		},
+	};
+	const stream = (text: string) => state.write(`${text}\n`);
 	Object.setPrototypeOf(stream, outputStreamPrototype);
 	// Not enumerable, so a stream still has no own keys and spreads to nothing.
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the prototype supplies `write`, `isTTY` and `columns`, which TypeScript cannot see `Object.setPrototypeOf` add.
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the prototype supplies the stream properties, which TypeScript cannot see `Object.setPrototypeOf` add.
 	return Object.defineProperty(stream, streamState, { value: state }) as OutputStream;
 }
 
@@ -206,19 +222,52 @@ export interface InvocationOutput {
 	choose(renderer: Renderer | undefined): void;
 }
 
-/** The output of an application without a Renderer: the default is chosen before anything writes, so nothing waits. */
-export function directOutput(io: InvocationIO): InvocationOutput {
-	return {
-		io,
-		routed: io,
-		renderer: { text: io.stdout.write, diag: io.stderr.write },
-		choose() {},
+type Streams = Omit<InvocationIO, "report">;
+
+function renderDiagnostic(renderer: Renderer, record: Diagnostic): void {
+	try {
+		if (renderer.diagnostic) {
+			renderer.diagnostic(record);
+			return;
+		}
+	} catch {
+		// A broken diagnostic renderer must not turn a successful action into a failure.
+	}
+	try {
+		renderer.diag(`${record.message}\n`);
+	} catch {
+		// Advice is best effort, even if the writer itself fails.
+	}
+}
+
+function reporter(
+	capture: Array<Diagnostic> | undefined,
+	send: InvocationIO["report"],
+): InvocationIO["report"] {
+	return (record) => {
+		if (!Diagnostic.matches(record)) {
+			throw new TypeError("report expects a record from defineDiagnostic");
+		}
+		capture?.push(record);
+		send(record);
 	};
 }
 
+/** The output of an application without a Renderer: nothing waits. */
+export function directOutput(streams: Streams, capture?: Array<Diagnostic>): InvocationOutput {
+	const renderer = { text: streams.stdout.write, diag: streams.stderr.write };
+	const io = {
+		...streams,
+		report: reporter(capture, (record) => renderDiagnostic(renderer, record)),
+	};
+	return { io, routed: io, renderer, choose() {} };
+}
+
 /** The output of an application whose Extension selects a Renderer. */
-export function routedOutput(io: InvocationIO): InvocationOutput {
-	let waiting: Array<readonly [kind: "text" | "diag", chunk: string | Uint8Array]> = [];
+export function routedOutput(streams: Streams, capture?: Array<Diagnostic>): InvocationOutput {
+	const waiting: Array<
+		readonly ["text" | "diag", string | Uint8Array] | readonly ["diagnostic", Diagnostic]
+	> = [];
 	const write = (kind: "text" | "diag", chunk: string | Uint8Array) => {
 		if (output.renderer) {
 			output.renderer[kind](chunk);
@@ -226,27 +275,38 @@ export function routedOutput(io: InvocationIO): InvocationOutput {
 			waiting.push([kind, typeof chunk === "string" ? chunk : Buffer.from(chunk)]);
 		}
 	};
-	const stdout: StatefulStream = outputStream(io.stdout, (chunk) => write("text", chunk));
+	const report = reporter(capture, (record) => {
+		if (output.renderer) {
+			renderDiagnostic(output.renderer, record);
+		} else {
+			waiting.push(["diagnostic", record]);
+		}
+	});
+	const stdout: StatefulStream = outputStream(streams.stdout, (chunk) => write("text", chunk));
 	// A plain field, not a getter: an accessor in an object literal costs more to create than the rest of it.
 	const output: InvocationOutput & { renderer: Renderer | undefined } = {
-		io,
+		io: { ...streams, report },
 		routed: {
-			stdin: io.stdin,
+			stdin: streams.stdin,
 			stdout,
-			stderr: outputStream(io.stderr, (chunk) => write("diag", chunk)),
+			stderr: outputStream(streams.stderr, (chunk) => write("diag", chunk)),
+			report,
 		},
 		renderer: undefined,
 		choose(selected) {
 			if (selected?.result && stdout[streamState]) {
 				stdout[streamState].rendersResult = stdout;
 			}
-			const chosen = selected ?? { text: io.stdout.write, diag: io.stderr.write };
+			const chosen = selected ?? { text: streams.stdout.write, diag: streams.stderr.write };
 			output.renderer = chosen;
-			const flushed = waiting;
-			waiting = [];
-			for (const [kind, chunk] of flushed) {
-				chosen[kind](chunk);
+			for (const [kind, chunk] of waiting) {
+				if (kind === "diagnostic") {
+					renderDiagnostic(chosen, chunk);
+				} else {
+					chosen[kind](chunk);
+				}
 			}
+			waiting.length = 0;
 		},
 	};
 	return output;

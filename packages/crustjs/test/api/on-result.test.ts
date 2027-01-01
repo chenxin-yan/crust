@@ -31,6 +31,7 @@ describe("onResult", () => {
 			.action(() => "2");
 
 		expect(await run(app, [])).toEqual({
+			diagnostics: [],
 			status: "completed",
 			result: 2,
 			exitCode: 1,
@@ -88,6 +89,7 @@ describe("onResult", () => {
 			expect(await captureExecute(check, ["--json"])).toEqual(expected);
 			expect(await run(check, [], { flags: { json: true } })).toEqual({
 				...expected,
+				diagnostics: [],
 				status: "completed",
 				result: false,
 			});

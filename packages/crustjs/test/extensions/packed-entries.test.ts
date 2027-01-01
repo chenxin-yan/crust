@@ -26,11 +26,13 @@ import { prompts } from "crustjs/extensions/prompts";
 defineCommand("acme").extend(prompts())${FLAG};
 `;
 
-const RESULTS = `import { defineCommand, defineExtension, run, type ResultDecision } from "crustjs";
+const RESULTS = `import { defineCommand, defineDiagnostic, defineExtension, run, type ResultDecision } from "crustjs";
 import { json } from "crustjs/extensions";
 
+const strict = defineDiagnostic("STRICT", () => ({ level: "notice", message: "Strict checks" }));
 const checks = defineExtension("acme:checks")
   .flags({ strict: { type: "boolean" } })
+  .preRun(({ flags, report }) => { if (flags.strict) report(strict()); })
   .onResult((value, { flags }): ResultDecision | undefined => {
     if (value !== "changed" || !flags.strict) return undefined;
     return { exitCode: 1, print: () => "Changes detected" };
@@ -99,11 +101,12 @@ it("lets an external Extension decide status without taking over JSON", () => {
 	});
 	expect(result.status, result.stderr).toBe(0);
 	expect(JSON.parse(result.stdout)).toEqual({
+		diagnostics: [{ code: "STRICT", level: "notice", message: "Strict checks" }],
 		status: "completed",
 		result: "changed",
 		exitCode: 1,
 		stdout: '"changed"\n',
-		stderr: "",
+		stderr: '{"type":"diagnostic","code":"STRICT","level":"notice","message":"Strict checks"}\n',
 	});
 });
 

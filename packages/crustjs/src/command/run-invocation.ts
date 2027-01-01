@@ -1,5 +1,6 @@
 import { withAmbientTerminalIO } from "@crustjs/utils/terminal";
 
+import type { Diagnostic } from "../diagnostic.ts";
 import { parseStructured } from "../parsing/structured.ts";
 import type { InvocationIO, InvocationOptions, RunInputPayload } from "../types.ts";
 import type {
@@ -209,6 +210,7 @@ async function runInvocation(
 ): Promise<ShapeRunOutcome<CommandShape>> {
 	const stdout: Array<Buffer> = [];
 	const stderr: Array<Buffer> = [];
+	const diagnostics: Array<Diagnostic> = [];
 	let events: Array<unknown> | undefined;
 	const stream: ActionEventStream = {
 		onEvent: options?.onEvent,
@@ -221,6 +223,7 @@ async function runInvocation(
 		...(events && { events: Object.freeze(events) }),
 		stdout: capturedText(stdout),
 		stderr: capturedText(stderr),
+		diagnostics: Object.freeze(diagnostics),
 	});
 	let failed: FailureStatus | undefined;
 	try {
@@ -228,7 +231,7 @@ async function runInvocation(
 		// Keep the same per-invocation callback snapshot semantics as execute.
 		const { signal = new AbortController().signal, stdin: given, ...live } = options ?? {};
 		// Captured output is no terminal; input is only what the caller passed, never the process's.
-		const resolvedIO: InvocationIO = {
+		const resolvedIO: Omit<InvocationIO, "report"> = {
 			stdin: inputStream(
 				(async function* () {
 					if (given !== undefined) {
@@ -258,7 +261,7 @@ async function runInvocation(
 				return await dispatch(
 					{ resolved },
 					prepared,
-					prepared.createOutput(resolvedIO),
+					prepared.createOutput(resolvedIO, diagnostics),
 					signal,
 					stream,
 					options?.provide,
