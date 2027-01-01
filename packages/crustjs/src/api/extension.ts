@@ -1054,7 +1054,8 @@ export interface ExtensionBuilder<
 		Owned | `${keyof OwnedKeysConfig}:${K}`
 	>;
 	owns<const C extends OwnedKeysConfig>(
-		config: C & CheckClaims<C>,
+		// Keep contextual types for inline validators even without strictNullChecks.
+		config: C & CheckClaims<C> & OwnedKeysConfig,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned | ConfigClaims<C>>;
 	// A generic wrapper may not know the concrete rule keys until preparation.
 	owns(

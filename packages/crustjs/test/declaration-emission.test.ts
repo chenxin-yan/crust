@@ -270,6 +270,10 @@ import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { help, helpCommand } from "crustjs/extensions";
 import { apiCommand, defineApi } from "crustjs/openapi";
 
+defineExtension("shared").owns({
+	flags: { config: { shared: true, validate: ({ definition }) => { void definition.type; } } },
+});
+
 const options = { spec: { paths: {} }, baseUrl: "https://api.example.com" };
 const client = defineApi({ ...options, command: undefined });
 const service = defineApi({ ...options, command: apiCommand });
