@@ -319,7 +319,10 @@ function buildArtifact(built, workload) {
 	const { id, runtime, tree, artifact = "package" } = built;
 	const project = crustBuildDir(id);
 	if (workload?.starter) {
-		// Measure each checkout's actual scaffold, including substitutions and runtime defaults.
+		// Let the runtime select the starter's package manager. The caller's
+		// package manager would change commands in the shipped README.
+		const env = environment({ env: { CRUST_TELEMETRY: "0" } });
+		delete env.npm_config_user_agent;
 		execFileSync(
 			executables.bun,
 			[
@@ -334,7 +337,7 @@ function buildArtifact(built, workload) {
 			],
 			{
 				cwd: join(tree.root, "packages/create-crust"),
-				env: { ...environment(), CRUST_TELEMETRY: "0" },
+				env,
 				timeout: 10_000,
 			},
 		);
