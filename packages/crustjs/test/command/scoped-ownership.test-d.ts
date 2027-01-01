@@ -1,0 +1,69 @@
+import { configFlags, defineConfig } from "../../src/config/index.ts";
+import { prompts } from "../../src/extensions/prompts.ts";
+import { defineCommand, defineExtension, execute, run, snapshot } from "../../src/index.ts";
+
+// A command can be declared and mounted before its parent installs the owner.
+const deploy = defineCommand("deploy").args({ name: "target", type: "string", prompt: "Target?" });
+const app = defineCommand("app").add(deploy);
+// @ts-expect-error -- the prompt has no owner
+void execute(app);
+const siblings = app.add(defineCommand("init").extend(prompts()));
+// @ts-expect-error -- init's owner is not in scope for deploy
+void run(siblings, ["deploy"]);
+// @ts-expect-error -- snapshots check the same scope
+void snapshot(siblings);
+void execute(app.extend(prompts()));
+
+declare const interactive: boolean;
+// Preparation checks which Extension was actually installed.
+void snapshot(app.extend(interactive ? prompts() : defineExtension("other")));
+
+const config = defineConfig({ name: "app", user: { region: { type: "string" } } });
+const configured = defineCommand("app").flags({ region: config.flag("region") });
+// @ts-expect-error -- prompts owns a different flag key
+void run(configured.extend(prompts()), []);
+void run(configured.extend(configFlags(config)), []);
+
+declare module "crustjs" {
+	interface ArgExtras {
+		caption?: string;
+	}
+	interface FlagExtras {
+		caption?: string;
+	}
+	interface CommandExtras {
+		caption?: string;
+	}
+}
+
+// @ts-expect-error -- inferring an owner must not hide a misspelling beside a valid key
+defineExtension("typo").owns({ flags: { caption: true, captino: true } });
+const args = defineExtension("args").owns({ args: { caption: true } });
+const flags = defineExtension("flags").owns({ flags: { caption: true } });
+const commands = defineExtension("commands").owns({ commands: { caption: true } });
+const arg = defineCommand("app").args({ name: "file", type: "string", caption: "File" });
+const flag = defineCommand("app").flags({ file: { type: "string", caption: "File" } });
+const command = defineCommand("app", { caption: "App" });
+void snapshot(arg.extend(args));
+void snapshot(flag.extend(flags));
+void snapshot(command.extend(commands));
+// The name form covers every surface, including members of exclusive flags.
+const group = defineCommand("pick").flags({
+	scope: { type: "exclusive", flags: { file: { type: "string", caption: "File" } } },
+});
+// @ts-expect-error -- the member, not the exclusive group, sets caption
+void snapshot(group);
+const caption = defineExtension("caption")
+	.owns("caption")
+	.factory((ext) => ext.preRun(() => {}));
+void snapshot(group.extend(caption()));
+const renamed = command.as("child");
+// @ts-expect-error -- metadata survives attachment and renaming
+void snapshot(defineCommand("root").add(renamed));
+void snapshot(defineCommand("root").add(renamed).extend(commands));
+// @ts-expect-error -- flag ownership does not cover arguments
+void snapshot(arg.extend(flags));
+// @ts-expect-error -- command ownership does not cover flags
+void snapshot(flag.extend(commands));
+// @ts-expect-error -- argument ownership does not cover command metadata
+void snapshot(command.extend(args));

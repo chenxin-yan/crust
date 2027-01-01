@@ -21,8 +21,12 @@ import type {
 } from "../api/extension.ts";
 import type { OutputDeclaration, OutputSchema } from "../parsing/schema.ts";
 import type {
+	ArgExtras,
 	ArgsDef,
+	CommandExtras,
+	FlagExtras,
 	FlagsDef,
+	ValueFlagExtras,
 	MergeContext,
 	MergeFlags,
 	MergeProviders,
@@ -58,7 +62,13 @@ import type {
 	CommandBuilder,
 } from "./crust.ts";
 import type { commandDefinitionInternal } from "./node.ts";
-import type { CommandShape, commandNeeds, commandProviders, commandScope } from "./typed-run.ts";
+import type {
+	CommandShape,
+	commandMetadata,
+	commandNeeds,
+	commandProviders,
+	commandScope,
+} from "./typed-run.ts";
 
 /** Erased implementation return type. Each public overload states the actual result. */
 // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- BuilderState intentionally erases every field to avoid comparing an inferred receiver's tree with a typed constraint.
@@ -81,7 +91,8 @@ type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 				infer P,
 				infer SE,
 				infer Needs,
-				infer Defaults
+				infer Defaults,
+				infer Meta
 		  >
 		? CommandShape<
 				SA,
@@ -91,7 +102,8 @@ type ShapeWithInheritedFlags<S, CF extends FlagsDef> = keyof CF extends never
 				P,
 				SE,
 				Needs,
-				Defaults
+				Defaults,
+				Meta
 			>
 		: never;
 
@@ -133,7 +145,8 @@ type PossibleShape<D> = D extends {
 			infer P,
 			ReadonlyArray<unknown> | undefined,
 			infer Needs,
-			infer Defaults
+			infer Defaults,
+			infer Meta
 		>
 		? CommandShape<
 				ArgsDef,
@@ -143,7 +156,8 @@ type PossibleShape<D> = D extends {
 				P,
 				ReadonlyArray<unknown> | undefined,
 				Needs,
-				Defaults
+				Defaults,
+				Meta
 			>
 		: never
 	: never;
@@ -260,6 +274,7 @@ export type AppShape<
 	Result,
 	S extends AnyBuilderFacts,
 	Ctx extends ContextMap,
+	Meta = NoKeys,
 > = CommandShape<
 	A,
 	F,
@@ -268,7 +283,9 @@ export type AppShape<
 	ProvidersOf<S>,
 	ActionEvents<S>,
 	Outstanding<S>,
-	CommandScope<S, Ctx>
+	// Do not specialize the placement check for every distinct description or alias.
+	CommandScope<S, Ctx>,
+	keyof Meta & CommandKeys extends never ? never : Meta
 >;
 
 // A union or open id might name another Extension at runtime.
@@ -354,7 +371,9 @@ export type BuilderFacts<
 	PossibleIds extends string = never,
 	Reads extends object = NoKeys,
 	RootOnly extends boolean = false,
+	Owned extends string = never,
 > = {
+	readonly owned: Owned;
 	readonly rootOnly: RootOnly;
 	// Definite registrations reject duplicates. Possible ones keep a dynamic
 	// registration from being misdiagnosed as a missing Extension at entry.
@@ -386,7 +405,8 @@ export type AnyBuilderFacts = BuilderFacts<
 	object,
 	string,
 	object,
-	boolean
+	boolean,
+	string
 >;
 
 export type ProvidersOf<S extends AnyBuilderFacts> = MergeProviders<S["defaults"], S["providers"]>;
@@ -434,6 +454,7 @@ export type CommandScope<S extends AnyBuilderFacts, Ctx> = string extends keyof 
 		: ScopeData<S, Ctx>;
 
 type ScopeData<S extends AnyBuilderFacts, Ctx> = {
+	readonly owned: S["owned"];
 	readonly possibleIds: S["possibleIds"];
 	readonly usedIds: S["usedIds"];
 	readonly reads: Ctx;
@@ -463,6 +484,9 @@ export type EntryReadiness<
 	Name extends string,
 	Tree,
 	S extends AnyBuilderFacts,
+	Flags,
+	Args extends ArgsDef,
+	Meta,
 	Missing extends string = string extends keyof Outstanding<S>
 		? never
 		: keyof Outstanding<S> & string,
@@ -472,7 +496,13 @@ export type EntryReadiness<
 		: [Outstanding<S>] extends [never]
 			? `Conflicting Context requirements in "${Name}"`
 			: [Missing] extends [never]
-				? ReadyUnless<ScopeErrors<Name, Tree, EmptyScope, S["providers"], ScopeData<S, NoKeys>>>
+				? ReadyUnless<
+						| Unowned<Name, Meta, CommandKeys, "commands", S["owned"]>
+						| ([ArgKeys | FlagKeys] extends [never]
+								? never
+								: InputErrors<Name, Flags, Args, S["owned"]>)
+						| ScopeErrors<Name, Tree, EmptyScope, S["providers"], ScopeData<S, NoKeys>>
+					>
 				: Missing extends unknown
 					? MissingContext<MissingPath<Name, Tree, Missing> & string, Missing>
 					: never;
@@ -689,7 +719,8 @@ export type AfterUse<
 			: IsUnion<Us> extends true
 				? Facts["usedIds"]
 				: Facts["usedIds"] & Record<UsedIds<Us>, true>,
-		Facts["rootOnly"]
+		Facts["rootOnly"],
+		Facts["owned"]
 	>,
 	Result,
 	Meta
@@ -723,7 +754,8 @@ export type AfterProvide<
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
 		Facts["usedIds"],
-		Facts["rootOnly"]
+		Facts["rootOnly"],
+		Facts["owned"]
 	>,
 	Result,
 	Meta
@@ -760,7 +792,8 @@ export type AfterAction<
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
 		Facts["usedIds"],
-		Facts["rootOnly"]
+		Facts["rootOnly"],
+		Facts["owned"]
 	>,
 	ActionResult<Facts, R>,
 	Meta
@@ -797,7 +830,8 @@ export type AfterOutput<
 		Facts["defaultSetups"],
 		Facts["possibleIds"],
 		Facts["usedIds"],
-		Facts["rootOnly"]
+		Facts["rootOnly"],
+		Facts["owned"]
 	>,
 	OutputResult<ActionReturnOf<Facts>, S>,
 	Meta
@@ -897,7 +931,8 @@ export type AfterExtend<
 			: Facts["defaultSetups"] & SetupsOf<DefaultsOf<Es[number]>>,
 		Facts["possibleIds"] | SealedId<Es[number]>,
 		Facts["usedIds"],
-		Registrations<Es, Facts>["rootOnly"]
+		Registrations<Es, Facts>["rootOnly"],
+		Facts["owned"] | NonNullable<DefiningOf<Es[number]>["_owned"]>
 	>,
 	Result,
 	Meta
@@ -955,7 +990,56 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
+// Reject only keys with a value that definitely needs an owner. A conditional
+// registration may cover a key; preparation checks the assembled definition.
+type ArgKeys = Extract<keyof ArgExtras, string>;
+type FlagKeys = Extract<keyof (FlagExtras & ValueFlagExtras), string>;
+type CommandKeys = Extract<keyof CommandExtras, string>;
+
+type UsesKey<D, Key extends string> = D extends { [P in Key]: infer Value }
+	? undefined extends Value
+		? never
+		: Key
+	: never;
+
+type Unowned<
+	Path extends string,
+	Def,
+	Keys extends string,
+	Surface extends string,
+	Owned,
+> = Keys extends unknown
+	? `${Surface}:${Keys}` extends Owned
+		? never
+		: IsAny<Def> extends true
+			? never
+			: [UsesKey<Def, Keys>] extends [never]
+				? never
+				: `No Extension owns "${Keys}" on ${Surface} of "${Path}"; use .extend() on the command or an ancestor`
+	: never;
+
+type Members<D> = D extends { type: "exclusive"; flags: infer F } ? F[keyof F] : never;
+type InputErrors<Path extends string, Flags, Args extends ArgsDef, Owned> =
+	| Unowned<Path, Flags[keyof Flags] | Members<Flags[keyof Flags]>, FlagKeys, "flags", Owned>
+	| Unowned<Path, Args[number], ArgKeys, "args", Owned>;
+
+// Test one cached shape before checking individual definitions.
+type PlainInputs<Owned extends string> = {
+	readonly flags: Readonly<
+		Record<
+			string,
+			{ type: unknown; flags?: never } & {
+				[K in FlagKeys as `flags:${K}` extends Owned ? never : K]?: never;
+			}
+		>
+	>;
+	readonly args: ReadonlyArray<
+		{ type: unknown } & { [K in ArgKeys as `args:${K}` extends Owned ? never : K]?: never }
+	>;
+};
+
 type Scope = {
+	readonly owned: string;
 	readonly installed: string;
 	readonly explicit: unknown;
 	readonly defaults: unknown;
@@ -964,7 +1048,12 @@ type Scope = {
 	readonly shadowed: boolean;
 };
 
-type EmptyScope = BuilderFacts["demands"] & { defaults: NoKeys; shadowed: false; installed: never };
+type EmptyScope = BuilderFacts["demands"] & {
+	defaults: NoKeys;
+	shadowed: false;
+	owned: never;
+	installed: never;
+};
 
 // Intersect dependencies across all selected providers and their possible setups.
 type SetupReads<Setups, Names = keyof Setups> = Setups[Names & keyof Setups] extends (
@@ -988,6 +1077,7 @@ type ScopeErrors<
 	ActiveSetups = [Path] extends [never] ? NoKeys : Uncovered<Here["defaultSetups"], Explicit>,
 	Current extends Scope = {
 		installed: Parent["installed"] | Here["possibleIds"];
+		owned: Parent["owned"] | Here["owned"];
 		explicit: Explicit;
 		defaults: MergeProviders<Parent["defaults"], Active>;
 		setups: MergeProviders<Parent["setups"], Here["setups"] & ActiveSetups>;
@@ -1052,23 +1142,50 @@ type MissingContext<Path extends string, K extends string> = string extends K
 	? never
 	: `Context "${K}" needed by "${Path}" is not provided; use .provide() on the command or an ancestor`;
 
+type MissingInputOwner<Path extends string, S, Parent extends Scope, Here> = S extends {
+	flags: infer F;
+	args: infer A extends ArgsDef;
+}
+	? InputErrors<Path, F, A, Parent["owned"] | (Here extends Placement ? Here["owned"] : never)>
+	: never;
+
 // Conditional commands retain every provider and child branch, including beside an empty branch.
 type ChildErrors<Path extends string, S, Parent extends Scope> = S extends {
 	readonly children: infer Children;
 	readonly [commandProviders]?: infer Local;
 	readonly [commandScope]?: infer Here;
 }
-	? Here extends Placement
-		? ScopeErrors<Path, Children, Parent, Uncovered<Local, Here["defaults"]>, Here>
-		: | (keyof Parent["hooks"] extends never
+	? | ([CommandKeys] extends [never]
+				? never
+				: [Path] extends [never]
 					? never
-					: ScopeMismatch<Path, MismatchedDependencyNames<Parent["hooks"], Local>>)
-			| (Parent["shadowed"] extends true
-					? S extends { readonly [commandNeeds]?: infer Needs }
-						? ShadowErrors<Path, Parent, Needs>
-						: never
-					: never)
-			| (KeysOfAnyBranch<Children> extends never ? never : TreeErrors<Path, Children, Parent>)
+					: S extends { readonly [commandMetadata]?: infer Meta }
+						? Unowned<
+								Path,
+								Meta,
+								CommandKeys,
+								"commands",
+								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
+							>
+						: never)
+		| ([ArgKeys | FlagKeys] extends [never]
+				? never
+				: [Path] extends [never]
+					? never
+					: S extends PlainInputs<Parent["owned"]>
+						? never
+						: MissingInputOwner<Path, S, Parent, Here>)
+		| (Here extends Placement
+				? ScopeErrors<Path, Children, Parent, Uncovered<Local, Here["defaults"]>, Here>
+				: | (keyof Parent["hooks"] extends never
+							? never
+							: ScopeMismatch<Path, MismatchedDependencyNames<Parent["hooks"], Local>>)
+					| (Parent["shadowed"] extends true
+							? S extends { readonly [commandNeeds]?: infer Needs }
+								? ShadowErrors<Path, Parent, Needs>
+								: never
+							: never)
+					| (KeysOfAnyBranch<Children> extends never ? never : TreeErrors<Path, Children, Parent>))
 	: never;
 
 // A string index represents runtime-only paths; indexing by `keyof Tree` alone would
@@ -1101,7 +1218,7 @@ type DescendantValuesBrand<Tree, D extends ScopeDemands> =
 	TreeErrors<
 		never,
 		Tree,
-		D & { defaults: NoKeys; shadowed: false; installed: never }
+		D & { defaults: NoKeys; shadowed: false; owned: never; installed: never }
 	> extends infer Names extends string
 		? DependencyValuesBrand<Names>
 		: never;

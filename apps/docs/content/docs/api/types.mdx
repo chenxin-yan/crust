@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`
 
-Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it.
+Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it. TypeScript checks ownership by command path and definition kind: owning a key on arguments does not cover flags. Conditional registrations and definitions whose types have been widened can leave the check to preparation.
 
 | Interface         | Where the key is accepted                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------- |

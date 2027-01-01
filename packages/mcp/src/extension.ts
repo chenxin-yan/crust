@@ -2,7 +2,13 @@ import { isCompiledExecutable } from "@crustjs/utils/artifacts";
 import { shellQuote } from "@crustjs/utils/process";
 import type { StandardJSONSchema } from "@crustjs/utils/schema";
 import { runCommand, declareResult, defineCommand, defineExtension } from "crustjs";
-import type { CommandDefinition, CommandShape, NamedRootExtension, NoKeys } from "crustjs";
+import type {
+	AnyCommandDefinition,
+	CommandDefinition,
+	CommandShape,
+	NamedRootExtension,
+	NoKeys,
+} from "crustjs";
 
 import { serveFromSnapshot } from "./server.ts";
 import type { McpToolAnnotations, McpToolsOptions } from "./tools.ts";
@@ -127,19 +133,21 @@ type McpCommandDefinition<Name extends string = typeof DEFAULT_COMMAND_NAME> = C
 const mcpBase = /* @__PURE__ */ (() =>
 	defineExtension(MCP, { scope: "root" }).owns({ commands: { mcp: true } }))();
 
+type McpHandle<
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
+> = NamedRootExtension<typeof MCP, Commands, NoKeys, never, "commands:mcp">;
+
 // Overload the function directly: `.factory()` would erase the literal command name.
 function registerMcp(
 	options?: McpExtensionOptions & { commandName?: undefined },
-): NamedRootExtension<typeof MCP, readonly [McpCommandDefinition]>;
+): McpHandle<readonly [McpCommandDefinition]>;
 function registerMcp<const Name extends string>(
 	options: McpExtensionOptions & { commandName: Name },
-): string extends Name
-	? NamedRootExtension<typeof MCP>
-	: NamedRootExtension<typeof MCP, readonly [McpCommandDefinition<Name>]>;
-function registerMcp(options?: McpExtensionOptions): NamedRootExtension<typeof MCP>;
+): string extends Name ? McpHandle : McpHandle<readonly [McpCommandDefinition<Name>]>;
+function registerMcp(options?: McpExtensionOptions): McpHandle;
 function registerMcp(
 	options: McpExtensionOptions = {},
-): NamedRootExtension<typeof MCP, readonly [McpCommandDefinition<string>]> {
+): McpHandle<readonly [McpCommandDefinition<string>]> {
 	const commandName = options.commandName ?? DEFAULT_COMMAND_NAME;
 	return mcpBase.add(
 		defineCommand(commandName, {

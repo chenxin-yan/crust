@@ -104,11 +104,12 @@ await execute(defineCommand("acme", { description: "Acme", tool: { readOnly: tru
 	));
 `;
 
-// The package is in the project, so the key compiles, but its Extension is not installed.
+// The package is in the project, so the key compiles before the command is attached.
 const UNOWNED = `import { defineCommand, execute } from "crustjs";
 import { deploy } from "./commands.ts";
 import "./stand-in.ts";
 
+// @ts-expect-error -- no ancestor owns the keys declared by deploy
 await execute(defineCommand("acme").add(deploy));
 `;
 
@@ -119,6 +120,7 @@ import "./stand-in.ts";
 // @ts-expect-error -- the package types the key's value on the root too
 defineCommand("acme", { tool: true });
 
+// @ts-expect-error -- importing the package is not installing the owner
 await execute(defineCommand("acme", { tool: false }).action(() => {}));
 `;
 

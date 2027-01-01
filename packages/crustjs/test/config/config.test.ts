@@ -230,6 +230,7 @@ describe("flags take the files' values", () => {
 					.flags({ format: config.flag("psFormat") })
 					.action(() => {}),
 			);
+		// @ts-expect-error -- also check the source diagnostic for callers without types.
 		const { exitCode, stderr } = await captureExecute(app, ["ps"]);
 		expect(exitCode).toBe(1);
 		expect(stderr).toContain("which no installed Extension owns");

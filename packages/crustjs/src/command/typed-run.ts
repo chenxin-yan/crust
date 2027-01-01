@@ -16,6 +16,7 @@ export declare const commandProviders: unique symbol;
 declare const commandEvents: unique symbol;
 export declare const commandNeeds: unique symbol;
 export declare const commandScope: unique symbol;
+export declare const commandMetadata: unique symbol;
 
 /** Compile-time description of one command's programmatic input and action result. */
 export interface CommandShape<
@@ -27,6 +28,7 @@ export interface CommandShape<
 	Events extends ReadonlyArray<unknown> | undefined = ReadonlyArray<unknown> | undefined,
 	Needs extends object = NoKeys,
 	Scope extends object = NoKeys,
+	Meta = unknown,
 > {
 	readonly [commandProviders]?: Providers;
 	// Optional so hand-written shapes stay valid. A method parameter is compared bivariantly, so
@@ -36,6 +38,8 @@ export interface CommandShape<
 	readonly [commandNeeds]?: Needs;
 	/** Context reads and setup dependencies that depend on the command's placement. */
 	readonly [commandScope]?: Scope;
+	/** Command metadata retained for definition key checks at entry. */
+	readonly [commandMetadata]?: Meta;
 	readonly args: A;
 	readonly flags: F;
 	readonly children: Children;

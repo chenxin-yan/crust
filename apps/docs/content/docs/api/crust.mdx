@@ -60,7 +60,7 @@ The last two columns are the `DEFINITION` reason.
 
 TypeScript checks what it can infer. Core checks the assembled definitions:
 
-- **TypeScript** checks types and structure: unknown keys, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, known root-only Extension placements, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; unknown keys that get past TypeScript are caught at runtime as `unowned-key`.
+- **TypeScript** checks types and structure: unknown keys, statically missing definition key owners, literal `default`/`choices`, argument order and `variadic` placement, schema input types, synchronous `parse`, Context dependencies, required root metadata, known root-only Extension placements, `env` bindings, `delimiter` with `multiple`, and section audience scoping. [`crust build`](/docs/guide/build-and-distribution#build) runs `tsc --noEmit` first; preparation catches unowned keys that get past TypeScript (`unowned-key`).
 - **Core** checks names, spellings, collisions (flags, aliases, sibling/Extension commands, sections, duplicate `renderer`/`noAction`), root-only Extensions attached below the root (`root-only-extension`), mismatched same-name Context flags, ancestor/subcommand flag value-shape mismatches, and unowned definition keys, throwing [`DEFINITION`](/docs/api/errors) errors.
 - Definition checks run from source and during [`crust build`](/docs/modules/crust) validation. `--no-validate` skips them. Built artifacts omit these checks, so keep definitions static and validate any names or flags you derive at runtime.
 

@@ -65,7 +65,10 @@ function _typecheckCommandName(dynamic: string, optional: { commandName?: "serve
 // `mcp` on command metadata takes `false` or the MCP specification's annotation names.
 function _typecheckMcpKey() {
 	defineCommand("status", { mcp: { readOnlyHint: true, title: "Status" } }).action(() => {});
-	defineCommand("login", { mcp: false }).action(() => {});
+	const login = defineCommand("login", { mcp: false }).action(() => {});
+	// @ts-expect-error -- imported metadata needs an owner at entry
+	void run(login, []);
+	void run(defineCommand("app").extend(mcp()).add(login), ["login"]);
 	// The root takes it as every other command does.
 	defineCommand("cli", { description: "CLI", mcp: false }).extend(mcp());
 	defineCommand("cli", { mcp: { readOnlyHint: true } }).extend(mcp());
