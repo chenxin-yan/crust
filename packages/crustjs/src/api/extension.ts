@@ -1138,11 +1138,14 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
 		rootOnly: state.rootOnly,
-		owns: Object.freeze({
-			args: Object.freeze([...state.owns.args]),
-			flags: Object.freeze([...state.owns.flags]),
-			commands: Object.freeze([...state.owns.commands]),
-		}),
+		owns:
+			typeof __CRUST_BUILT__ !== "undefined"
+				? EMPTY_OWNS
+				: Object.freeze({
+						args: Object.freeze([...state.owns.args]),
+						flags: Object.freeze([...state.owns.flags]),
+						commands: Object.freeze([...state.owns.commands]),
+					}),
 		flags,
 		globalFlags,
 		commands: Object.freeze([...state.commands]),
