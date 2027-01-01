@@ -13,7 +13,5 @@ export const app = defineCommand("my-cli")
 	//#endregion
 	.args({ name: "name", type: "string", default: "world" })
 	.flags({ greet: { type: "string", default: "Hello", short: "g" } })
-	//#region greeting
 	.action(({ args, flags }) => ({ name: args.name, greeting: flags.greet }))
 	.print(({ name, greeting }) => `${greeting}, ${name}!`);
-//#endregion
