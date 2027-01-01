@@ -446,15 +446,26 @@ export type CommandScope<S extends AnyBuilderFacts, Ctx> = string extends keyof 
 	? // A fully erased builder carries no proof. When only the Context supplies
 		// are open, keep known owners on the child and its descendants.
 		string extends S["owned"]
-		? NoKeys
+		? OpenOwner
 		: [S["owned"]] extends [never]
 			? NoKeys
 			: ScopeData<BuilderFacts, NoKeys, S["owned"]>
 	: ScopeNames<S> extends never
 		? keyof S["required"] extends keyof Ctx
-			? NoKeys
+			? string extends S["owned"]
+				? OpenOwner
+				: NoKeys
 			: ScopeData<S, Ctx>
 		: ScopeData<S, Ctx>;
+
+// Optional so a widened command still accepts definitions with no local owners.
+type OpenOwner = { readonly owned?: string };
+type OwnedAt<Here> = Here extends Placement
+	? Here["owned"]
+	: "owned" extends keyof Here
+		? string
+		: never;
+type OpenScope<P extends Scope> = { [K in keyof Scope]: K extends "owned" ? string : P[K] };
 
 type ScopeData<S extends AnyBuilderFacts, Ctx, Owned = S["owned"]> = {
 	readonly owned: Owned;
@@ -1188,11 +1199,7 @@ type ChildErrors<Path extends string, S, Parent extends Scope> =
 				: [S] extends [PlainInputs<Parent["owned"]>]
 					? never
 					: S extends { readonly [commandScope]?: infer Here }
-						? MissingOwner<
-								Path,
-								S,
-								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
-							>
+						? MissingOwner<Path, S, Parent["owned"] | OwnedAt<Here>>
 						: never)
 	| ScopedChildErrors<Path, S, Parent>;
 
@@ -1212,7 +1219,9 @@ type ScopedChildErrors<Path extends string, S, Parent extends Scope> = S extends
 						? ShadowErrors<Path, Parent, Needs>
 						: never
 					: never)
-			| (KeysOfAnyBranch<Children> extends never ? never : TreeErrors<Path, Children, Parent>)
+			| (KeysOfAnyBranch<Children> extends never
+					? never
+					: TreeErrors<Path, Children, "owned" extends keyof Here ? OpenScope<Parent> : Parent>)
 	: never;
 
 // A string index represents runtime-only paths; indexing by `keyof Tree` alone would

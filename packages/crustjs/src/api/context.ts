@@ -239,13 +239,17 @@ type FactoriesDeps<
 // The factory already validated its flag definitions. Rechecking each one
 // against FlagDef here defers placement checks for generic choices/defaults.
 type FactoryUseFlags<F> =
-	DefiningOf<F> extends {
-		readonly _useFlags?: infer UF extends { readonly [name: string]: { readonly type?: unknown } };
-	}
-		? IsAny<UF> extends true
-			? FlagsDef
-			: UF
-		: FlagsDef;
+	IsAny<F> extends true
+		? FlagsDef
+		: DefiningOf<F> extends {
+					readonly _useFlags?: infer UF extends {
+						readonly [name: string]: { readonly type?: unknown };
+					};
+			  }
+			? IsAny<UF> extends true
+				? FlagsDef
+				: UF
+			: FlagsDef;
 
 /** Flags a command parses for the Contexts it uses: their own and their dependencies', transitively. */
 export type ContextUseFlags<Fs extends ReadonlyArray<unknown>, Acc = NoKeys> = Fs extends readonly [

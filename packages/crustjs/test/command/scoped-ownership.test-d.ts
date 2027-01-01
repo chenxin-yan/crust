@@ -1,7 +1,8 @@
 import { configFlags, defineConfig } from "../../src/config/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import type { AnyContextInstance } from "../../src/index.ts";
+import type { AnyContextInstance, Extension, NoKeys } from "../../src/index.ts";
 import {
+	at,
 	defineCommand,
 	defineContext,
 	defineExtension,
@@ -35,6 +36,19 @@ const subtree = defineCommand("child")
 	.provide(...providers)
 	.add(defineCommand("leaf").flags(question));
 void snapshot(defineCommand("app").add(subtree));
+
+declare const wide: Extension<NoKeys, typeof providers, NoKeys, []>;
+const withQuestions = defineCommand("child")
+	.flags(question)
+	.add(defineCommand("leaf").flags(question));
+void execute(defineCommand("root").add(withQuestions.extend(wide).provide(...providers)));
+
+// Untyped registrations must not close the path or rule out a possible owner.
+declare const untyped: any;
+void execute(defineCommand("root").add(withQuestions.extend(untyped)));
+const dynamic = defineCommand("app").add(defineCommand("child").use(untyped));
+void run(dynamic, ["child"]);
+at(dynamic, ["child"]);
 
 // A command can be declared and mounted before its parent installs the owner.
 const deploy = defineCommand("deploy").args({ name: "target", type: "string", prompt: "Target?" });
