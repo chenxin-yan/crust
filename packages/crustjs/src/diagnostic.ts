@@ -70,16 +70,17 @@ function freeze(value: JsonValue): void {
  */
 export function defineDiagnostic<
 	const Code extends string,
-	Args extends Array<unknown>,
+	Make extends (...args: Array<never>) => Payload,
 	const P extends Payload,
 >(
 	code: MessageCode<Code>,
-	make: (...args: Args) => P &
+	make: ((...args: Array<never>) => P &
 		UnknownKeysBrand<P, Payload> & {
 			readonly details?: PublicDetails<DetailsOf<P>> | undefined;
-		},
+		}) &
+		Make,
 ): {
-	(...args: Args): Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
+	(...args: Parameters<Make>): Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
 	readonly is: (value: unknown) => value is Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
 } {
 	if (!isErrorCode(code)) {
@@ -87,7 +88,7 @@ export function defineDiagnostic<
 	}
 	const identity = {};
 	type Advice = Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
-	const create = (...args: Args): Advice => {
+	const create = (...args: Parameters<Make>): Advice => {
 		const { level, message, details } = make(...args);
 		if ((level !== "notice" && level !== "warning") || typeof message !== "string") {
 			throw new TypeError("Expected a diagnostic level and message");

@@ -28,6 +28,13 @@ async function _capture() {
 
 function _report({ report }: InvocationIO, code: string, choice: "A" | "B", pattern: `A${string}`) {
 	const info = () => ({ level: "notice", message: "Ready" }) as const;
+	const defaulted = defineDiagnostic("DEFAULTED", (limit = 1) => ({
+		...info(),
+		details: { limit },
+	}));
+	report(defaulted());
+	// @ts-expect-error -- the default parameter is numeric
+	defaulted("invalid");
 	// @ts-expect-error A widened code is not a literal.
 	defineDiagnostic(code, info);
 	// @ts-expect-error Each definition has a single code.
