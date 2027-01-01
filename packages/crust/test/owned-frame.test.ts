@@ -25,6 +25,16 @@ it.each(["at build (file:///bundle.js:2:5)", "at file:///bundle.js:2:5"])(
 	},
 );
 
+it("rejects queries and fragments only on file URLs", () => {
+	const error = new TypeError("secret");
+	for (const file of ["file:///bundle.js?query", "file:///bundle.js#fragment"]) {
+		error.stack = `TypeError: secret\n    at build (${file}:2:5)`;
+		expect(firstFrame(error)).toBeUndefined();
+	}
+	error.stack = "TypeError: secret\n    at build (/dir?#/bundle.js:2:5)";
+	expect(firstFrame(error)?.file).toBe("/dir?#/bundle.js");
+});
+
 it("does not search past an unowned frame or classify expected failures", () => {
 	const error = new TypeError("caller");
 	error.stack =

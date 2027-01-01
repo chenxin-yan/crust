@@ -405,17 +405,16 @@ it.each([process.execPath, "bun"])(
 				crust: { runtime: "bun", artifact: "binary" },
 			}),
 		);
+		// Bun reports a literal # in a path; Node escapes it in a file URL.
+		const probe = join(home, "private#probe.mjs");
 		// Only change the error constructor at a known validation site. This exercises
 		// the real minifier, runtime stack, hook order and preview without sending a request.
 		function preview(marker: string, constructor: string, ...args: Array<string>) {
 			expect(source).toContain(marker);
 			const bundle = source.replace(marker, marker.replace("throw Error", "throw " + constructor));
 			// Throw inside the helper: Bun 1.4 attributes a returned Error to the caller that throws it.
-			writeFileSync(
-				join(home, "probe.mjs"),
-				bundle + '\nfunction external(){throw new TypeError("private")}',
-			);
-			const result = spawnSync(runtime, ["probe.mjs", "build", ...args], {
+			writeFileSync(probe, bundle + '\nfunction external(){throw new TypeError("private")}');
+			const result = spawnSync(runtime, [probe, "build", ...args], {
 				cwd: home,
 				encoding: "utf8",
 				timeout: 4000,

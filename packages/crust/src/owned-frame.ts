@@ -46,8 +46,7 @@ export function firstFrame(error: unknown): Frame | undefined {
 	const column = Number(col);
 	if (
 		!file ||
-		file.includes("?") ||
-		file.includes("#") ||
+		(file.startsWith("file:") && (file.includes("?") || file.includes("#"))) ||
 		!Number.isSafeInteger(line) ||
 		!Number.isSafeInteger(column) ||
 		line < 1 ||
