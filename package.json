@@ -6,6 +6,7 @@
 		"build": "vp run build:pkgs && vp run -r --ignore-depends-on stage:task",
 		"build:pkgs": "vp run --fail-if-no-match --filter \"./packages/*\" build:task",
 		"dev": "vp run @crustjs/docs#dev:task",
+		"evals": "node scripts/evals/index.ts",
 		"lint": "vp run build:pkgs && vp lint",
 		"lint:fix": "vp run lint --fix",
 		"format": "vp fmt --check",
