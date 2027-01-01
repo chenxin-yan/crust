@@ -26,6 +26,23 @@ async function _capture() {
 	}
 }
 
+type Reason = { message: string; cause?: Reason };
+
+function _recursiveDetails(records: ReadonlyArray<Diagnostic>) {
+	const explain = defineDiagnostic("REASON", (details: Reason) => ({
+		level: "notice",
+		message: details.message,
+		details,
+	}));
+	for (const { details } of records.filter(explain.is)) {
+		const _message: string | undefined = details.cause?.cause?.message;
+		if (details.cause) {
+			// @ts-expect-error -- the nested copy remains readonly
+			details.cause.message = "changed";
+		}
+	}
+}
+
 type Id = string & { readonly __brand: "Id" };
 type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
 
