@@ -39,9 +39,9 @@ const deploy = defineCommand("deploy", { description: "Deploy a release" })
 const status = defineCommand("status", { description: "Watch a rollout" })
 	.args({ name: "target", type: "string", required: true })
 	// [!code highlight]
-	.action(async function* ({ args, stdout }) {
+	.action(async function* ({ args, stderr }) {
 		for (const step of ["build", "ship"]) {
-			stdout(`${step}: done`);
+			stderr(`${step}: done`);
 			// [!code highlight]
 			yield { step };
 		}

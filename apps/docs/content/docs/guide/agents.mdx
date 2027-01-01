@@ -73,7 +73,7 @@ Report progress as data by writing the action as an [async generator](/docs/guid
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-People see only what the action writes. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout that ends with one result or error line. Explicit `stdout()` text moves to stderr:
+In text mode, `yield` is silent. The action uses `stderr()` for people watching the rollout. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout. The final record carries the result or an error:
 
 ```sh
 $ my-cli status prod --json

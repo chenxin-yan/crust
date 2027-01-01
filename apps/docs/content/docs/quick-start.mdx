@@ -98,6 +98,27 @@ A matching subcommand wins over a positional argument. Other names still reach t
 
 </Step>
 <Step>
+### Return data for people and programs
+
+The `build` command returns data and formats it with `.print()`. Give the greeting the same structure so both commands can produce JSON.
+
+In `src/app.ts`, add `json` to the imports from `crustjs/extensions`. Register it once on the root with `.extend(version(), help(), json())`. Keep the existing command metadata, arguments and flags. Replace the greeting's `.action()` with:
+
+<include lang="ts">../../examples/quick-start/subcommand.ts#greeting</include>
+
+```npm
+npm run dev -- Ada
+# Hello, Ada!
+npm run dev -- Ada --json
+# {"name":"Ada","greeting":"Hello"}
+npm run dev -- build --minify --json
+# {"minify":true}
+```
+
+`--json` skips the selected command’s printer. See [Results and output](/docs/guide/results-and-output) for direct output, live progress and events.
+
+</Step>
+<Step>
 ### Build it
 
 Check the [build requirements](/docs/modules/crust#install) for your target. Even a Node.js build needs `bun` on `PATH`.
@@ -241,6 +262,8 @@ npx tsc --noEmit
 You don't need `@crustjs/cli` to run the source. When you're ready to distribute your CLI, follow [Build and distribution](/docs/guide/build-and-distribution#set-up-packagejson) to add the build tooling and package configuration.
 
 ## Next steps
+
+[Return a result and format it for people or programs](/docs/guide/results-and-output).
 
 If you use a coding agent, [install the skills for your project](/docs/agent-setup).
 

@@ -1,12 +1,19 @@
 import { defineCommand } from "crustjs";
+import { json } from "crustjs/extensions";
 
 export const app = defineCommand("my-cli")
+	.extend(json())
 	//#region add
 	.add(
 		defineCommand("build")
 			.flags({ minify: { type: "boolean", description: "Minify output" } })
-			.action(({ flags, stdout }) => stdout(`minify: ${flags.minify ?? false}`)),
+			.action(({ flags }) => ({ minify: flags.minify ?? false }))
+			.print(({ minify }) => `minify: ${minify}`),
 	)
 	//#endregion
 	.args({ name: "name", type: "string", default: "world" })
-	.action(({ args, stdout }) => stdout(`Hello, ${args.name}!`));
+	.flags({ greet: { type: "string", default: "Hello", short: "g" } })
+	//#region greeting
+	.action(({ args, flags }) => ({ name: args.name, greeting: flags.greet }))
+	.print(({ name, greeting }) => `${greeting}, ${name}!`);
+//#endregion

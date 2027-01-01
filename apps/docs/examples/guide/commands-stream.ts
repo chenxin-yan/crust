@@ -1,9 +1,9 @@
 import { run, defineCommand } from "crustjs";
 
 const app = defineCommand("tool").add(
-	defineCommand("sync").action(async function* ({ stdout }) {
+	defineCommand("sync").action(async function* ({ stderr }) {
 		for (const file of ["a.txt", "b.txt"]) {
-			stdout(`Syncing ${file}`);
+			stderr(`Syncing ${file}`);
 			yield { file };
 		}
 		return { synced: 2 };

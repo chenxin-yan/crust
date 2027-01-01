@@ -7,7 +7,7 @@ Actions, Context setups, and Extension hooks receive `stdin`, `stdout`, and `std
 
 Write data on stdout and diagnostics on stderr, so a pipe receives only the data. A pipe doesn't request JSON: use `app --json | jq` with the [JSON Extension](/docs/modules/extensions/json).
 
-Write direct output with `stdout()`. If both people and scripts need the result, return the data and format it in [`.print()`](/docs/api/crust#printprinter). `--json` skips the printer.
+Write direct output with `stdout()`. If both people and scripts need the result, [return the data and format it with `.print()`](/docs/guide/results-and-output).
 
 Send diagnostics to `stderr()` or a [logger](/docs/modules/log). Use [progress indicators](/docs/modules/progress) for long tasks.
 
