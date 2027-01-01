@@ -153,6 +153,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		tabs.style.setProperty("--impact", boxImpact ? `${compression}px` : "0px");
 		const docked = !playing && resting === "dock" && !returning;
 		stage.toggleAttribute("data-roaming", !docked);
+		actor.toggleAttribute("data-returning", returning !== undefined);
 		// Greet once per visit, not on every scroll back or change of order.
 		if (!greeted && docked && origin.y >= ceiling && origin.y <= innerHeight) {
 			greeted = true;
@@ -303,6 +304,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 		actor.style.removeProperty("transform");
 		actor.style.removeProperty("width");
 		actor.removeAttribute("data-free");
+		actor.removeAttribute("data-returning");
 		stage.removeAttribute("data-roaming");
 		actor.querySelector("[data-hello]")?.removeAttribute("data-hello");
 		resting = "dock";
@@ -318,7 +320,8 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			// Aim for the open end of the command without landing on the tabs.
 			const destination = platform.right - size / 2 - 8;
 			x = limit(destination - 64, size / 2, innerWidth - size / 2);
-			y = ceiling;
+			// Keep the falling baker below the FAQ links while both sections are visible.
+			y = Math.max(ceiling, distribution.getBoundingClientRect().top + (size * 55) / 64);
 			vx = 172;
 			if (reduce.matches) {
 				x = destination;
@@ -358,7 +361,7 @@ export function mountTrip(guide: HTMLElement, reduce: MediaQueryList, signal: Ab
 			active = playing = false;
 			return;
 		}
-		// Leave Distribution before the baker can follow the reader back over Benchmarks.
+		// Return the baker before it can follow the reader back over the FAQ links.
 		const enter = distribution.getBoundingClientRect().top < innerHeight * 0.57;
 		if (playing && !enter) {
 			returnToDock();
