@@ -1,4 +1,4 @@
-import type { JsonCompatible } from "@crustjs/utils/json";
+import type { JsonCompatible, JsonValue } from "@crustjs/utils/json";
 
 import type { IsClosedName, IsUnion } from "../validation/shared.ts";
 
@@ -14,9 +14,11 @@ export type DetailsOf<Fields> = Fields extends unknown
 
 // An object with symbol properties can satisfy JsonValue structurally, but the
 // runtime rejects those keys, including in nested details.
-type WithoutSymbolKeys<T> = T extends object
-	? { [K in keyof T]: K extends symbol ? never : WithoutSymbolKeys<T[K]> }
-	: T;
+type WithoutSymbolKeys<T> = JsonValue extends T
+	? T
+	: T extends object
+		? { [K in keyof T]: K extends symbol ? never : WithoutSymbolKeys<T[K]> }
+		: T;
 
 /** Check interfaces without requiring a string index signature. Only the outer value must be an object. */
 export type PublicDetails<T> =

@@ -1,3 +1,5 @@
+import type { JsonValue } from "@crustjs/utils/json";
+
 import type { CrustErrorCode, CrustErrorDetails, ParseErrorDetails } from "../src/errors.ts";
 import { CrustError, defineCommand, defineError, run } from "../src/index.ts";
 import type { errorDetails } from "../src/index.ts";
@@ -82,6 +84,7 @@ async function _applicationError() {
 	defineError("BAD", () => ({ message: "bad", details: [1] }));
 	// @ts-expect-error -- details cannot contain BigInt
 	defineError("BAD", () => ({ message: "bad", details: { ids: [1n] } }));
+	defineError("VALUE", (value: JsonValue) => ({ message: "Invalid", details: { value } }));
 	const internal = Symbol("internal");
 	const entry = { id: 1, [internal]: true };
 	// @ts-expect-error -- JSON objects cannot publish symbol keys
