@@ -1057,10 +1057,28 @@ export interface ExtensionBuilder<
 		// Keep contextual types for inline validators even without strictNullChecks.
 		config: C & CheckClaims<C> & OwnedKeysConfig,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned | ConfigClaims<C>>;
-	// A generic wrapper may not know the concrete rule keys until preparation.
-	owns(
-		config: OwnedKeysConfig,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, string>;
+	// A generic rule can defer CheckClaims. Infer the keys without inspecting
+	// the rules rather than treating this Extension as an owner on every surface.
+	owns<
+		A extends Extract<keyof ArgExtras, string> = never,
+		F extends Extract<keyof (FlagExtras & ValueFlagExtras), string> = never,
+		M extends Extract<keyof CommandExtras, string> = never,
+	>(
+		config: OwnedKeysConfig & {
+			readonly args?: Partial<Record<A, OwnedKeyRule<ArgDef> | undefined>> | undefined;
+			readonly flags?: Partial<Record<F, OwnedKeyRule<FlagDef> | undefined>> | undefined;
+			readonly commands?: Partial<Record<M, OwnedKeyRule<CommandMeta> | undefined>> | undefined;
+		},
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF,
+		Commands,
+		MetaKeys,
+		Id,
+		Scope,
+		Owned | `flags:${F}` | `args:${A}` | `commands:${M}`
+	>;
 	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
 	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		...definitions: Ds

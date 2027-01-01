@@ -503,7 +503,7 @@ When publishing a factory, keep literal tuples for typed invocation. If you expl
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
 
-Prefer inference for Extensions that call `.owns()`. In an explicit `Extension`, `ExtensionFactory` or `NamedRootExtension` annotation, pass the owned keys as the last type argument, `Owned`. For example, `.owns({ flags: { hint: true } })` contributes `"flags:hint"`. The shorthand `.owns("hint")` claims all three surfaces: `"args:hint" | "flags:hint" | "commands:hint"`.
+Prefer inference for Extensions that call `.owns()`. When you define a rules object separately, use `satisfies OwnedKeysConfig` at its declaration to catch misspelled keys before passing it to `.owns()`. In an explicit `Extension`, `ExtensionFactory` or `NamedRootExtension` annotation, pass the owned keys as the last type argument, `Owned`. For example, `.owns({ flags: { hint: true } })` contributes `"flags:hint"`. The shorthand `.owns("hint")` claims all three surfaces: `"args:hint" | "flags:hint" | "commands:hint"`.
 
 ### `Extension`
 

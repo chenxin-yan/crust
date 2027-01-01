@@ -1,6 +1,13 @@
 import { configFlags, defineConfig } from "../../src/config/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import type { AnyContextInstance, Extension, NoKeys, OwnedKeysConfig } from "../../src/index.ts";
+import type {
+	AnyContextInstance,
+	Extension,
+	FlagDef,
+	NoKeys,
+	OwnedKeyRule,
+	OwnedKeysConfig,
+} from "../../src/index.ts";
 import {
 	at,
 	defineCommand,
@@ -120,6 +127,13 @@ defineExtension("typo").owns({
 	flags: { caption: interactive ? { shared: true, sahred: true } : true },
 });
 void snapshot(flag.extend(defineExtension("dynamic").owns({ flags: { caption: untyped } })));
+function withCaption<R extends OwnedKeyRule<FlagDef>>(rule: R) {
+	return defineExtension("caption-flag").owns({ flags: { caption: rule } });
+}
+void snapshot(flag.extend(withCaption(true)));
+// @ts-expect-error -- a generic flag rule cannot own an argument key
+void snapshot(arg.extend(withCaption(true)));
+
 // @ts-expect-error -- an undefined rule is skipped
 void snapshot(flag.extend(defineExtension("absent").owns({ flags: { caption: undefined } })));
 // @ts-expect-error -- no names means no claims
