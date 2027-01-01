@@ -22,6 +22,5 @@ export const app = defineCommand("my-cli", {
 			short: "g",
 		},
 	})
-	.action(({ args, flags, stdout }) => {
-		stdout(`${flags.greet}, ${args.name}!`);
-	});
+	.action(({ args, flags }) => ({ name: args.name, greeting: flags.greet }))
+	.print(({ name, greeting }) => `${greeting}, ${name}!`);

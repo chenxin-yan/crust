@@ -70,7 +70,7 @@ Inspect the generated help:
 npm run dev -- --help
 ```
 
-Run the [output test](/docs/guide/testing#capture-terminal-behavior) in `src/app.test.ts`:
+`src/app.ts` returns the greeting as data from `.action()` and formats it with `.print()`. Run the [tests for both](/docs/guide/testing) in `src/app.test.ts`:
 
 ```npm
 npm run test
@@ -100,11 +100,7 @@ A matching subcommand wins over a positional argument. Other names still reach t
 <Step>
 ### Return data for people and programs
 
-The `build` command returns data and formats it with `.print()`. Give the greeting the same structure so both commands can produce JSON.
-
-In `src/app.ts`, add `json` to the imports from `crustjs/extensions`. Register it once on the root with `.extend(version(), help(), json())`. Keep the existing command metadata, arguments and flags. Replace the greeting's `.action()` with:
-
-<include lang="ts">../../examples/quick-start/subcommand.ts#greeting</include>
+Both actions already return data. In `src/app.ts`, import `json` from `crustjs/extensions` alongside `help` and `version`, then change the root’s `.extend()` call to `.extend(version(), help(), json())`. No changes to the actions or printers are needed.
 
 ```npm
 npm run dev -- Ada
