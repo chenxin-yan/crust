@@ -218,12 +218,11 @@ describe("create-crust CLI", () => {
 			expect([compilerOptions.moduleResolution, compilerOptions.erasableSyntaxOnly]).toEqual(
 				runtime === "node" ? ["NodeNext", true] : ["bundler", undefined],
 			);
-			// The Quick Start's manual setup shows the same project; the scaffold may add stricter options.
 			const manual = quickStartTsconfigs.find(
 				(shown) => JSON.stringify(jsonObject(shown, "compilerOptions").types) === `["${runtime}"]`,
 			);
 			expect(manual, `the Quick Start shows no tsconfig.json for ${runtime}`).toBeDefined();
-			expect(tsconfig).toMatchObject(manual ?? {});
+			expect(manual).toEqual(tsconfig);
 			const cli = readFileSync(join(projectDir, "src", "cli.ts"), "utf8");
 			// `bin` points at the source, so the linked command needs the runtime's shebang.
 			expect(cli.startsWith(`#!/usr/bin/env ${runtime}\n`)).toBe(true);
