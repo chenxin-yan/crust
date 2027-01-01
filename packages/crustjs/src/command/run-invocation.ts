@@ -241,18 +241,16 @@ async function runInvocation(
 				})(),
 				signal,
 			).stdin,
-			stdout: outputStream({
-				write(chunk) {
-					stdout.push(Buffer.from(chunk));
-					live.stdout?.(chunk);
-				},
-			}),
-			stderr: outputStream({
-				write(chunk) {
-					stderr.push(Buffer.from(chunk));
-					live.stderr?.(chunk);
-				},
-			}),
+			stdout: outputStream(
+				{ write: (chunk) => void stdout.push(Buffer.from(chunk)) },
+				undefined,
+				live.stdout,
+			),
+			stderr: outputStream(
+				{ write: (chunk) => void stderr.push(Buffer.from(chunk)) },
+				undefined,
+				live.stderr,
+			),
 		};
 		const outcome = await withAmbientTerminalIO(
 			{ stdout: resolvedIO.stdout, stderr: resolvedIO.stderr, interactive: false },

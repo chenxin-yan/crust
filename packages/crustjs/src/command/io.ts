@@ -90,7 +90,8 @@ const outputStreamPrototype = /* @__PURE__ */ (() => {
 
 export function outputStream(
 	sink: OutputSink,
-	write: (chunk: string | Uint8Array) => void = (chunk) => sink.write(chunk),
+	write: OutputSink["write"] = (chunk) => sink.write(chunk),
+	afterWrite?: OutputSink["write"],
 ): OutputStream {
 	const state: StreamState = {
 		sink,
@@ -100,6 +101,8 @@ export function outputStream(
 			if (chunk.length) {
 				state.lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
 			}
+			// A live run() observer can write again. Commit the captured line boundary first.
+			afterWrite?.(chunk);
 		},
 	};
 	const stream = (text: string) => state.write(`${text}\n`);

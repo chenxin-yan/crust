@@ -257,6 +257,32 @@ it("still presents queued advice once if a buffered text write fails", async () 
 	});
 });
 
+it("frames JSON advice after a nested write from a live run callback", async () => {
+	let write: ((text: string) => void) | undefined;
+	const app = defineCommand("app")
+		.extend(json())
+		.action(({ stderr, report }) => {
+			write = stderr.write;
+			stderr("start");
+			report(notice("done"));
+		});
+	const outcome = await run(
+		app,
+		[],
+		{ flags: { json: true } },
+		{
+			stderr(chunk) {
+				if (chunk === "start\n") {
+					write?.("progress");
+				}
+			},
+		},
+	);
+	const lines = outcome.stderr.trimEnd().split("\n");
+	expect(lines.slice(0, 2)).toEqual(["start", "progress"]);
+	expect(parseJsonText(lines[2] ?? "")).toMatchObject({ code: "NOTICE", message: "done" });
+});
+
 it("frames the next JSON error after a rejected newline write", async () => {
 	const app = defineCommand("app")
 		.extend(json())
