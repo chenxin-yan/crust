@@ -17,12 +17,22 @@ type DetailsOf<Fields> = Fields extends unknown
 		: undefined
 	: never;
 
+type ExitCodeOf<Fields> = Fields extends unknown
+	? "exitCode" extends keyof Fields
+		? Exclude<Fields["exitCode"], undefined> | (undefined extends Fields["exitCode"] ? 1 : never)
+		: 1
+	: never;
+
 /** An instance of a constructor returned by {@link defineError}. */
-export interface ApplicationError<Code extends string, Details> extends Error {
+export interface ApplicationError<
+	Code extends string,
+	Details,
+	ExitCode extends number = number,
+> extends Error {
 	readonly code: Code;
 	readonly details: Details;
 	readonly [errorDetails]: Details;
-	readonly exitCode: number;
+	readonly exitCode: ExitCode;
 }
 
 /**
@@ -36,9 +46,9 @@ export function defineError<
 	Args extends ReadonlyArray<unknown>,
 	const Fields extends ErrorFields,
 >(
-	code: Code,
+	code: string extends Code ? never : Code,
 	make: (...args: Args) => Fields & UnknownKeysBrand<Fields, ErrorFields>,
-): new (...args: Args) => ApplicationError<Code, DetailsOf<Fields>>;
+): new (...args: Args) => ApplicationError<Code, DetailsOf<Fields>, ExitCodeOf<Fields>>;
 export function defineError<Args extends ReadonlyArray<unknown>>(
 	code: string,
 	make: (...args: Args) => ErrorFields,

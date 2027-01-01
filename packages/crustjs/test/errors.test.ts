@@ -64,12 +64,14 @@ describe("defineError", () => {
 		});
 	});
 
-	it.each(["", "0bad", "BAD CODE", "a".repeat(65)])(
-		"rejects invalid code %j at definition",
-		(code) => {
-			expect(() => defineError(code, () => ({ message: "bad" }))).toThrow(TypeError);
-		},
-	);
+	it.each([
+		"",
+		"0bad",
+		"BAD CODE",
+		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	] as const)("rejects invalid code %j at definition", (code) => {
+		expect(() => defineError(code, () => ({ message: "bad" }))).toThrow(TypeError);
+	});
 
 	it("accepts only failure exit codes at construction", () => {
 		const Failed = defineError("FAILED", (exitCode: number) => ({ message: "failed", exitCode }));

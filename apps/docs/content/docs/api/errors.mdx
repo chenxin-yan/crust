@@ -49,12 +49,12 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 Import `defineError` from `crustjs` to create a [typed application error](/docs/guide/error-handling#define-error-classes). Call the returned constructor with `new` and the arguments of `make`. Each definition creates a distinct class, even for the same code.
 
-- **`code`:** A string matching `/^[A-Za-z][\w.-]{0,63}$/`. An invalid code throws `TypeError` at definition.
+- **`code`:** A string literal matching `/^[A-Za-z][\w.-]{0,63}$/`. An invalid code throws `TypeError` at definition.
 - **`make(...args)`:** Returns an object with a string `message` and optionally `details`, `exitCode` and `cause`.
 - **`details`:** A [JSON object](/docs/modules/extensions/json#what-can-i-return). The constructor takes a snapshot and throws `TypeError` for values that cannot round-trip through JSON.
 - **`exitCode`:** An integer from 1 to 255 (default 1). The constructor throws `RangeError` for other values.
 
-An instance is an `ApplicationError<Code, Details>` extending `Error`. Use `instanceof` with the constructor to narrow the literal `code` and inferred `details` (`undefined` if omitted).
+An instance is an `ApplicationError<Code, Details, ExitCode>` extending `Error`. Use `instanceof` with the constructor to narrow the literal `code` and inferred `details` (`undefined` if omitted).
 
 The constructor exposes `details` through [`errorDetails`](#errordetails). `--json` publishes only `code`, `message` and any `details`, never `cause` or the constructor arguments themselves. Validate external JSON before using it: a matching code alone does not prove the shape of its details.
 

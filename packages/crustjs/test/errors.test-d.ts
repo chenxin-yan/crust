@@ -10,6 +10,12 @@ async function _applicationError() {
 		cause,
 	}));
 	const error = new MissingError("a");
+	type _defaultExit = Expect<Equal<typeof error.exitCode, 1>>;
+	const Denied = defineError("DENIED", () => ({ message: "Denied", exitCode: 4 }));
+	type _exit = Expect<Equal<InstanceType<typeof Denied>["exitCode"], 4>>;
+	const dynamic: string = "DENIED";
+	// @ts-expect-error -- a definition needs a stable literal code
+	defineError(dynamic, () => ({ message: "Denied" }));
 	const outcome = await run(
 		defineCommand("app").action(() => {
 			throw error;
