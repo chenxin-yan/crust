@@ -11,6 +11,16 @@ import { absoluteUrl, siteConfig } from "../src/lib/seo";
 
 const root = join(import.meta.dirname, "../dist/client");
 
+it("publishes the benchmark run and links to the report used for this build", () => {
+	const html = readFileSync(join(root, "index.html"), "utf8");
+	const page = new DOMParser().parseFromString(html, "text/html");
+	const section = page.querySelector("#benchmarks");
+	expect(section?.querySelector("time")?.dateTime).toBe(CRUST_BENCHMARKS.date);
+	expect(section?.querySelector("a")?.getAttribute("href")).toBe(
+		`${siteConfig.githubUrl}/blob/${CRUST_BENCHMARKS.ref}/benchmarks/results.md#command-scaling`,
+	);
+});
+
 it.each(i18n.languages)("prerenders the %s search index", (locale) => {
 	const path = searchIndexPath(locale);
 	const file = statSync(join(root, path));

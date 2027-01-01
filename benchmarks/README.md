@@ -40,11 +40,21 @@ In a timing table, **IQR** is the width of the middle 50% of individual wall tim
 - **Times:** at least 5% and 0.3 ms, with the same direction in every shuffled round. Runtime-package startup is overhead above an empty process. Binary, cache, session and build times are whole-process wall times, without floor subtraction. Only Crust runs here, not the other frameworks.
 - **Peak RSS:** for Bun’s direct and deferred 100-command packages, the report shows the median of each launch’s peak resident memory in MiB, including the runtime. It uses the same launches as `deploy-project` and root help. These rows are informational: they do not count as regressions or improvements.
 
+**Shipped CLIs** compare default Node.js and Bun packages without adding timed launches. Each checkout scaffolds its own `create-crust` starter with installation and Git disabled. The starter uses the runtime’s default package manager, not the one launching the benchmark. Both checkouts also build the same [minimal, JSON, typed error, diagnostic and next steps programs](./workloads/shipped/). Before counting bytes, the harness runs each package outside the workspace and checks stdout, stderr and exit status. Compare like configurations: the starter includes help and version, and the error and diagnostic examples include JSON. A missing feature on the base is not a zero-byte baseline.
+
+For just these builds, from the repository root after `pnpm build:pkgs` in both checkouts:
+
+```sh
+report=$(mktemp)
+bun benchmarks/bench.mjs shipped ../base . > "$report"
+bun scripts/perf-report.ts "$report"
+```
+
 The **with app** fixtures count code shared with the application once. For completion, config, telemetry and skills, they add one Extension to the small executable CLI with `__CRUST_BUILT__` set. The `captureExecute`, `runInteractive` and `writeSkills` fixtures pair each helper with a minimal app. To estimate the cost of adding an Extension, subtract the `crustjs` CLI fixture from its **with app** row. The standalone rows measure imports in isolation; config and telemetry also omit the finished-build marker.
 
 CI runs Hyperfine separately for each shuffled target so warnings identify the workload, command, checkout (or empty runtime) and round. Three warm-ups precede each batch of six timed launches, for ten rounds. No samples are discarded. Download `perf-samples-<attempt>` from the linked workflow run within 14 days, or set `BENCH_SAMPLES_OUT=./samples.json` with `compare`. The JSON records sample order, startup wall times and peak RSS, warning flags, cache and build durations, and the steps of each build pair and mixed session in execution order. Warning text stays in the log.
 
-Both checkouts use the PR's [Crust workloads](#crust-workloads). A missing capability on the base leaves just that workload and runtime without a baseline. On older versions that only support command recipes, both 100-command variants use recipes on the base. The direct row then measures the cost of migrating to ordinary declarations, not a direct-to-direct comparison.
+Except for the starter, both checkouts use the PR's [Crust workloads](#crust-workloads). A missing capability on the base leaves just that workload and runtime without a baseline. On older versions that only support command recipes, both 100-command variants use recipes on the base. The direct row then measures the cost of migrating to ordinary declarations, not a direct-to-direct comparison.
 
 The OpenAPI type check uses the [same CLI](./workloads/openapi.ts) as the runtime benchmark, including `api preview` and the `execute()` call. It measures service composition, not the number of operations in the spec file. On older versions it adds `api.commands` to the root instead of calling `api.command(app)`.
 

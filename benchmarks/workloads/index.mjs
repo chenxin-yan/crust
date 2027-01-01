@@ -1,6 +1,53 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+// Compare distribution sizes without adding these cases to the startup matrix.
+// The starter comes from each checkout; the remaining programs are fixed inputs.
+const plain = { args: [], stdout: "ok\n", stderr: "" };
+const json = { args: ["--json"], stdout: '"ok"\n', stderr: "" };
+export const consumers = [
+	{
+		name: "create-crust starter",
+		starter: true,
+		scenarios: [
+			{ args: [], stdout: "Hello, world!\n", stderr: "" },
+			{ args: ["Ada", "-g", "Hi"], stdout: "Hi, Ada!\n", stderr: "" },
+		],
+	},
+	{ name: "Minimal", source: "shipped/minimal.ts", scenarios: [plain] },
+	{ name: "JSON", source: "shipped/json.ts", scenarios: [plain, json] },
+	{
+		name: "JSON + defineError",
+		source: "shipped/error.ts",
+		requiredExport: "defineError",
+		scenarios: [
+			{
+				args: ["--json"],
+				exitCode: 3,
+				stdout: "",
+				stderr: '{"code":"MISSING","message":"Not found","details":{"id":"a"}}\n',
+			},
+		],
+	},
+	{
+		name: "JSON + defineDiagnostic",
+		source: "shipped/diagnostic.ts",
+		requiredExport: "defineDiagnostic",
+		scenarios: [
+			{
+				...json,
+				stderr:
+					'{"type":"diagnostic","code":"PARTIAL","level":"notice","message":"More results","details":{"limit":1}}\n',
+			},
+		],
+	},
+	{
+		name: "nextSteps",
+		source: "shipped/next-steps.ts",
+		scenarios: [{ ...plain, stderr: "Next steps:\n  bench status\n" }],
+	},
+];
+
 // Crust-only workloads. Keep the three-command cross-library workload unchanged.
 const deploy = {
 	args: ["deploy-project", "acme", "-r", "eu", "--retries", "3", "-f"],
