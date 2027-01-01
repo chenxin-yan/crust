@@ -1,3 +1,5 @@
+import type { JsonValue } from "@crustjs/utils/json";
+
 import { defineCommand, defineDiagnostic, defineExtension, run } from "../src/index.ts";
 import type { Diagnostic, InvocationIO, Renderer } from "../src/index.ts";
 import type { Equal, Expect } from "./support/helpers.ts";
@@ -42,6 +44,13 @@ function _report({ report }: InvocationIO, code: string, choice: "A" | "B", patt
 	}
 	const page = defineDiagnostic("PAGE", (data: Page) => ({ ...info(), details: data }));
 	report(page({ limit: 10, cursor: undefined }));
+	const config = defineDiagnostic("CONFIG", (value: JsonValue) => ({
+		...info(),
+		details: { value },
+	}));
+	const record = config(null);
+	report(record);
+	const _value: JsonValue = record.details.value;
 	// @ts-expect-error Failures are not advisories.
 	defineDiagnostic("ERROR", () => ({ level: "error", message: "Failed" }));
 	// @ts-expect-error Details must be JSON data.

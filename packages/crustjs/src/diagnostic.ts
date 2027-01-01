@@ -5,9 +5,12 @@ import type { DetailsOf, MessageCode, PublicDetails } from "./api/message.ts";
 import type { UnknownKeysBrand } from "./validation/shared.ts";
 
 type Level = "notice" | "warning";
-// An absent key reads as undefined, including optional keys inferred for union branches.
-type FrozenObject = { readonly [key: string]: FrozenJson | undefined };
-type FrozenJson = Exclude<JsonValue, object> | ReadonlyArray<FrozenJson> | FrozenObject;
+// Only erased records must accommodate optional keys inferred for union branches.
+type FrozenObject<Absent> = { readonly [key: string]: FrozenJson<Absent> | Absent };
+type FrozenJson<Absent = never> =
+	| Exclude<JsonValue, object>
+	| ReadonlyArray<FrozenJson<Absent>>
+	| FrozenObject<Absent>;
 type Frozen<T> = JsonValue extends T
 	? FrozenJson
 	: T extends object
@@ -18,7 +21,7 @@ type Frozen<T> = JsonValue extends T
 export class Diagnostic<
 	Code extends string = string,
 	Severity extends Level = Level,
-	Details = FrozenObject | undefined,
+	Details = FrozenObject<undefined> | undefined,
 > {
 	readonly #identity: object;
 	readonly code: Code;
