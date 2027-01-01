@@ -484,15 +484,27 @@ it("accepts helper faults only for commands that can run them", async () => {
 	expect((await receive(failure)).status).toBe(204);
 	const combine = { ...failure, command: "combine", failure_stage: "combine" };
 	expect((await receive(combine)).status).toBe(400);
-	expect(
-		(await receive({ ...combine, exception: { ...failure.exception, code: "config" } })).status,
-	).toBe(204);
-	expect(
-		send.mock.calls
-			.map(forwardedEvent)
-			.filter((e) => e.event === "$exception")
-			.map((e) => e.properties.$exception_fingerprint),
-	).toEqual(["crust:cli:bun_runner:ReferenceError", "crust:cli:config:ReferenceError"]);
+	for (const code of ["config", "publish_project"]) {
+		const report = { ...combine, exception: { ...failure.exception, code } };
+		expect((await receive(report)).status).toBe(204);
+	}
+	expect(send.mock.calls.map(forwardedEvent)).toMatchObject([
+		{ event: "command_finished", properties: { command: "build" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:bun_runner:ReferenceError" },
+		},
+		{ event: "command_finished", properties: { command: "combine" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:config:ReferenceError" },
+		},
+		{ event: "command_finished", properties: { command: "combine" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:publish_project:ReferenceError" },
+		},
+	]);
 });
 
 it("keeps adoption counts unlinked and rejects identifying fields", async () => {

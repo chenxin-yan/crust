@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import gt from "../../docs/gt.config.json" with { type: "json" };
 
+const stagedProjectSites = ["manifest", "validate_manifest", "publish_project"] as const;
 const faultSites = {
 	build: [
 		"plan_build",
@@ -19,16 +20,8 @@ const faultSites = {
 		"binary",
 		"bundle",
 	],
-	combine: [
-		"combine",
-		"config",
-		"plan_release",
-		"entries",
-		"stage",
-		"manifest",
-		"validate_manifest",
-	],
-	publish: ["publish", "config", "manifest", "validate_manifest", "publish_project"],
+	combine: ["combine", "config", "plan_release", "entries", "stage", ...stagedProjectSites],
+	publish: ["publish", "config", ...stagedProjectSites],
 } as const;
 const cliFault = z.strictObject({
 	code: z.enum([...faultSites.build, ...faultSites.combine, ...faultSites.publish]),
