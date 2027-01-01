@@ -435,7 +435,7 @@ export class CommandBuilder<
 			ActionEvents<Facts>,
 			Outstanding<Facts>,
 			CommandScope<Facts, Ctx>,
-			keyof Meta & keyof CommandExtras extends never ? never : Meta
+			keyof CommandExtras extends never ? never : Meta
 		>,
 		Outstanding<Facts>
 	>

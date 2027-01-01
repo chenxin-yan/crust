@@ -281,9 +281,8 @@ export type AppShape<
 	ProvidersOf<S>,
 	ActionEvents<S>,
 	Outstanding<S>,
-	// Do not specialize the placement check for every distinct description or alias.
 	CommandScope<S, Ctx>,
-	keyof Meta & CommandKeys extends never ? never : Meta
+	CommandKeys extends never ? never : Meta
 >;
 
 // A union or open id might name another Extension at runtime.
@@ -444,15 +443,21 @@ type ScopeNames<S extends AnyBuilderFacts> =
 // exactly the reads at this command. Keep that common case flat over long chains.
 export type CommandScope<S extends AnyBuilderFacts, Ctx> = string extends keyof S["providers"] &
 	keyof S["defaults"]
-	? NoKeys
+	? // A fully erased builder carries no proof. When only the Context supplies
+		// are open, keep known owners on the child and its descendants.
+		string extends S["owned"]
+		? NoKeys
+		: [S["owned"]] extends [never]
+			? NoKeys
+			: ScopeData<BuilderFacts, NoKeys, S["owned"]>
 	: ScopeNames<S> extends never
 		? keyof S["required"] extends keyof Ctx
 			? NoKeys
 			: ScopeData<S, Ctx>
 		: ScopeData<S, Ctx>;
 
-type ScopeData<S extends AnyBuilderFacts, Ctx> = {
-	readonly owned: S["owned"];
+type ScopeData<S extends AnyBuilderFacts, Ctx, Owned = S["owned"]> = {
+	readonly owned: Owned;
 	readonly possibleIds: S["possibleIds"];
 	readonly usedIds: S["usedIds"];
 	readonly reads: Ctx;
@@ -1034,11 +1039,15 @@ type InputErrors<Path extends string, Flags, Args extends ArgsDef, Owned> =
 // Most commands need no per-key checks. Cache one shape per set of owners,
 // including members of exclusive flag groups.
 type PlainFlag<Owned extends string> = { readonly type: unknown } & {
-	[K in FlagKeys as `flags:${K}` extends Owned ? never : K]?: never;
+	[K in FlagKeys]?: `flags:${K}` extends Owned ? unknown : never;
 };
 type PlainInputs<Owned extends string> = {
 	readonly [commandMetadata]?: {
-		[K in CommandKeys]?: `commands:${K}` extends Owned ? unknown : never;
+		[K in keyof CommandConfig]?: K extends CommandKeys
+			? `commands:${K}` extends Owned
+				? unknown
+				: never
+			: unknown;
 	};
 	readonly flags: Readonly<
 		Record<
@@ -1049,7 +1058,7 @@ type PlainInputs<Owned extends string> = {
 		>
 	>;
 	readonly args: ReadonlyArray<
-		{ readonly type: unknown } & { [K in ArgKeys as `args:${K}` extends Owned ? never : K]?: never }
+		{ readonly type: unknown } & { [K in ArgKeys]?: `args:${K}` extends Owned ? unknown : never }
 	>;
 };
 
@@ -1157,56 +1166,53 @@ type MissingContext<Path extends string, K extends string> = string extends K
 	? never
 	: `Context "${K}" needed by "${Path}" is not provided; use .provide() on the command or an ancestor`;
 
-type MissingOwner<Path extends string, S, Owned extends string> = S extends {
-	flags: infer F;
-	args: infer A extends ArgsDef;
-	readonly [commandMetadata]?: infer Meta;
-}
-	? | InputErrors<Path, F, A, Owned>
-		| Unowned<Path, Meta, CommandKeys & keyof Meta, "commands", Owned>
-	: never;
+type MissingOwner<Path extends string, S, Owned extends string> =
+	S extends PlainInputs<Owned>
+		? never
+		: S extends {
+					flags: infer F;
+					args: infer A extends ArgsDef;
+					readonly [commandMetadata]?: infer Meta;
+			  }
+			? | InputErrors<Path, F, A, Owned>
+				| Unowned<Path, Meta, CommandKeys & keyof Meta, "commands", Owned>
+			: never;
+
+// Check siblings together before distributing over them. When an ancestor
+// already covers every key there's no need to inspect individual definitions.
+type ChildErrors<Path extends string, S, Parent extends Scope> =
+	| ([ArgKeys | FlagKeys | CommandKeys] extends [never]
+			? never
+			: [Path] extends [never]
+				? never
+				: [S] extends [PlainInputs<Parent["owned"]>]
+					? never
+					: S extends { readonly [commandScope]?: infer Here }
+						? MissingOwner<
+								Path,
+								S,
+								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
+							>
+						: never)
+	| ScopedChildErrors<Path, S, Parent>;
 
 // Conditional commands retain every provider and child branch, including beside an empty branch.
-type ChildErrors<
-	Path extends string,
-	S,
-	Parent extends Scope,
-	// Test the siblings together before distributing over their shapes. Most
-	// trees have no augmented keys, or one ancestor covers every child.
-	Covered = [ArgKeys | FlagKeys | CommandKeys] extends [never]
-		? true
-		: [S] extends [PlainInputs<Parent["owned"]>]
-			? true
-			: false,
-> = S extends {
+type ScopedChildErrors<Path extends string, S, Parent extends Scope> = S extends {
 	readonly children: infer Children;
 	readonly [commandProviders]?: infer Local;
 	readonly [commandScope]?: infer Here;
 }
-	? | (Covered extends true
-				? never
-				: [Path] extends [never]
+	? Here extends Placement
+		? ScopeErrors<Path, Children, Parent, Uncovered<Local, Here["defaults"]>, Here>
+		: | (keyof Parent["hooks"] extends never
 					? never
-					: S extends PlainInputs<
-								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
-						  >
-						? never
-						: MissingOwner<
-								Path,
-								S,
-								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
-							>)
-		| (Here extends Placement
-				? ScopeErrors<Path, Children, Parent, Uncovered<Local, Here["defaults"]>, Here>
-				: | (keyof Parent["hooks"] extends never
-							? never
-							: ScopeMismatch<Path, MismatchedDependencyNames<Parent["hooks"], Local>>)
-					| (Parent["shadowed"] extends true
-							? S extends { readonly [commandNeeds]?: infer Needs }
-								? ShadowErrors<Path, Parent, Needs>
-								: never
-							: never)
-					| (KeysOfAnyBranch<Children> extends never ? never : TreeErrors<Path, Children, Parent>))
+					: ScopeMismatch<Path, MismatchedDependencyNames<Parent["hooks"], Local>>)
+			| (Parent["shadowed"] extends true
+					? S extends { readonly [commandNeeds]?: infer Needs }
+						? ShadowErrors<Path, Parent, Needs>
+						: never
+					: never)
+			| (KeysOfAnyBranch<Children> extends never ? never : TreeErrors<Path, Children, Parent>)
 	: never;
 
 // A string index represents runtime-only paths; indexing by `keyof Tree` alone would

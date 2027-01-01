@@ -1,5 +1,6 @@
 import { configFlags, defineConfig } from "../../src/config/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
+import type { AnyContextInstance } from "../../src/index.ts";
 import {
 	defineCommand,
 	defineContext,
@@ -21,7 +22,19 @@ function _choices<const C extends readonly [string, ...Array<string>]>(choices: 
 		.flags(options)
 		.setup(() => 1);
 	void execute(defineCommand("app").provide(context()).use(context));
+	void execute(defineCommand("app").provide(context()).add(defineCommand("sub").use(context)));
 }
+
+// Open Context providers do not erase the Extensions installed on a subtree.
+declare const providers: ReadonlyArray<AnyContextInstance>;
+const open = defineExtension("open").provide(...providers);
+const question = { name: { type: "string", prompt: "Name?" } } as const;
+const subtree = defineCommand("child")
+	.flags(question)
+	.extend(prompts(), open)
+	.provide(...providers)
+	.add(defineCommand("leaf").flags(question));
+void snapshot(defineCommand("app").add(subtree));
 
 // A command can be declared and mounted before its parent installs the owner.
 const deploy = defineCommand("deploy").args({ name: "target", type: "string", prompt: "Target?" });

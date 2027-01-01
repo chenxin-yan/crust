@@ -125,7 +125,13 @@ await execute(defineCommand("acme", { tool: false }).action(() => {}));
 `;
 
 // A project without the package.
-const BARE = `import { defineCommand } from "crustjs";
+const BARE = `import { defineCommand, defineContext, execute } from "crustjs";
+
+// A generic choices tuple must not defer Context placement, even with no augmentation.
+function app<const C extends readonly [string, ...Array<string>]>(choices: C) {
+	const env = defineContext("env").flags({ region: { type: "string", choices } }).setup(() => 1);
+	return execute(defineCommand("app").provide(env()).add(defineCommand("deploy").use(env)));
+}
 
 // @ts-expect-error -- unknown without the package that adds it
 defineCommand("acme", { tool: false });

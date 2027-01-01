@@ -259,7 +259,7 @@ describe("type performance report", () => {
 			declareCore(
 				legacy,
 				`import type { AnyCommandDefinition } from "./dist/index.js";
-				export { defineContext, defineExtension, defineFlag } from "./dist/index.js";
+				export { defineContext, defineExtension, defineFlag, type CommandExtras } from "./dist/index.js";
 				type Recipe = (command: Child) => Child;
 				declare class Child extends Crust {
 					args(spec: unknown): this;

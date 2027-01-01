@@ -841,7 +841,7 @@ export type ExtensionFactory<
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 	Scope extends AttachmentScope = AttachmentScope,
-	Owned extends string = never,
+	Owned extends string = string extends Id ? string : never,
 > = ExtensionFactoryOf<
 	Args,
 	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope, Owned>,
