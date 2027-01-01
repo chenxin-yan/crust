@@ -284,6 +284,14 @@ type ClaimedKeys<S extends keyof OwnedKeysConfig, Rules> = Rules extends object
 		}[keyof Rules & string]
 	: never;
 
+// Distribute before reading each surface: in a union of named configs,
+// one branch may not declare that surface at all.
+type ConfigClaims<C> = C extends OwnedKeysConfig
+	? | ClaimedKeys<"args", C["args"]>
+		| ClaimedKeys<"flags", C["flags"]>
+		| ClaimedKeys<"commands", C["commands"]>
+	: never;
+
 // Inferring the rule object must not disable excess property checks on literals.
 type CheckClaims<C> = {
 	[S in keyof C]: S extends keyof OwnedKeysConfig
@@ -291,11 +299,11 @@ type CheckClaims<C> = {
 		: never;
 };
 type CheckRules<Rules, Allowed> = {
-	[K in keyof Rules]: K extends keyof Allowed
-		? Rules[K] extends OwnedKeyEntry<never>
-			? UnknownKeysBrand<Rules[K], OwnedKeyEntry<never>>
-			: unknown
-		: never;
+	[K in keyof Rules]: string extends K
+		? unknown
+		: K extends keyof Allowed
+			? UnknownKeysBrand<Extract<Rules[K], OwnedKeyEntry<never>>, OwnedKeyEntry<never>>
+			: never;
 };
 
 /** @internal Normalized owned-key registration stored on an Extension record. */
@@ -1047,19 +1055,11 @@ export interface ExtensionBuilder<
 	>;
 	owns<const C extends OwnedKeysConfig>(
 		config: C & CheckClaims<C>,
-	): ExtensionBuilder<
-		Use,
-		Provide,
-		OF,
-		Commands,
-		MetaKeys,
-		Id,
-		Scope,
-		| Owned
-		| ClaimedKeys<"args", C["args"]>
-		| ClaimedKeys<"flags", C["flags"]>
-		| ClaimedKeys<"commands", C["commands"]>
-	>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned | ConfigClaims<C>>;
+	// A generic wrapper may not know the concrete rule keys until preparation.
+	owns(
+		config: OwnedKeysConfig,
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, string>;
 	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
 	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		...definitions: Ds

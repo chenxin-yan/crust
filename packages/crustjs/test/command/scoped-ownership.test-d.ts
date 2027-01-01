@@ -1,6 +1,6 @@
 import { configFlags, defineConfig } from "../../src/config/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import type { AnyContextInstance, Extension, NoKeys } from "../../src/index.ts";
+import type { AnyContextInstance, Extension, NoKeys, OwnedKeysConfig } from "../../src/index.ts";
 import {
 	at,
 	defineCommand,
@@ -108,6 +108,17 @@ const optionalOwner = defineExtension("optional").owns({
 	flags: interactive ? { caption: true } : {},
 });
 void snapshot(flag.extend(optionalOwner));
+const flagClaims = { flags: { caption: true } } as const;
+const argClaims = { args: { caption: true } } as const;
+void snapshot(flag.extend(defineExtension("union").owns(interactive ? flagClaims : argClaims)));
+function _generic<C extends OwnedKeysConfig>(claims: C, rules: Record<string, true>) {
+	void snapshot(flag.extend(defineExtension("generic").owns(claims)));
+	void snapshot(flag.extend(defineExtension("open").owns({ flags: rules })));
+}
+defineExtension("typo").owns({
+	// @ts-expect-error -- a conditional entry must not hide a misspelt validator option
+	flags: { caption: interactive ? { shared: true, sahred: true } : true },
+});
 void snapshot(flag.extend(defineExtension("dynamic").owns({ flags: { caption: untyped } })));
 // @ts-expect-error -- an undefined rule is skipped
 void snapshot(flag.extend(defineExtension("absent").owns({ flags: { caption: undefined } })));
