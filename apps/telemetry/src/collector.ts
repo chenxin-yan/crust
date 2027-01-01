@@ -3,8 +3,28 @@ import { z } from "zod";
 
 import gt from "../../docs/gt.config.json" with { type: "json" };
 
+const stagedProjectSites = ["manifest", "validate_manifest", "publish_project"] as const;
+const faultSites = {
+	build: [
+		"plan_build",
+		"build",
+		"distribute",
+		"config",
+		"plan_release",
+		"entries",
+		"stage",
+		"bun_runner",
+		"bun_compiler",
+		"node_compiler",
+		"snapshot",
+		"binary",
+		"bundle",
+	],
+	combine: ["combine", "config", "plan_release", "entries", "stage", ...stagedProjectSites],
+	publish: ["publish", "config", ...stagedProjectSites],
+} as const;
 const cliFault = z.strictObject({
-	code: z.enum(["plan_build", "build", "distribute", "publish", "combine"]),
+	code: z.enum([...faultSites.build, ...faultSites.combine, ...faultSites.publish]),
 	type: z.enum(["ReferenceError", "TypeError", "RangeError"]),
 	line: z.int().positive().max(10_000_000),
 	column: z.int().positive().max(10_000_000),
@@ -163,7 +183,7 @@ const commandFinished = z
 		}
 		if (event.exception) {
 			const { code } = event.exception;
-			if (event.command !== (code === "combine" || code === "publish" ? code : "build")) {
+			if (!faultSites[event.command].some((site) => site === code)) {
 				return false;
 			}
 		}
@@ -271,7 +291,7 @@ export async function collect(
 		const { event, exception, ...properties } = data;
 		send(event, properties);
 		if (exception) {
-			send("$exception", exceptionProperties(exception, data.version));
+			send("$exception", exceptionProperties(exception, data));
 		}
 	} else {
 		const { event, ...properties } = data;
@@ -301,7 +321,10 @@ function sender(token: string, waitUntil: TelemetryBindings["waitUntil"]) {
 
 // Build the entire error event here. The client cannot supply stack strings,
 // fingerprints, arbitrary labels, request headers or identifying properties.
-function exceptionProperties(fault: z.infer<typeof cliFault>, release: string) {
+function exceptionProperties(
+	fault: z.infer<typeof cliFault>,
+	report: z.infer<typeof commandFinished>,
+) {
 	const { code, type } = fault;
 	const frame = {
 		platform: "custom",
@@ -314,8 +337,17 @@ function exceptionProperties(fault: z.infer<typeof cliFault>, release: string) {
 		colno: fault.column,
 	};
 	return {
-		release,
+		release: report.version,
+		command: report.command,
+		failure_stage: report.failure_stage,
+		ci: report.ci,
+		host_runtime: report.host_runtime,
+		host_runtime_version: report.host_runtime_version,
+		os: report.os,
+		arch: report.arch,
 		error_code: code,
+		$issue_name: `crust ${code}: ${type}`,
+		$issue_description: `First reported by crust ${report.version} during ${report.command} (${report.failure_stage}).`,
 		$exception_fingerprint: `crust:cli:${code}:${type}`,
 		$exception_list: [
 			{

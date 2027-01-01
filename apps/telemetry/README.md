@@ -12,6 +12,12 @@ pnpm -C apps/telemetry build
 
 The offline build uses English MDX filenames and the configured locales. The docs build checks those paths against prerendered URLs. Test with delivery intercepted. Keep invocation logs and automatic source retrieval off.
 
+## CLI exceptions
+
+The CLI checks the first stack frame locally. The collector sends a separate `$exception` event with the CLI release, command, failure stage, CI flag, host runtime and platform. The fingerprint groups the same site and error type across releases. Use the event’s `release` property for the exact CLI version. The issue description refers to the first report, not the latest one.
+
+Keep the collector’s allowed sites in sync with [the CLI](../../packages/crust/src/exception.ts). Deploy the Worker first: an older collector rejects a command report that contains an unknown site.
+
 ## Deployment
 
 [Deploy telemetry](../../.github/workflows/deploy-telemetry.yml) runs independently of docs and npm on relevant pushes to `main` or manually on `main`. Keep schemas compatible with installed clients. Verify new fields are accepted before releasing clients that use them.

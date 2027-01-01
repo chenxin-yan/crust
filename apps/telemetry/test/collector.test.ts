@@ -433,7 +433,16 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 		$process_person_profile: false,
 		$geoip_disable: true,
 		release: "0.15.1",
+		command: "build",
+		failure_stage: "plan",
+		ci: false,
+		host_runtime: "node",
+		host_runtime_version: "26.15.1",
+		os: "darwin",
+		arch: "arm64",
 		error_code: "plan_build",
+		$issue_name: "crust plan_build: TypeError",
+		$issue_description: "First reported by crust 0.15.1 during build (plan).",
 		$exception_fingerprint: "crust:cli:plan_build:TypeError",
 		$exception_list: [
 			{
@@ -461,6 +470,41 @@ it("groups verified faults across releases with unrelated IDs and no caller-supp
 	expect(events[1]?.properties.$exception_fingerprint).toBe(
 		events[3]?.properties.$exception_fingerprint,
 	);
+});
+
+it("accepts helper faults only for commands that can run them", async () => {
+	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
+	vi.stubGlobal("fetch", send);
+	const failure = {
+		...command,
+		outcome: "failed",
+		failure_stage: "toolchain",
+		exception: { code: "bun_runner", type: "ReferenceError", line: 3, column: 7 },
+	};
+	expect((await receive(failure)).status).toBe(204);
+	const combine = { ...failure, command: "combine", failure_stage: "combine" };
+	expect((await receive(combine)).status).toBe(400);
+	for (const code of ["config", "publish_project"]) {
+		const report = { ...combine, exception: { ...failure.exception, code } };
+		expect((await receive(report)).status).toBe(204);
+	}
+	expect(send.mock.calls.map(forwardedEvent)).toMatchObject([
+		{ event: "command_finished", properties: { command: "build" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:bun_runner:ReferenceError" },
+		},
+		{ event: "command_finished", properties: { command: "combine" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:config:ReferenceError" },
+		},
+		{ event: "command_finished", properties: { command: "combine" } },
+		{
+			event: "$exception",
+			properties: { $exception_fingerprint: "crust:cli:publish_project:ReferenceError" },
+		},
+	]);
 });
 
 it("keeps adoption counts unlinked and rejects identifying fields", async () => {

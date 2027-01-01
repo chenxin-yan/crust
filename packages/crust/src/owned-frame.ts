@@ -1,3 +1,5 @@
+import { parseExpressionAt } from "acorn";
+
 // The file is a local attribution input. Never serialize this frame into a report.
 interface Frame {
 	file: string;
@@ -44,8 +46,7 @@ export function firstFrame(error: unknown): Frame | undefined {
 	const column = Number(col);
 	if (
 		!file ||
-		file.includes("?") ||
-		file.includes("#") ||
+		(file.startsWith("file:") && (file.includes("?") || file.includes("#"))) ||
 		!Number.isSafeInteger(line) ||
 		!Number.isSafeInteger(column) ||
 		line < 1 ||
@@ -56,22 +57,31 @@ export function firstFrame(error: unknown): Frame | undefined {
 	return { file, type, line, column };
 }
 
-// A single bundle can contain first-party and vendor code. Require a unique
-// copy of the registered function's source enclosing the throwing position.
-export function containsFrame(source: string, owner: CallableFunction, frame: Frame): boolean {
+// Bun reformats Function#toString. Locate the registered module-level declarations
+// by their bundled names, never by a function name supplied in the stack. Parse
+// only the nearest candidate: parsing the entire CLI can exceed the send deadline.
+export function owningSite(source: string, sites: Record<string, CallableFunction>, frame: Frame) {
 	const lines = source.split("\n");
 	const text = lines[frame.line - 1];
 	if (!text || frame.column > text.length) {
-		return false;
+		return undefined;
 	}
 	const offset =
 		lines.slice(0, frame.line - 1).reduce((n, s) => n + s.length + 1, 0) + frame.column - 1;
-	const body = Function.prototype.toString.call(owner);
-	const start = source.indexOf(body);
-	return (
-		start >= 0 &&
-		offset >= start &&
-		offset < start + body.length &&
-		source.lastIndexOf(body) === start
-	);
+	let start = -1;
+	let site: string | undefined;
+	for (const [code, fn] of Object.entries(sites)) {
+		const marker = `function ${fn.name}(`;
+		const index = source.indexOf(marker);
+		if (index > start && index <= offset && index === source.lastIndexOf(marker)) {
+			start = index;
+			site = code;
+		}
+	}
+	if (!site) {
+		return undefined;
+	}
+	const from = source.slice(start - 6, start) === "async " ? start - 6 : start;
+	const node = parseExpressionAt(source, from, { ecmaVersion: "latest", sourceType: "module" });
+	return node.type === "FunctionExpression" && offset < node.end ? site : undefined;
 }
