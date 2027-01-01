@@ -114,65 +114,6 @@ function Home() {
 				<Terraces />
 				<Workbench guide={guide} />
 				<Benchmarks />
-				<section id="faq" className="landing-section landing-alt">
-					<div className="landing-frame">
-						<h2>
-							<T>Common questions</T>
-						</h2>
-						<dl>
-							<div>
-								<dt>
-									<T>Does Crust require Bun?</T>
-								</dt>
-								<dd>
-									<T>
-										You can <a href={docs("guide/runtime-support")}>run Crust on Node.js</a> without
-										Bun. The <code>crust build</code> command still needs Bun for all targets.
-									</T>
-								</dd>
-							</div>
-							<div>
-								<dt>
-									<T>What do my users need?</T>
-								</dt>
-								<dd>
-									<T>
-										JavaScript packages need their target runtime.{" "}
-										<a href={docs("guide/build-and-distribution#choose-an-artifact-to-ship")}>
-											Standalone binaries
-										</a>{" "}
-										include it. If you ship a binary through npm, its launcher needs Node.js.
-									</T>
-								</dd>
-							</div>
-							<div>
-								<dt>
-									<T>Do I need AI agents or MCP?</T>
-								</dt>
-								<dd>
-									<T>
-										No. Add{" "}
-										<a href={docs("guide/agents#how-agents-use-your-cli")}>
-											agent skills or MCP tools
-										</a>{" "}
-										only if you need them. Unused extensions stay out of your bundle.
-									</T>
-								</dd>
-							</div>
-							<div>
-								<dt>
-									<T>Can I use an existing project?</T>
-								</dt>
-								<dd>
-									<T>
-										Yes. <a href={docs("quick-start#manual-setup")}>Install Crust</a> in a Node.js
-										24+ or Bun 1.4+ project. No scaffolding required.
-									</T>
-								</dd>
-							</div>
-						</dl>
-					</div>
-				</section>
 				<section className="landing-section" id="distribution">
 					<div className="landing-frame landing-row">
 						<h2>
@@ -252,6 +193,63 @@ function Home() {
 							))}
 						</Tabs>
 					</div>
+				</section>
+				<section id="faq" className="landing-section landing-frame">
+					<h2>
+						<T>Common questions</T>
+					</h2>
+					<dl>
+						<div>
+							<dt>
+								<T>Does Crust require Bun?</T>
+							</dt>
+							<dd>
+								<T>
+									You can <a href={docs("guide/runtime-support")}>run Crust on Node.js</a> without
+									Bun. The <code>crust build</code> command still needs Bun for all targets.
+								</T>
+							</dd>
+						</div>
+						<div>
+							<dt>
+								<T>What do my users need?</T>
+							</dt>
+							<dd>
+								<T>
+									JavaScript packages need their target runtime.{" "}
+									<a href={docs("guide/build-and-distribution#choose-an-artifact-to-ship")}>
+										Standalone binaries
+									</a>{" "}
+									include it. If you ship a binary through npm, its launcher needs Node.js.
+								</T>
+							</dd>
+						</div>
+						<div>
+							<dt>
+								<T>Do I need AI agents or MCP?</T>
+							</dt>
+							<dd>
+								<T>
+									No. Add{" "}
+									<a href={docs("guide/agents#how-agents-use-your-cli")}>
+										agent skills or MCP tools
+									</a>{" "}
+									only if you need them. Unused extensions stay out of your bundle.
+								</T>
+							</dd>
+						</div>
+						<div>
+							<dt>
+								<T>Can I use an existing project?</T>
+							</dt>
+							<dd>
+								<T>
+									Yes. <a href={docs("quick-start#manual-setup")}>Install Crust</a> in a Node.js 24+
+									or Bun 1.4+ project. No scaffolding required.
+								</T>
+							</dd>
+						</div>
+					</dl>
 				</section>
 				<footer className="landing-frame">
 					<div className="landing-row">

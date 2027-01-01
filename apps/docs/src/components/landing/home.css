@@ -62,7 +62,8 @@
 		margin-inline: auto;
 	}
 	.landing-section {
-		padding-block: clamp(60px, 7vw, 108px);
+		--section-padding: clamp(60px, 7vw, 108px);
+		padding-block: var(--section-padding);
 	}
 	.landing-alt {
 		background: var(--wash);
@@ -573,7 +574,6 @@
 		visibility: hidden;
 	}
 	.travel-toast:disabled,
-	.travel-toast[data-returning],
 	.beacon[data-walking] + .landing-content .travel-toast {
 		pointer-events: none;
 	}
@@ -970,6 +970,7 @@
 	}
 	#benchmarks {
 		align-items: center;
+		padding-bottom: calc(var(--section-padding) * 0.4);
 
 		@media (max-width: 800px) {
 			grid-template-columns: minmax(0, 1fr);

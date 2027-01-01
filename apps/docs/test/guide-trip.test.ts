@@ -70,21 +70,19 @@ it("cancels the idle invitation before the baker can drop over the install contr
 	expect(toast.hasAttribute("data-free")).toBe(true);
 });
 
-it("leaves links and controls clear on the way back to the workbench", () => {
+it("drops from the top of the viewport and returns before reaching Benchmarks", () => {
 	const { update, guide, distribution, toast, invite } = setupTrip();
 	guide.getBoundingClientRect = () => new DOMRect(100, -400, 128, 120);
 	const top = innerHeight / 2;
 	distribution.getBoundingClientRect = () => new DOMRect(0, top, 400, 300);
 	update(true);
 	expect(toast.hasAttribute("data-free")).toBe(true);
-	// Start below the FAQ, not at the top of the viewport over its links.
-	expect(new DOMMatrixReadOnly(toast.style.transform).m42).toBeGreaterThanOrEqual(top);
+	// The drop starts below the header (zero height here), not at the Distribution heading.
+	expect(new DOMMatrixReadOnly(toast.style.transform).m42).toBe(0);
 
 	distribution.getBoundingClientRect = () => new DOMRect(0, innerHeight, 400, 300);
 	update(true);
-	expect(toast.hasAttribute("data-returning")).toBe(true);
 	vi.advanceTimersByTime(4000);
-	expect(toast.hasAttribute("data-returning")).toBe(false);
 	expect(toast.hasAttribute("data-free")).toBe(false);
 	expect(invite?.hidden).toBe(true);
 });
