@@ -17,7 +17,9 @@ vi.mock("gt-tanstack-start", () => ({
 
 const report = readFileSync(join(import.meta.dirname, "../../../benchmarks/results.md"), "utf8");
 const names = ["Crust", "Commander", "yargs", "CAC", "oclif", "Clipanion"];
-const counts = [3, 10, 25, 50, 100, 250, 500, 1000];
+const header = report.split("\n").find((line) => line.startsWith("| Framework | Version |"));
+assert(header);
+const counts = Array.from(header.matchAll(/(\d+) commands/g), ([, count]) => Number(count));
 
 it("rejects missing or invalid medians instead of using another variant, p90 or the loop", () => {
 	const row = report.match(/^\| Crust \(\.defer\(\)\) .+$/m)?.[0];
@@ -25,8 +27,12 @@ it("rejects missing or invalid medians instead of using another variant, p90 or 
 	for (const replacement of ["", row + "\n" + row, row.replace(/\d+\.\d+ \|$/, "0 |")]) {
 		expect(() => readBenchmarks(report.replace(row, replacement))).toThrow(/complete|measurement/);
 	}
-	expect(() => readBenchmarks(report.replace("500 commands |", "501 commands |"))).toThrow(
-		/counts/,
+	expect(() => readBenchmarks(report.replace(/\d+ commands \|/, "0 commands |"))).toThrow(
+		/Invalid Node.js command counts/,
+	);
+	const different = header.replace(/\d+ commands \|\s*$/, `${Math.max(...counts) + 1} commands |`);
+	expect(() => readBenchmarks(report.replace(header, different))).toThrow(
+		/Mismatched command counts/,
 	);
 	expect(() => readBenchmarks(report.replace("bundle (kB)", "gzip (kB)"))).toThrow(/measurement/);
 });
@@ -90,7 +96,9 @@ it("plots every size and shows exact timings for the selected framework on each 
 				const markers = container.querySelectorAll(`g[data-series="${name}"] rect`);
 				expect(markers).toHaveLength(counts.length);
 				for (const [i, point] of Array.from(markers).entries()) {
-					expect(Number.parseFloat(point.getAttribute("x") ?? "")).toBeCloseTo(counts[i] / 10);
+					expect(Number.parseFloat(point.getAttribute("x") ?? "")).toBeCloseTo(
+						(100 * counts[i]) / Math.max(...counts),
+					);
 					expect(Number.parseFloat(point.getAttribute("y") ?? "")).toBeCloseTo(
 						100 - (100 * times[i]) / Math.max(...axis),
 					);

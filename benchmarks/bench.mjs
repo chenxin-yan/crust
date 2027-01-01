@@ -1,6 +1,7 @@
 // Benchmarks one CLI written with Crust and with each alternative. README.md states the method.
 // Usage: bun bench.mjs                       # writes results.md; custom runs print to stdout
 //        bun bench.mjs compare <base> <head>
+//        bun bench.mjs shipped <base> <head>  # only the shipped consumer fixtures
 // `compare` measures Crust alone as two built checkouts of this repository have it and prints
 // the difference. It installs nothing: not the other libraries, and not this workspace.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -21,17 +22,18 @@ import { dirname, join, relative, resolve } from "node:path";
 import { gzipSync } from "node:zlib";
 
 import { cliFixture } from "../scripts/cli-fixture.mjs";
-import { active, direct, large, openapi } from "./workloads/index.mjs";
+import { active, consumers, direct, large, openapi } from "./workloads/index.mjs";
 
 const root = import.meta.dirname;
-const dist = join(root, "dist");
+const shippedOnly = process.argv[2] === "shipped";
+const dist = join(root, "dist", shippedOnly ? "consumers" : "");
 // What a user installs: the bundles and the packages `crust build` stages, with nothing else.
 const shipped = join(dist, "shipped");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 
-const comparing = process.argv[2] === "compare";
+const comparing = shippedOnly || process.argv[2] === "compare";
 if (process.argv.length !== (comparing ? 5 : 2)) {
-	throw new Error("Usage: bun bench.mjs [compare <base checkout> <head checkout>]");
+	throw new Error("Usage: bun bench.mjs [compare|shipped <base checkout> <head checkout>]");
 }
 // The checkouts whose Crust is measured: this one, or the two `compare` is given.
 const trees = comparing
@@ -241,10 +243,12 @@ function stage(dir, tree, workload) {
 	const framework = join(tree.root, "packages/crustjs");
 	if (existsSync(join(framework, "package.json"))) {
 		symlinkSync(framework, join(dir, "node_modules/crustjs"));
-		if (workload === active) {
-			const module = Bun.resolveSync("crustjs/openapi", dir);
+		const required = workload === active ? "apiClient" : workload?.requiredExport;
+		if (required) {
+			const entry = workload === active ? "crustjs/openapi" : "crustjs";
+			const module = Bun.resolveSync(entry, dir);
 			const { exports } = new Bun.Transpiler({ loader: "js" }).scan(readFileSync(module));
-			if (!exports.includes("apiClient")) throw new Error("crustjs/openapi has no apiClient");
+			if (!exports.includes(required)) throw new Error(`${entry} has no ${required}`);
 		}
 		const source = cliFixture(readFileSync(file, "utf8"), dir, "crustjs", workload === direct);
 		if (workload === direct && source.includes("new Crust(")) recipeBase = true;
@@ -314,24 +318,48 @@ async function build() {
 function buildArtifact(built, workload) {
 	const { id, runtime, tree, artifact = "package" } = built;
 	const project = crustBuildDir(id);
-	if (comparing || workload) {
-		stage(join(project, "src"), tree, workload);
+	if (workload?.starter) {
+		// Measure each checkout's actual scaffold, including substitutions and runtime defaults.
+		execFileSync(
+			executables.bun,
+			[
+				"src/cli.ts",
+				project,
+				"--runtime",
+				runtime,
+				"--artifact",
+				"package",
+				"--no-install",
+				"--no-git",
+			],
+			{
+				cwd: join(tree.root, "packages/create-crust"),
+				env: { ...environment(), CRUST_TELEMETRY: "0" },
+				timeout: 10_000,
+			},
+		);
+		mkdirSync(join(project, "node_modules"));
+		symlinkSync(join(tree.root, "packages/crustjs"), join(project, "node_modules/crustjs"));
 	} else {
-		mkdirSync(join(project, "src"), { recursive: true });
-		cpSync(join(root, "src", "crust.ts"), join(project, "src", "crust.ts"));
-		cpSync(join(root, "src", "actions.ts"), join(project, "src", "actions.ts"));
+		if (comparing || workload) {
+			stage(join(project, "src"), tree, workload);
+		} else {
+			mkdirSync(join(project, "src"), { recursive: true });
+			cpSync(join(root, "src", "crust.ts"), join(project, "src", "crust.ts"));
+			cpSync(join(root, "src", "actions.ts"), join(project, "src", "actions.ts"));
+		}
+		writeFileSync(
+			join(project, "package.json"),
+			JSON.stringify({
+				name: "bench",
+				version: "1.2.3",
+				private: true,
+				type: "module",
+				bin: { bench: "src/crust.ts" },
+				crust: { runtime, artifact, codeCache: built.codeCache },
+			}),
+		);
 	}
-	writeFileSync(
-		join(project, "package.json"),
-		JSON.stringify({
-			name: "bench",
-			version: "1.2.3",
-			private: true,
-			type: "module",
-			bin: { bench: "src/crust.ts" },
-			crust: { runtime, artifact, codeCache: built.codeCache },
-		}),
-	);
 	compilePackage(built);
 	return join(project, ".crust");
 }
@@ -349,8 +377,8 @@ function compilePackage({ id, flags, tree }) {
 	);
 }
 
-function workloadModes(workload) {
-	return packageModes.map(({ kind, runtime, short, codeCache }) => {
+function workloadModes(workload, variants = packageModes) {
+	return variants.map(({ kind, runtime, short, codeCache }) => {
 		const mode = {
 			kind,
 			runtime,
@@ -362,7 +390,10 @@ function workloadModes(workload) {
 			sessionPackages: [],
 		};
 		for (const tree of trees) {
-			const id = [tree.key + kind, workload === direct ? "direct" : workload.source].join("-");
+			const id = [
+				tree.key + kind,
+				workload === direct ? "direct" : (workload.source ?? "starter/bench"),
+			].join("-");
 			const built = {
 				runtime,
 				kind,
@@ -375,7 +406,7 @@ function workloadModes(workload) {
 			};
 			try {
 				buildPackage(built, workload);
-				verify([{ ...mode, packages: [built] }]);
+				verify([{ ...mode, packages: [built] }], join(shipped, "crust-build", id));
 				mode.packages.push(built);
 				if (runtime === "node" && workload.session) {
 					verify([{ ...mode, scenarios: workload.session, packages: [built] }]);
@@ -539,7 +570,8 @@ function verify(checks = modes, source = shipped) {
 						cwd: copied ? outside : root,
 					});
 					const matches =
-						result.status === 0 &&
+						result.status === (expected.exitCode ?? 0) &&
+						(expected.stderr === undefined || result.stderr === expected.stderr) &&
 						(expected.stdout === undefined || result.stdout === expected.stdout) &&
 						(expected.includes ?? []).every((text) => result.stdout.includes(text));
 					if (!matches) {
@@ -1129,6 +1161,35 @@ ${table(["Launch", "median (ms)", "IQR (ms)"], cache(bunCacheRows(workloads)))}
 `;
 }
 
+function sizeRowsFor(mode, group) {
+	const [base, head] = trees.map((tree) => {
+		const built = mode.packages.find((entry) => entry.tree === tree);
+		return built && workloadSizes(built);
+	});
+	return [
+		["js", "JavaScript"],
+		["generated", "generated files"],
+		["gzip", "combined gzip"],
+	].map(([key, label]) => ({
+		name: `${mode.title} · ${label}`,
+		group,
+		unit: "bytes",
+		base: base?.[key],
+		pr: head[key],
+	}));
+}
+
+// No extra timing matrix: verify each installed CLI before measuring its files.
+function shippedSizes() {
+	const defaults = packageModes.filter(({ codeCache }) => !codeCache);
+	const modes = consumers.flatMap((workload) => workloadModes(workload, defaults));
+	return {
+		title: "Bundle size",
+		rows: modes.flatMap((mode) => sizeRowsFor(mode, "Shipped CLIs · crust build")),
+		notes: modes.flatMap((mode) => mode.failure ?? []),
+	};
+}
+
 // What `compare` prints: the areas `scripts/perf-report.ts` renders, a row for each thing measured
 // in the PR with the base's value when it has one. That script decides what counts as a change.
 function comparison(startupTables, sizeRows, typeRows, workloads) {
@@ -1168,20 +1229,9 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 	const [sizeBefore, sizeAfter] = pair(sizeRows, () => true);
 	const [typesBefore, typesAfter] = pair(typeRows, () => true);
 	const group = "Benchmark CLI · Node.js bin files";
-	const distribution = workloads.flatMap((mode) => {
-		const [before, after] = pair(mode.packages, () => true).map(
-			(built) => built && workloadSizes(built),
-		);
-		return [
-			["js", "JavaScript"],
-			["generated", "generated files"],
-			["gzip", "combined gzip"],
-		].map(([key, label]) =>
-			row(`${mode.title} · ${label}`, "bytes", before?.[key], after[key], {
-				group: "Runtime packages · crust build",
-			}),
-		);
-	});
+	const distribution = workloads.flatMap((mode) =>
+		sizeRowsFor(mode, "Runtime packages · crust build"),
+	);
 	const recipeNotes = recipeBase
 		? [
 				"Base uses lazy recipes for both 100-command variants. The direct row measures migration to direct declarations.",
@@ -1280,6 +1330,13 @@ function comparison(startupTables, sizeRows, typeRows, workloads) {
 	];
 }
 
+// Allow a focused build and execution check without the timed suites.
+if (shippedOnly) {
+	rmSync(dist, { recursive: true, force: true });
+	console.log(JSON.stringify(shippedSizes(), null, 2));
+	process.exit(0);
+}
+
 // In `compare` a base that cannot build or run the fixture, as when the PR changes an API the
 // fixture uses, is left out and said so; the PR's own failure fails the run.
 let baseFailure;
@@ -1297,15 +1354,18 @@ try {
 	verify();
 }
 
-const workloads = [large, direct, openapi, active].flatMap(workloadModes);
+const workloads = [large, direct, openapi, active].flatMap((workload) => workloadModes(workload));
 
 if (comparing) {
+	// Check the shipped fixtures before spending time on the timed suites.
+	const consumerSizes = shippedSizes();
 	const areas = comparison(
 		startup([...modes, ...workloads, binaryMode()]),
 		nodePackageSizes(),
 		typeInstantiations(),
 		workloads,
 	);
+	areas.push(consumerSizes);
 	if (samplesPath) {
 		writeFileSync(
 			samplesPath,
