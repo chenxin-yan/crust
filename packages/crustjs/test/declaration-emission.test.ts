@@ -58,7 +58,11 @@ export const binder = defineExtension("bind").setup(ctx => {
 export const limited = defineDiagnostic("LIMITED", (limit: number) => ({
 	level: "warning", message: "Partial output", details: { limit },
 }));
+const page = defineDiagnostic("PAGE", (cursor?: string) => ({
+	level: "notice", message: "More results", details: cursor ? { cursor } : { limit: 1 },
+}));
 export const advice = defineExtension("vendor").preRun(({ report }) => {
+	report(page("more"));
 	report(limited(10));
 	// @ts-expect-error A spread does not carry the diagnostic's identity.
 	report({ ...limited(10) });
