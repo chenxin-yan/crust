@@ -66,6 +66,30 @@ describe("captured run outcomes", () => {
 			expect(result.status === "failed" && result.error).toBe(error);
 		},
 	);
+	it("keeps live stream methods bound to the invocation's callback snapshot", async () => {
+		const seen: Array<string> = [];
+		const app = defineCommand("app").action(({ stdout, stderr }) => {
+			stdout("one");
+			stderr("two");
+		});
+		const result = await run(
+			app,
+			[],
+			{},
+			{
+				stdout(chunk) {
+					this.stderr?.(chunk);
+				},
+				stderr(chunk) {
+					if (this.stdout) {
+						seen.push(String(chunk));
+					}
+				},
+			},
+		);
+		expect(result).toMatchObject({ status: "completed", stdout: "one\n", stderr: "two\n" });
+		expect(seen).toEqual(["one\n", "two\n"]);
+	});
 	it("records before forwarding a throwing sink", async () => {
 		const error = new Error("sink");
 		const result = await run(
