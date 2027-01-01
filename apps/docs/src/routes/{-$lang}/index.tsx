@@ -195,14 +195,9 @@ function Home() {
 					</div>
 				</section>
 				<section className="landing-section landing-frame" id="faq">
-					<div className="landing-row">
-						<h2>
-							<T>Common questions</T>
-						</h2>
-						<a href={docs("guide/runtime-support")}>
-							<T>Runtime guide</T> →
-						</a>
-					</div>
+					<h2>
+						<T>Common questions</T>
+					</h2>
 					<dl>
 						<div>
 							<dt>
@@ -213,6 +208,9 @@ function Home() {
 									Crust runs on Node.js without Bun. The <code>crust build</code> command still
 									needs Bun, even for Node.js targets.
 								</T>
+								<a href={docs("guide/runtime-support")}>
+									<T>Runtime support</T> →
+								</a>
 							</dd>
 						</div>
 						<div>
@@ -224,6 +222,9 @@ function Home() {
 									JavaScript packages need the runtime you target. Standalone binaries include it.
 									If you ship a binary through npm, its launcher needs Node.js.
 								</T>
+								<a href={docs("guide/build-and-distribution#choose-an-artifact-to-ship")}>
+									<T>Distribution options</T> →
+								</a>
 							</dd>
 						</div>
 						<div>
@@ -235,6 +236,9 @@ function Home() {
 									No. Start with typed commands. Add agent skills or MCP tools when you need them.
 									Unused extensions stay out of your bundle.
 								</T>
+								<a href={docs("guide/agents#how-agents-use-your-cli")}>
+									<T>Building CLIs for agents</T> →
+								</a>
 							</dd>
 						</div>
 						<div>
@@ -246,6 +250,9 @@ function Home() {
 									Yes. Install <code>crustjs</code> in a Node.js 24+ or Bun 1.4+ project and define
 									your first command. No scaffolding required.
 								</T>
+								<a href={docs("quick-start#manual-setup")}>
+									<T>Manual setup</T> →
+								</a>
 							</dd>
 						</div>
 					</dl>

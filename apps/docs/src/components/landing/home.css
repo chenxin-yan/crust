@@ -930,11 +930,6 @@
 		gap: clamp(32px, 6vw, 84px);
 	}
 	#faq {
-		.landing-row {
-			align-items: baseline;
-			flex-wrap: wrap;
-			row-gap: 6px;
-		}
 		dl {
 			display: grid;
 			margin-top: clamp(24px, 4.6vw, 54px);
@@ -957,6 +952,11 @@
 			color: var(--muted);
 			line-height: 1.65;
 			text-wrap: pretty;
+		}
+		a {
+			display: block;
+			width: fit-content;
+			margin-top: 6px;
 		}
 		code {
 			white-space: nowrap;
