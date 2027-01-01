@@ -84,9 +84,10 @@ export interface AnyContextInstance extends Defining<AnyContextInstance> {
 	readonly factory: AnyContextFactory;
 	// A method, so its parameter is compared both ways: each instance's setup reads its own flags.
 	setup(input: ContextSetup<FlagsDef, ContextMap>): Awaitable<unknown>;
-	readonly _ownedFlags?: FlagsDef;
+	// Erased handles need not relate every generic flag field to the full FlagDef union.
+	readonly _ownedFlags?: object;
 	readonly _deps?: (deps: never) => void;
-	readonly _useFlags?: FlagsDef;
+	readonly _useFlags?: object;
 }
 
 /** Whatever a Context setup produces, erased at the runtime registry. */
@@ -147,7 +148,7 @@ export interface AnyContextFactory extends Defining<AnyContextFactory> {
 	// `never`, as the options above: an erased factory's value type is unknown, so no value is known to fit it.
 	of(value: never): AnyContextInstance;
 	readonly _deps?: ContextMap;
-	readonly _useFlags?: FlagsDef;
+	readonly _useFlags?: object;
 }
 
 type NamedOutput<Name extends string, Value> =
@@ -241,7 +242,7 @@ type FactoryUseFlags<F> =
 		? IsAny<UF> extends true
 			? FlagsDef
 			: UF
-		: NoKeys;
+		: FlagsDef;
 
 /** Flags a command parses for the Contexts it uses: their own and their dependencies', transitively. */
 export type ContextUseFlags<

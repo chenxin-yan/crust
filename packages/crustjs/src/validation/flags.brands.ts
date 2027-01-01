@@ -173,9 +173,7 @@ type UndefinedFlagBrand<F, K extends keyof F> = false extends StrictNulls
 export type FlagsInput = { readonly [name: string]: FlagDef | undefined };
 
 /** Drops the `missing?: undefined` keys of a conditional record's branches. */
-export type DefinedFlags<F> = Extract<DefinedRecord<F>, FlagsDef>;
-
-type DefinedRecord<F> = false extends StrictNulls
+export type DefinedFlags<F extends FlagsInput> = false extends StrictNulls
 	? F
 	: F extends unknown
 		? undefined extends F[keyof F]

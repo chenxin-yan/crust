@@ -1,6 +1,27 @@
 import { configFlags, defineConfig } from "../../src/config/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
-import { defineCommand, defineExtension, execute, run, snapshot } from "../../src/index.ts";
+import {
+	defineCommand,
+	defineContext,
+	defineExtension,
+	execute,
+	run,
+	snapshot,
+} from "../../src/index.ts";
+
+// An augmented project can still build ordinary flags from generic values.
+function _choices<const C extends readonly [string, ...Array<string>]>(choices: C) {
+	const options = { env: { type: "string", choices } } as const;
+	const child = defineCommand("child").flags(options);
+	void execute(child);
+	void execute(defineCommand("app").add(child));
+	void execute(defineCommand("app").group("Common", (group) => group.flags(options)));
+	void execute(defineCommand("app").extend(defineExtension("env").globalFlags(options)));
+	const context = defineContext("env")
+		.flags(options)
+		.setup(() => 1);
+	void execute(defineCommand("app").provide(context()).use(context));
+}
 
 // A command can be declared and mounted before its parent installs the owner.
 const deploy = defineCommand("deploy").args({ name: "target", type: "string", prompt: "Target?" });
@@ -61,6 +82,9 @@ const renamed = command.as("child");
 // @ts-expect-error -- metadata survives attachment and renaming
 void snapshot(defineCommand("root").add(renamed));
 void snapshot(defineCommand("root").add(renamed).extend(commands));
+// Runtime-only command paths defer metadata checks just like arguments and flags.
+declare const dynamicName: string;
+void snapshot(defineCommand("root").add(command.as(dynamicName)));
 // @ts-expect-error -- flag ownership does not cover arguments
 void snapshot(arg.extend(flags));
 // @ts-expect-error -- command ownership does not cover flags

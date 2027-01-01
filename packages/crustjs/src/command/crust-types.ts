@@ -145,8 +145,7 @@ type PossibleShape<D> = D extends {
 			infer P,
 			ReadonlyArray<unknown> | undefined,
 			infer Needs,
-			infer Defaults,
-			infer Meta
+			infer Defaults
 		>
 		? CommandShape<
 				ArgsDef,
@@ -156,8 +155,7 @@ type PossibleShape<D> = D extends {
 				P,
 				ReadonlyArray<unknown> | undefined,
 				Needs,
-				Defaults,
-				Meta
+				Defaults
 			>
 		: never
 	: never;
