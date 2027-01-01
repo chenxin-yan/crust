@@ -41,6 +41,10 @@ const fixtures = [
 	{ name: "200 commands, run() each", size: 200, runEach: true },
 	{ name: "100 scoped commands", size: 100, scoped: true },
 	{ name: "200 scoped commands", size: 200, scoped: true },
+	// Isolate the cost of using a definition key from just importing its declaration.
+	{ name: "400 commands with prompts", size: 400, keys: "prompts" },
+	{ name: "400 commands with prompts and metadata", size: 400, keys: "mixed" },
+	{ name: "400 commands with unused key imports", size: 400, keys: "unused" },
 	{ name: "OpenAPI" },
 ] as const;
 type FixtureName = (typeof fixtures)[number]["name"];
@@ -144,6 +148,26 @@ export function comparisonArea(base: TypePerfReport, head: TypePerfReport): Repo
 	};
 }
 
+// Only the base can predate direct definitions. Generate the same consumer
+// in its syntax; wrappers would measure the adapter's types as well.
+function commandSyntax(syntax: Syntax) {
+	const methods = syntax === "methods";
+	const direct = syntax === "direct";
+	const root = direct ? "defineCommand" : "new Crust";
+	const child = (metadata: string, chain = "") =>
+		direct
+			? `defineCommand(${metadata})${chain}`
+			: `defineCommand(${metadata}, (command) => command${chain})`;
+	return { methods, direct, root, child };
+}
+
+function addCommands(size: number, wideAdd = false) {
+	const commands = Array.from({ length: size }, (_, index) => `command${index}`);
+	return wideAdd
+		? [`\t.add(${commands.join(", ")})`]
+		: commands.map((command) => `\t.add(${command})`);
+}
+
 const flag = (name: string, fields: string) => `{ "${name}": { ${fields} } }`;
 
 const context = (index: number, setup: string, use?: string) =>
@@ -175,15 +199,7 @@ export function generateConsumerSource(
 		throw new Error("size must be a positive integer");
 	}
 	const contextCount = Math.max(3, Math.ceil(size / 10));
-	// Only the base can predate direct definitions. Generate the same consumer
-	// in its syntax; wrappers would measure the adapter's types as well.
-	const methods = syntax === "methods";
-	const direct = syntax === "direct";
-	const root = direct ? "defineCommand" : "new Crust";
-	const child = (metadata: string, chain = "") =>
-		direct
-			? `defineCommand(${metadata})${chain}`
-			: `defineCommand(${metadata}, (command) => command${chain})`;
+	const { methods, direct, root, child } = commandSyntax(syntax);
 	const read = (extension: string) => (direct ? `.use(${extension})` : "");
 	const lines = [
 		`import { ${methods ? "" : "at, run, "}${direct ? "" : "Crust, "}defineCommand, defineContext, defineExtension, defineFlag } from "crustjs";`,
@@ -275,15 +291,7 @@ export function generateConsumerSource(
 	if (wideContexts) {
 		lines.push(`\t.provide(${wideInstances})`, "\t.add(wideCommand)");
 	}
-	const commands = Array.from({ length: size }, (_, index) => `command${index}`);
-	if (wideAdd) {
-		lines.push(`\t.add(${commands.join(", ")})`);
-	} else {
-		for (const command of commands) {
-			lines.push(`\t.add(${command})`);
-		}
-	}
-	lines.push("\t.action(() => {});", "");
+	lines.push(...addCommands(size, wideAdd), "\t.action(() => {});", "");
 	for (let call = 0; call < calls; call++) {
 		const index = Math.floor((call * size) / calls);
 		lines.push(
@@ -291,6 +299,48 @@ export function generateConsumerSource(
 		);
 	}
 	lines.push(`void ${methods ? "app.at(" : "at(app, "}["cmd-0", "n-0"]);`, "");
+	return lines.join("\n");
+}
+
+/** Only the root supplies prompts. Type-only imports add keys without installing their owners. */
+export function generateKeyConsumerSource(
+	size: number,
+	keys: "prompts" | "mixed" | "unused",
+	syntax: Syntax = "direct",
+): string {
+	const { methods, direct, root, child } = commandSyntax(syntax);
+	const used = keys !== "unused";
+	const mixed = keys === "mixed";
+	const lines = [
+		`import { ${methods ? "" : "execute, "}${direct ? "" : "Crust, "}defineCommand, defineExtension } from "crustjs";`,
+		`import ${used ? "" : "type "}{ prompts } from "crustjs/extensions/prompts";`,
+	];
+	if (keys !== "prompts") {
+		lines.push(
+			'import type { Completer } from "crustjs/completion";',
+			'import type { SettingKey } from "crustjs/config";',
+			'declare module "crustjs" { interface CommandExtras { trace?: boolean; label?: string } }',
+		);
+	}
+	if (mixed) {
+		lines.push('const trace = defineExtension("trace").owns({ commands: { trace: true } });');
+	}
+	const prompt = used ? 'prompt: "Where?", ' : "";
+	for (let index = 0; index < size; index++) {
+		const meta =
+			keys === "prompts"
+				? ""
+				: `, { description: "Deploy ${index}"${mixed ? ", trace: true" : ""} }`;
+		const chain = `.flags({ region${index}: { type: "string", ${prompt}default: "eu" }, dry${index}: { type: "boolean" } }).action(({ flags }) => { void flags.region${index}; })`;
+		lines.push(`const command${index} = ${child(`"deploy-${index}"${meta}`, chain)};`);
+	}
+	const extensions = mixed ? ".extend(prompts(), trace)" : used ? ".extend(prompts())" : "";
+	lines.push(
+		`const app = ${root}("deploy")${extensions}`,
+		...addCommands(size),
+		";",
+		methods ? "void app.execute();" : "void execute(app);",
+	);
 	return lines.join("\n");
 }
 
@@ -427,6 +477,8 @@ function measure(rootDir: string, allowCompileErrors: boolean): TypePerfReport {
 					source = adapted;
 				}
 				writeFileSync(consumer, source);
+			} else if ("keys" in fixture) {
+				writeFileSync(consumer, generateKeyConsumerSource(fixture.size, fixture.keys, syntax));
 			} else if ("scoped" in fixture) {
 				// Older builders cannot express subtree Extensions. Use identical source on both sides.
 				writeFileSync(consumer, generateScopedConsumerSource(fixture.size));

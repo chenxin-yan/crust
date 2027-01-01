@@ -84,9 +84,10 @@ export interface AnyContextInstance extends Defining<AnyContextInstance> {
 	readonly factory: AnyContextFactory;
 	// A method, so its parameter is compared both ways: each instance's setup reads its own flags.
 	setup(input: ContextSetup<FlagsDef, ContextMap>): Awaitable<unknown>;
-	readonly _ownedFlags?: FlagsDef;
+	// Erased handles need not relate every generic flag field to the full FlagDef union.
+	readonly _ownedFlags?: object;
 	readonly _deps?: (deps: never) => void;
-	readonly _useFlags?: FlagsDef;
+	readonly _useFlags?: object;
 }
 
 /** Whatever a Context setup produces, erased at the runtime registry. */
@@ -147,7 +148,7 @@ export interface AnyContextFactory extends Defining<AnyContextFactory> {
 	// `never`, as the options above: an erased factory's value type is unknown, so no value is known to fit it.
 	of(value: never): AnyContextInstance;
 	readonly _deps?: ContextMap;
-	readonly _useFlags?: FlagsDef;
+	readonly _useFlags?: object;
 }
 
 type NamedOutput<Name extends string, Value> =
@@ -235,19 +236,26 @@ type FactoriesDeps<
 	? FactoriesDeps<T, Acc & FactoryDeps<H>>
 	: Acc;
 
-// A widened factory or instance may own any flags.
+// The factory already validated its flag definitions. Rechecking each one
+// against FlagDef here defers placement checks for generic choices/defaults.
 type FactoryUseFlags<F> =
-	DefiningOf<F> extends { readonly _useFlags?: infer UF extends FlagsDef }
-		? IsAny<UF> extends true
-			? FlagsDef
-			: UF
-		: NoKeys;
+	IsAny<F> extends true
+		? FlagsDef
+		: DefiningOf<F> extends {
+					readonly _useFlags?: infer UF extends {
+						readonly [name: string]: { readonly type?: unknown };
+					};
+			  }
+			? IsAny<UF> extends true
+				? FlagsDef
+				: UF
+			: FlagsDef;
 
 /** Flags a command parses for the Contexts it uses: their own and their dependencies', transitively. */
-export type ContextUseFlags<
-	Fs extends ReadonlyArray<unknown>,
-	Acc extends FlagsDef = NoKeys,
-> = Fs extends readonly [infer H, ...infer T]
+export type ContextUseFlags<Fs extends ReadonlyArray<unknown>, Acc = NoKeys> = Fs extends readonly [
+	infer H,
+	...infer T,
+]
 	? ContextUseFlags<T, AppendedFlags<Acc, FactoryUseFlags<H>>>
 	: // A widened rest may hold any flag-owning factories, so its flags stay open.
 		[Fs[number]] extends [never]
@@ -332,7 +340,7 @@ export interface ContextBuilder<
 }
 
 // Only a definitely empty record is dropped; a union of disjoint records also has no common keys.
-type AppendedFlags<OF extends FlagsDef, F extends FlagsDef> =
+type AppendedFlags<OF, F> =
 	IsUnion<OF> extends true
 		? OF & F
 		: keyof OF extends never

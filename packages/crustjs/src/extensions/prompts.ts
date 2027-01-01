@@ -181,7 +181,9 @@ export const prompts: ExtensionFactory<
 	never,
 	NoKeys,
 	NoKeys,
-	typeof PROMPTS
+	typeof PROMPTS,
+	"subtree",
+	"args:prompt" | "flags:prompt"
 > = /* @__PURE__ */ (() =>
 	defineExtension(PROMPTS)
 		.owns(

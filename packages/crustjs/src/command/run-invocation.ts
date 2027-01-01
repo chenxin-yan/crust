@@ -38,7 +38,8 @@ type StateAppShape<State extends BuilderState> = AppShape<
 	State["tree"],
 	State["result"],
 	State["facts"],
-	State["ctx"]
+	State["ctx"],
+	State["meta"]
 >;
 
 type Runnable<State> = RootBuilder & {

@@ -274,6 +274,38 @@ export interface OwnedKeysConfig {
 	readonly commands?: OwnedKeySurfaceSpec<CommandExtras, CommandMeta> | undefined;
 }
 
+// A conditional registration can cover a key. A rule that is always
+// undefined cannot: parseOwnedSurface skips it.
+type ClaimedKeys<S extends keyof OwnedKeysConfig, Rules> = Rules extends object
+	? {
+			[K in keyof Rules & string]: [Exclude<Rules[K], undefined>] extends [never]
+				? never
+				: `${S}:${K}`;
+		}[keyof Rules & string]
+	: never;
+
+// Distribute before reading each surface: in a union of named configs,
+// one branch may not declare that surface at all.
+type ConfigClaims<C> = C extends OwnedKeysConfig
+	? | ClaimedKeys<"args", C["args"]>
+		| ClaimedKeys<"flags", C["flags"]>
+		| ClaimedKeys<"commands", C["commands"]>
+	: never;
+
+// Inferring the rule object must not disable excess property checks on literals.
+type CheckClaims<C> = {
+	[S in keyof C]: S extends keyof OwnedKeysConfig
+		? CheckRules<C[S], NonNullable<OwnedKeysConfig[S]>>
+		: never;
+};
+type CheckRules<Rules, Allowed> = {
+	[K in keyof Rules]: string extends K
+		? unknown
+		: K extends keyof Allowed
+			? UnknownKeysBrand<Extract<Rules[K], OwnedKeyEntry<never>>, OwnedKeyEntry<never>>
+			: never;
+};
+
 /** @internal Normalized owned-key registration stored on an Extension record. */
 export interface OwnedKeyRegistration<Def> {
 	readonly key: string;
@@ -663,7 +695,10 @@ export interface ExtensionData<
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 	Scope extends AttachmentScope = AttachmentScope,
+	Owned extends string = string,
 > {
+	/** @internal Definition keys possibly owned, for entry-point checks only. */
+	readonly _owned?: Owned;
 	/** @internal Effective placement includes the implicit root requirement of a Renderer. */
 	readonly _scope?: Scope;
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
@@ -710,8 +745,9 @@ export interface Extension<
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 	Scope extends AttachmentScope = AttachmentScope,
+	Owned extends string = string extends Id ? string : never,
 > extends Defining<
-	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>
+	ExtensionData<Deps, Provide, FlagDefs, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope, Owned>
 > {
 	readonly id: Id;
 }
@@ -730,6 +766,7 @@ export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extend
 
 /** What every Extension record holds, without the dependency types its hooks read. */
 interface AnyExtensionData<MetaKeys extends RootMetaKey> {
+	readonly _owned?: string;
 	readonly id: string;
 	readonly _scope?: AttachmentScope;
 	readonly owns: OwnedKeysData;
@@ -828,9 +865,10 @@ export type ExtensionFactory<
 	HookFlags extends FlagsDef = NoKeys,
 	Id extends string = string,
 	Scope extends AttachmentScope = AttachmentScope,
+	Owned extends string = string extends Id ? string : never,
 > = ExtensionFactoryOf<
 	Args,
-	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope>,
+	Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, Id, Scope, Owned>,
 	Id
 >;
 
@@ -840,7 +878,10 @@ export type NamedRootExtension<
 	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
 	Flags extends ExtensionFlagsDef = NoKeys,
 	Meta extends RootMetaKey = never,
-> = ReturnType<ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id, "root">>;
+	Owned extends string = never,
+> = ReturnType<
+	ExtensionFactory<[], NoKeys, [], Flags, Commands, Meta, NoKeys, NoKeys, Id, "root", Owned>
+>;
 
 type ExtensionFactoryOf<Args extends ReadonlyArray<unknown>, E, Id extends string> = ((
 	...args: Args
@@ -858,11 +899,23 @@ type ExtensionHandle<E extends AnyExtension> =
 			infer HookDeps,
 			infer HookFlags,
 			infer SealedId,
-			infer Scope
+			infer Scope,
+			infer Owned
 		>
 	>
 		? Omit<
-				Extension<Deps, Provide, Flags, Commands, MetaKeys, HookDeps, HookFlags, SealedId, Scope>,
+				Extension<
+					Deps,
+					Provide,
+					Flags,
+					Commands,
+					MetaKeys,
+					HookDeps,
+					HookFlags,
+					SealedId,
+					Scope,
+					Owned
+				>,
 				"id"
 			> & {
 				readonly id: E["id"];
@@ -919,6 +972,7 @@ export interface ExtensionBuilder<
 	MetaKeys extends RootMetaKey = never,
 	Id extends string = string,
 	Scope extends AttachmentScope = AttachmentScope,
+	Owned extends string = never,
 > extends Extension<
 	ExtensionDeps<Use, Provide, Commands>,
 	Provide,
@@ -928,7 +982,8 @@ export interface ExtensionBuilder<
 	ContextDemands<Use>,
 	ContextUseFlags<Use>,
 	Id,
-	Scope
+	Scope,
+	Owned
 > {
 	/**
 	 * Declare Contexts the hooks read from `ctx`. This consumes only: the
@@ -937,18 +992,27 @@ export interface ExtensionBuilder<
 	 */
 	use<const Fs extends readonly [AnyContextFactory, ...Array<AnyContextFactory>]>(
 		...factories: Fs
-	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<readonly [...Use, ...Fs], Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/**
 	 * Supply default Contexts independent of registration order. Hooks and actions must
 	 * declare reads with `.use()`. Only consumers parse the Contexts’ flags.
 	 */
 	provide<const Cs extends ReadonlyArray<AnyContextInstance>>(
 		...instances: Cs & KnownContextInstances<Cs>
-	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, readonly [...Provide, ...Cs], OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** Own flags only on the command that extends this Extension. They may require earlier global flags of this Extension. */
 	flags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F, ScopedFlags<OF, "global">>,
-	): ExtensionBuilder<Use, Provide, OF & { local: DefinedFlags<F> }, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF & { local: DefinedFlags<F> },
+		Commands,
+		MetaKeys,
+		Id,
+		Scope,
+		Owned
+	>;
 	/** Own flags on the attachment command and all its descendants. Repeated calls append. */
 	globalFlags<const F extends FlagsInput>(
 		flags: F & FlagRecordErrors<F>,
@@ -959,7 +1023,8 @@ export interface ExtensionBuilder<
 		Commands,
 		MetaKeys,
 		Id,
-		Scope
+		Scope,
+		Owned
 	>;
 	/**
 	 * Own definition keys that a package adds to argument, flag, or command definitions with
@@ -971,20 +1036,57 @@ export interface ExtensionBuilder<
 	 * error (`duplicate-owner`), and owning `toJSON`, `inputSchema`, `extension`, or `inherited`
 	 * is a `DEFINITION` error (`reserved-name`). All checks run from source and in `crust build`.
 	 */
-	owns(
-		...keys: ReadonlyArray<
-			Extract<keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras), string>
-		>
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
-	owns(config: OwnedKeysConfig): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	owns<
+		const K extends Extract<
+			keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras),
+			string
+		> = never,
+	>(
+		...keys: ReadonlyArray<K>
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF,
+		Commands,
+		MetaKeys,
+		Id,
+		Scope,
+		Owned | `${keyof OwnedKeysConfig}:${K}`
+	>;
+	owns<const C extends OwnedKeysConfig>(
+		// Keep contextual types for inline validators even without strictNullChecks.
+		config: C & CheckClaims<C> & OwnedKeysConfig,
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned | ConfigClaims<C>>;
+	// A generic rule can defer CheckClaims. Infer the keys without inspecting
+	// the rules rather than treating this Extension as an owner on every surface.
+	owns<
+		A extends Extract<keyof ArgExtras, string> = never,
+		F extends Extract<keyof (FlagExtras & ValueFlagExtras), string> = never,
+		M extends Extract<keyof CommandExtras, string> = never,
+	>(
+		config: OwnedKeysConfig & {
+			readonly args?: Partial<Record<A, OwnedKeyRule<ArgDef> | undefined>> | undefined;
+			readonly flags?: Partial<Record<F, OwnedKeyRule<FlagDef> | undefined>> | undefined;
+			readonly commands?: Partial<Record<M, OwnedKeyRule<CommandMeta> | undefined>> | undefined;
+		},
+	): ExtensionBuilder<
+		Use,
+		Provide,
+		OF,
+		Commands,
+		MetaKeys,
+		Id,
+		Scope,
+		Owned | `flags:${F}` | `args:${A}` | `commands:${M}`
+	>;
 	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
 	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(
 		...definitions: Ds
-	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, readonly [...Commands, ...Ds], MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.setup}. */
 	setup(
 		hook: ExtensionHook<"setup", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/**
 	 * Take over the invocation when the user supplies `flag` (argv, environment, or typed
 	 * `run()` input), unless it is a negated boolean: `run` replaces `preRun`, validation,
@@ -996,35 +1098,35 @@ export interface ExtensionBuilder<
 		flag: keyof ScopedFlags<OF, "root"> & string,
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.renderer}. */
 	renderer(
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, "root">;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, "root", Owned>;
 	/** See {@link ExtensionHooks.defaults}. */
 	defaults(
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.preRun}. */
 	preRun(
 		hook: ExtensionHook<"preRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.noAction}. */
 	noAction(
 		hook: ExtensionHook<"noAction", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.onResult}. */
 	onResult<H extends ExtensionHook<"onResult", Use, OF, MetaKeys>>(
 		hook: H & UnknownKeysBrand<Awaited<ReturnType<H>>, ResultDecision>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.postRun}. */
 	postRun(
 		hook: ExtensionHook<"postRun", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.onError}. */
 	onError(
 		hook: ExtensionHook<"onError", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 
 	/**
 	 * Contribute documentation sections relative to the prepared attachment command. The callback
@@ -1036,18 +1138,18 @@ export interface ExtensionBuilder<
 		contribute: (
 			snapshot: RootCommandSnapshot<MetaKeys>,
 		) => ReadonlyArray<ExtensionSectionContribution>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** Generate build artifacts; build tooling writes the returned files. */
 	build(
 		generate: (ctx: ExtensionBuildContext<MetaKeys>) => Awaitable<BuildArtifacts>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/**
 	 * Make a configurable Extension: each call passes this handle and the call
 	 * arguments to `define`, which must return an Extension with this handle's id.
 	 */
 	factory<Args extends ReadonlyArray<unknown>, E extends AnyExtension>(
 		define: (
-			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope>,
+			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>,
 			...args: Args
 		) => E,
 	): ExtensionFactoryOf<Args, ExtensionHandle<E>, Id>;
@@ -1138,11 +1240,14 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
 		rootOnly: state.rootOnly,
-		owns: Object.freeze({
-			args: Object.freeze([...state.owns.args]),
-			flags: Object.freeze([...state.owns.flags]),
-			commands: Object.freeze([...state.owns.commands]),
-		}),
+		owns:
+			typeof __CRUST_BUILT__ !== "undefined"
+				? EMPTY_OWNS
+				: Object.freeze({
+						args: Object.freeze([...state.owns.args]),
+						flags: Object.freeze([...state.owns.flags]),
+						commands: Object.freeze([...state.owns.commands]),
+					}),
 		flags,
 		globalFlags,
 		commands: Object.freeze([...state.commands]),

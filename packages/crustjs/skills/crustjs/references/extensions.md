@@ -18,7 +18,7 @@ Import from `crustjs/extensions` unless noted.
 Attach with `.extend(...)`. Keep entry-only Extensions such as `help()`, `version()` and `json()` on the host so reusable commands can mount under another CLI.
 
 - Start with `defineExtension("acme:policy")` from `crustjs`. The default scope is the attached subtree. Reuse an ID on disjoint branches, never twice along one path. Use `{ scope: "root" }` for whole-app policies or required root metadata. A renderer makes its Extension root-only; only one can own rendering.
-- `.flags()`, `.add()` and local handlers belong to the attachment command. Use `.globalFlags()` for descendants too. Hook Contexts, provider defaults and lifecycle hooks follow the subtree. Pair any type augmentation with `.owns()` so preparation can check who implements the key.
+- `.flags()`, `.add()` and local handlers belong to the attachment command. Use `.globalFlags()` for descendants too. Hook Contexts, provider defaults and lifecycle hooks follow the subtree. Pair module augmentation with `.owns()` on the same definition kind. Install the owner on the command or an ancestor: imports make the key visible project-wide, but TypeScript checks known missing owners at entry and preparation checks dynamic registrations.
 - Read owned flags from `ctx.flags`. Inspect `ctx.input.args`, `ctx.input.flags` and `ctx.input.sources` for the routed command; re-read after binding. Don't coordinate through another Extension's flags. Use `ctx.scope` for the attachment point. Section targets are relative to it; `ctx.commandPathOf(def)` and `ctx.parseCommandArgv(path, argv)` use absolute canonical paths including the root.
 
 ## Choose the hook

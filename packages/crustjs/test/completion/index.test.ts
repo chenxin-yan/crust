@@ -401,6 +401,7 @@ describe("complete", () => {
 
 	it("owns the key: without completion(), a complete function is an unowned key", async () => {
 		const bare = defineCommand("mycli").flags({ region: { type: "string", complete: () => [] } });
+		// @ts-expect-error -- also check the source diagnostic for callers without types.
 		await expect(snapshotApp(bare)).rejects.toThrow(
 			/sets "complete", which no installed Extension owns/,
 		);

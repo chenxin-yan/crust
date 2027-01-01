@@ -755,7 +755,8 @@ export function configFlags(
 	NoKeys,
 	NoKeys,
 	`crust:config:${string}`,
-	"subtree"
+	"subtree",
+	"flags:config"
 > {
 	const {
 		name,

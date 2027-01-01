@@ -21,6 +21,7 @@ import {
 import { validateCommandSections } from "../sections.ts";
 import type {
 	ArgsDef,
+	CommandExtras,
 	CommandMeta,
 	CommandSectionInput,
 	FlagsDef,
@@ -398,7 +399,14 @@ export interface DeferredCommand<
 	readonly _stateSink: B["_stateSink"];
 	/** @internal */
 	readonly _readiness: B extends unknown
-		? EntryReadiness<Name, B["_state"]["tree"], B["_state"]["facts"]>
+		? EntryReadiness<
+				Name,
+				B["_state"]["tree"],
+				B["_state"]["facts"],
+				B["_state"]["flags"],
+				B["_state"]["args"],
+				B["_state"]["meta"]
+			>
 		: never;
 	readonly _types: B["_types"];
 }
@@ -426,7 +434,8 @@ export class CommandBuilder<
 			ProvidersOf<Facts>,
 			ActionEvents<Facts>,
 			Outstanding<Facts>,
-			CommandScope<Facts, Ctx>
+			CommandScope<Facts, Ctx>,
+			keyof CommandExtras extends never ? never : Meta
 		>,
 		Outstanding<Facts>
 	>
@@ -434,7 +443,7 @@ export class CommandBuilder<
 	/** @internal — not private: declaration emit erases private member types, dropping the proof. */
 	declare readonly _contextProof: StateSink<[Flags, A, Ctx, Facts["demands"], Facts["required"]]>;
 	/** @internal */
-	declare readonly _readiness: EntryReadiness<Name, Tree, Facts>;
+	declare readonly _readiness: EntryReadiness<Name, Tree, Facts, Flags, A, Meta>;
 	/** @internal Only a definite registration rules out a child placement. */
 	declare readonly _placement: Facts["rootOnly"] extends true
 		? "root only: install entry-only Extensions on the host"
@@ -470,8 +479,8 @@ export class CommandBuilder<
 		flags: Flags;
 		args: A;
 		ctx: Ctx;
-		tree: AppShape<A, Flags, Tree, Result, Facts, Ctx>["children"];
-		shape: AppShape<A, Flags, Tree, Result, Facts, Ctx>;
+		tree: AppShape<A, Flags, Tree, Result, Facts, Ctx, Meta>["children"];
+		shape: AppShape<A, Flags, Tree, Result, Facts, Ctx, Meta>;
 		readonly rootMeta: Meta;
 	};
 

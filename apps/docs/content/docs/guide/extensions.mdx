@@ -169,7 +169,8 @@ $ deploy
 deploying to the default region
 ```
 
-- Once imported, the key is typed across all definitions and passed unchanged onto snapshots, so your Extension reads `flag.hint` without casts.
+- Importing the package makes the key available across the TypeScript project. It doesn't install the Extension. Crust passes the key unchanged to snapshots, so your Extension reads `flag.hint` without casts.
+- Install the owner on the command or an ancestor. You can define a child before attaching it. At `execute()`, `run()`, `at()` or `snapshot()`, TypeScript rejects a known missing owner. An owner on a sibling doesn't count.
 - Keep owned keys optional and read only by their owning Extension: an Extension may fill in missing values via [`bindText()` or `bindInput()`](#bind-values), never change how a given value parses or types.
 
 See [`ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`](/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) and [`.owns()`](/docs/api/types#extensionbuilder) for validators, shared ownership, and reserved-name rules.

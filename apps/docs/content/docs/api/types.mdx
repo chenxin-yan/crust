@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`
 
-Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it.
+Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it. TypeScript checks ownership by command path and definition kind: owning a key on arguments does not cover flags. With `strictNullChecks`, a key that is present with a defined value on every branch of a definition requires a possible owner. Optional values, conditional registrations, runtime-only paths and widened types can leave the check to preparation. Without `strictNullChecks`, preparation checks ownership.
 
 | Interface         | Where the key is accepted                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------- |
@@ -499,9 +499,11 @@ The factory has the handle's `id`. Its arguments match those after `extension` i
 
 Return an Extension with the same id, typically by chaining methods on the handle. A different id causes a `DEFINITION` error (`factory-id-mismatch`).
 
-When publishing a factory, keep literal tuples for typed invocation. If you explicitly annotate an entry-only `Extension` or `ExtensionFactory`, pass `"root"` as the final `Scope` argument to preserve the [placement check](/docs/api/crust#adddefinitions). For a root-only factory without Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys>` describes its return type. Use `[]` for no commands; omitting `Commands` leaves the set open. For example, declare overloads when only some calls [require root metadata](/docs/guide/extensions#required-root-metadata):
+When publishing a factory, keep literal tuples for typed invocation. If you explicitly annotate an entry-only `Extension` or `ExtensionFactory`, pass `"root"` as the `Scope` argument to preserve the [placement check](/docs/api/crust#adddefinitions). For a root-only factory without Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys, Owned>` describes its return type. Use `[]` for no commands; omitting `Commands` leaves the set open. For example, declare overloads when only some calls [require root metadata](/docs/guide/extensions#required-root-metadata):
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
+
+Prefer inference for Extensions that call `.owns()`. When you define a rules object separately, use `satisfies OwnedKeysConfig` at its declaration to catch misspelled keys before passing it to `.owns()`. In an explicit `Extension`, `ExtensionFactory` or `NamedRootExtension` annotation, pass the owned keys as the last type argument, `Owned`. For example, `.owns({ flags: { hint: true } })` contributes `"flags:hint"`. The shorthand `.owns("hint")` claims all three surfaces: `"args:hint" | "flags:hint" | "commands:hint"`.
 
 ### `Extension`
 

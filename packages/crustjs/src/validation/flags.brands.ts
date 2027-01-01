@@ -65,21 +65,25 @@ export type FlagRecordErrors<F, Globals extends FlagsDef = NoKeys> = [PlainRecor
 type PlainRecord<F> = F extends unknown
 	? [keyof F] extends [string]
 		? IsClosedName<keyof F & string> extends true
-			? [F[keyof F]] extends [object]
-				? KeysOfAnyBranch<F[keyof F]> extends infer K
-					? [K] extends [FlagDefKeys]
-						? [K & CheckedFlagKeys] extends [never]
-							? // `choices` has one check, against `default`; without both there is nothing to fail.
-								["choices" | "default"] extends [K]
-								? false
-								: true
-							: false
-						: false
-					: never
-				: false
+			? PlainDefinitions<F[keyof F]>
 			: false
 		: false
 	: never;
+
+// FlagsInput already restricts values to FlagDef | undefined. Check only
+// for absence, then reuse the result for records with the same field names.
+type PlainDefinitions<D> = (undefined extends D ? StrictNulls : false) extends true
+	? false
+	: PlainKeys<KeysOfAnyBranch<D>>;
+
+type PlainKeys<K> = [K] extends [FlagDefKeys]
+	? [K & CheckedFlagKeys] extends [never]
+		? // Only the combination of choices and default needs a value check.
+			["choices" | "default"] extends [K]
+			? false
+			: true
+		: false
+	: false;
 
 // Tested against the definitions' own keys, not removed from the known ones: an augmented
 // `FlagExtras` index signature would put them back.
@@ -173,9 +177,7 @@ type UndefinedFlagBrand<F, K extends keyof F> = false extends StrictNulls
 export type FlagsInput = { readonly [name: string]: FlagDef | undefined };
 
 /** Drops the `missing?: undefined` keys of a conditional record's branches. */
-export type DefinedFlags<F> = Extract<DefinedRecord<F>, FlagsDef>;
-
-type DefinedRecord<F> = false extends StrictNulls
+export type DefinedFlags<F extends FlagsInput> = false extends StrictNulls
 	? F
 	: F extends unknown
 		? undefined extends F[keyof F]

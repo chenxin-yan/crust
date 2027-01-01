@@ -133,6 +133,11 @@ type OpenCommands = ReadonlyArray<AnyCommandDefinition>;
 type CompletionCommands<Name extends string> = string extends Name
 	? OpenCommands
 	: readonly [CompletionCommandDefinition<Name>, CompleteCommandDefinition];
+type CompletionKeys = "args:complete" | "flags:complete";
+type CompletionHandle<
+	Commands extends OpenCommands = OpenCommands,
+	Meta extends "version" = never,
+> = NamedRootExtension<typeof COMPLETION, Commands, NoKeys, Meta, CompletionKeys>;
 
 /**
  * {@link completion}'s signature: a `commandName` that is always present flows into the host's
@@ -142,29 +147,19 @@ type CompletionCommands<Name extends string> = string extends Name
 export interface CompletionExtension {
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name; version: string },
-	): NamedRootExtension<typeof COMPLETION, CompletionCommands<Name>>;
+	): CompletionHandle<CompletionCommands<Name>>;
 	<const Name extends string>(
 		options: CompletionOptions & { commandName: Name },
-	): NamedRootExtension<typeof COMPLETION, CompletionCommands<Name>, NoKeys, "version">;
+	): CompletionHandle<CompletionCommands<Name>, "version">;
 	(
 		options: CompletionOptions & { commandName?: undefined; version: string },
-	): NamedRootExtension<
-		typeof COMPLETION,
-		readonly [CompletionCommandDefinition, CompleteCommandDefinition]
-	>;
+	): CompletionHandle<readonly [CompletionCommandDefinition, CompleteCommandDefinition]>;
 	(
 		options?: CompletionOptions & { commandName?: undefined },
-	): NamedRootExtension<
-		typeof COMPLETION,
-		readonly [CompletionCommandDefinition, CompleteCommandDefinition],
-		NoKeys,
-		"version"
-	>;
+	): CompletionHandle<readonly [CompletionCommandDefinition, CompleteCommandDefinition], "version">;
 	// Omitted `Commands` is the open command namespace.
-	(options: CompletionOptions & { version: string }): NamedRootExtension<typeof COMPLETION>;
-	(
-		options?: CompletionOptions,
-	): NamedRootExtension<typeof COMPLETION, OpenCommands, NoKeys, "version">;
+	(options: CompletionOptions & { version: string }): CompletionHandle;
+	(options?: CompletionOptions): CompletionHandle<OpenCommands, "version">;
 	readonly id: typeof COMPLETION;
 }
 
@@ -260,7 +255,8 @@ const completionFactory: ExtensionFactory<
 	NoKeys,
 	NoKeys,
 	typeof COMPLETION,
-	"root"
+	"root",
+	CompletionKeys
 > = /* @__PURE__ */ (() =>
 	defineExtension(COMPLETION, { scope: "root" })
 		.owns(

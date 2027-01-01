@@ -12,6 +12,7 @@ import type { ReportArea } from "./perf-report.ts";
 import {
 	comparisonArea,
 	generateConsumerSource,
+	generateKeyConsumerSource,
 	generateScopedConsumerSource,
 	parseCheckSeconds,
 	parseExtendedDiagnostics,
@@ -39,6 +40,9 @@ const report = (
 		"200 commands, run() each": 40_000,
 		"100 scoped commands": 20_000,
 		"200 scoped commands": 40_000,
+		"400 commands with prompts": 80_000,
+		"400 commands with prompts and metadata": 80_000,
+		"400 commands with unused key imports": 80_000,
 		OpenAPI: 30_000,
 	},
 	checkSeconds: {
@@ -168,6 +172,15 @@ describe("type performance report", () => {
 		},
 	);
 
+	it("mounts the owners on the root only when the fixture uses the keys", () => {
+		const mixed = generateKeyConsumerSource(10, "mixed");
+		expect(mixed).toContain('defineCommand("deploy").extend(prompts(), trace)');
+		expect(mixed.match(/prompt: "Where\?"/g)).toHaveLength(10);
+		expect(mixed.match(/description: "Deploy \d+", trace: true/g)).toHaveLength(10);
+		const unused = generateKeyConsumerSource(10, "unused");
+		expect(unused).not.toMatch(/prompt:|trace: true|\.extend\(/);
+	});
+
 	it("measures each checkout with the harness compiler, and a base that cannot compile only as an error", async () => {
 		const root = mkdtempSync(join(tmpdir(), "crust-type-perf-test-"));
 		try {
@@ -188,7 +201,7 @@ describe("type performance report", () => {
 				title: "Type checking",
 				notes: [
 					expect.stringContaining("TypeScript "),
-					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 commands, run() each` (TS2305), `200 commands, run() each` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `OpenAPI` (TS2305).",
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 commands, run() each` (TS2305), `200 commands, run() each` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `400 commands with prompts` (TS2305), `400 commands with prompts and metadata` (TS2305), `400 commands with unused key imports` (TS2305), `OpenAPI` (TS2305).",
 				],
 				rows: [
 					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
@@ -202,6 +215,17 @@ describe("type performance report", () => {
 					{ name: "Instantiations · 200 commands, run() each", unit: "count", pr: counted },
 					{ name: "Instantiations · 100 scoped commands", unit: "count", pr: counted },
 					{ name: "Instantiations · 200 scoped commands", unit: "count", pr: counted },
+					{ name: "Instantiations · 400 commands with prompts", unit: "count", pr: counted },
+					{
+						name: "Instantiations · 400 commands with prompts and metadata",
+						unit: "count",
+						pr: counted,
+					},
+					{
+						name: "Instantiations · 400 commands with unused key imports",
+						unit: "count",
+						pr: counted,
+					},
 					{ name: "Instantiations · OpenAPI", unit: "count", pr: counted },
 					{ name: "Check time · 400 ÷ 200 commands", unit: "ratio", pr: counted },
 					{ name: "Check time · 200 ÷ 100 scoped commands", unit: "ratio", pr: counted },
@@ -235,7 +259,7 @@ describe("type performance report", () => {
 			declareCore(
 				legacy,
 				`import type { AnyCommandDefinition } from "./dist/index.js";
-				export { defineContext, defineExtension, defineFlag } from "./dist/index.js";
+				export { defineContext, defineExtension, defineFlag, type CommandExtras } from "./dist/index.js";
 				type Recipe = (command: Child) => Child;
 				declare class Child extends Crust {
 					args(spec: unknown): this;
@@ -259,6 +283,13 @@ describe("type performance report", () => {
 			// cliFixture reads the runtime exports to choose the legacy command syntax.
 			const core = join(legacy, "packages/crustjs");
 			writeFileSync(join(core, "index.js"), "export class Crust {}");
+			mkdirSync(join(core, "extensions"));
+			writeFileSync(
+				join(core, "extensions/prompts.d.ts"),
+				"export declare function prompts(): unknown;",
+			);
+			writeFileSync(join(core, "completion.d.ts"), "export type Completer = unknown;");
+			writeFileSync(join(core, "config.d.ts"), "export type SettingKey = unknown;");
 			writeFileSync(join(core, "openapi.js"), "export function defineApi() {}");
 			writeFileSync(
 				join(core, "openapi.d.ts"),

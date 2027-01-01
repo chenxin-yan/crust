@@ -197,8 +197,15 @@ describe("bundle of a program and what Core does with Extensions", () => {
 			source: EXTENSION_ENTRY_SOURCE,
 			target: "bun",
 			define: { __CRUST_BUILT__: "true" },
-			// A hook without binding does not need the structured-input parser.
-			absent: ['"inherited","toJSON"', "Expected an occurrence array", "after omitted argument"],
+			absent: [
+				// Built Extensions neither copy ownership lists nor validate definition keys.
+				".owns.",
+				'"inherited","toJSON"',
+				"no installed Extension owns",
+				// A hook without binding does not need the structured-input parser.
+				"Expected an occurrence array",
+				"after omitted argument",
+			],
 		});
 		const result = spawnSync("bun", [path, "--tag", "observed"], {
 			encoding: "utf8",
