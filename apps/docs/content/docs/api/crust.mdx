@@ -273,7 +273,7 @@ Import from `crustjs`. Returns a factory with the arguments of `make`. Pass the 
 
 - **Code:** One string literal of 1–64 characters. Start with an ASCII letter and use only ASCII letters, digits, underscores, dots and hyphens. Invalid identifiers throw `TypeError` at definition.
 - **Maker:** Return `level` (`"notice"` or `"warning"`), a public `message` string and optionally a `details` object containing [JSON data](/docs/modules/extensions/json#what-can-i-return). The factory copies and freezes the details. Invalid data throws during creation. Neither arguments nor extra return fields are included automatically.
-- **Identity:** `factory.is(value)` narrows a [`Diagnostic`](/docs/api/types#invocationio) to this definition's code, level and details. Other definitions can reuse the code. Copies and parsed JSON never match. Validate external records separately.
+- **Identity:** `factory.is(value)` narrows a [`Diagnostic`](/docs/api/types#invocationio) to this definition's code, level and details. Other definitions can reuse the code. Copies and parsed JSON never match. Create and report records with the same installation of `crustjs`. Validate external records separately.
 
 ## `.print(printer)`
 

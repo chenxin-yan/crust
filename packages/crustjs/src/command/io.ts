@@ -246,7 +246,7 @@ function reporter(
 ): InvocationIO["report"] {
 	return (record) => {
 		if (!Diagnostic.matches(record)) {
-			throw new TypeError("report expects a record from defineDiagnostic");
+			throw new TypeError("report expects a record from defineDiagnostic in this copy of crustjs");
 		}
 		capture?.push(record);
 		send(record);

@@ -12,7 +12,7 @@ type FrozenJson =
 type Frozen<T> = JsonValue extends T
 	? FrozenJson
 	: T extends object
-		? { readonly [K in keyof T]: Frozen<T[K]> }
+		? { readonly [K in keyof T]: Frozen<Exclude<T[K], undefined>> }
 		: T;
 
 /** A caller-facing advisory made by a single definition. Use that definition's `.is()` to narrow it. */

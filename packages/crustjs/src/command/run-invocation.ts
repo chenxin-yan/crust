@@ -223,7 +223,8 @@ async function runInvocation(
 		...(events && { events: Object.freeze(events) }),
 		stdout: capturedText(stdout),
 		stderr: capturedText(stderr),
-		diagnostics: Object.freeze(diagnostics),
+		// A callback can outlive the invocation. Freeze the outcome, not its writer's buffer.
+		diagnostics: Object.freeze([...diagnostics]),
 	});
 	let failed: FailureStatus | undefined;
 	try {

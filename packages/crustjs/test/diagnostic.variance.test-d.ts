@@ -38,10 +38,10 @@ function _report({ report }: InvocationIO, code: string, choice: "A" | "B", patt
 	defineDiagnostic("ARRAY", () => ({ ...info(), details: [1] }));
 	interface Page {
 		limit: number;
-		cursor?: string;
+		cursor?: string | undefined;
 	}
 	const page = defineDiagnostic("PAGE", (data: Page) => ({ ...info(), details: data }));
-	report(page({ limit: 10 }));
+	report(page({ limit: 10, cursor: undefined }));
 	// @ts-expect-error Failures are not advisories.
 	defineDiagnostic("ERROR", () => ({ level: "error", message: "Failed" }));
 	// @ts-expect-error Details must be JSON data.

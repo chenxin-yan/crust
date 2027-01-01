@@ -76,6 +76,20 @@ describe("defineDiagnostic", () => {
 	});
 });
 
+it("does not crash a late reporter or change a settled run", async () => {
+	const app = defineCommand("app").action(({ report }) => {
+		report(notice("during"));
+		return () => report(notice("late"));
+	});
+	const outcome = await run(app, []);
+	if (outcome.status !== "completed") {
+		throw new Error("Expected the action to complete");
+	}
+	outcome.result();
+	expect(outcome.diagnostics.map((record) => record.message)).toEqual(["during"]);
+	expect(outcome.stderr).toBe("during\n");
+});
+
 it("queues Context writes and reports from independent hooks in order until selection", async () => {
 	const session = defineContext("session").setup(({ report, stderr, defer }) => {
 		stderr("raw");
