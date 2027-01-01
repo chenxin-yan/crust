@@ -99,7 +99,7 @@ await execute(defineCommand("tool").extend(skills()).action(() => {}));`,
 				await rm(link);
 				await symlink(relative(dirname(link), physical), link, "dir");
 			}
-			const foreign = join(project, ".kiro", "skills", "demo");
+			const foreign = join(project, ".kode", "skills", "demo");
 			await mkdir(dirname(foreign), { recursive: true });
 			await symlink(v1, foreign, "dir");
 			run();
@@ -110,7 +110,7 @@ await execute(defineCommand("tool").extend(skills()).action(() => {}));`,
 				action,
 				"--scope",
 				"project",
-				...(action === "install" ? ["--agent", "claude-code", "--agent", "kiro-cli"] : []),
+				...(action === "install" ? ["--agent", "claude-code", "--agent", "kode"] : []),
 			);
 			expect(await readlink(shared)).toBe(logical);
 			expect(await readlink(agent)).toBe(relative(dirname(agent), shared));

@@ -464,13 +464,13 @@ describe("skills extension packaged directory", () => {
 
 	it("skills install never removes a deselected agent's link", async () => {
 		const source = await writeSource("demo");
-		const cortexTarget = join(tempRoot, ".cortex", "skills", "demo");
+		const kodeTarget = join(tempRoot, ".kode", "skills", "demo");
 		await withCwd(tempRoot, () =>
-			installSkill({ sourceDir: join(source, "demo"), agents: ["cortex"], scope: "project" }),
+			installSkill({ sourceDir: join(source, "demo"), agents: ["kode"], scope: "project" }),
 		);
 		await rm(target());
 
-		// The installed Cortex Code is the only agent choice, preselected; deselect it.
+		// The installed Kode is the only agent choice, preselected; deselect it.
 		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(
 			harness,
@@ -480,7 +480,7 @@ describe("skills extension packaged directory", () => {
 		await run;
 
 		expect(await linkTarget(target("demo"))).toBe(join(source, "demo"));
-		expect(await linkTarget(cortexTarget)).toBe(target("demo"));
+		expect(await linkTarget(kodeTarget)).toBe(target("demo"));
 	});
 
 	it("uninstalls selected skills and leaves the rest linked", async () => {
@@ -658,14 +658,14 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		await mkdir(join(tempRoot, ".claude", "skills", "demo"), { recursive: true });
 		const other = join(tempRoot, "other", "skills", "demo");
 		await mkdir(other, { recursive: true });
-		await mkdir(join(tempRoot, ".kiro", "skills"), { recursive: true });
-		await symlink(other, join(tempRoot, ".kiro", "skills", "demo"));
+		await mkdir(join(tempRoot, ".kode", "skills"), { recursive: true });
+		await symlink(other, join(tempRoot, ".kode", "skills", "demo"));
 
 		const captured = await onTerminal(() =>
 			asInstalled(() => withCwd(tempRoot, () => captureExecute(createApp(), []))),
 		);
 		expect(captured.stderr).toBe("");
-		expect(await readlink(join(tempRoot, ".kiro", "skills", "demo"))).toBe(other);
+		expect(await readlink(join(tempRoot, ".kode", "skills", "demo"))).toBe(other);
 	});
 
 	it("re-points the shared link and stale agent links via skills repair", async () => {
@@ -826,9 +826,9 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 	it("writes nothing when the user cancels a later skill's agent overwrite", async () => {
 		await writeSource("demo");
 		await writeSource("guide");
-		await mkdir(join(tempRoot, "home", ".kiro"));
-		const kiro = join(tempRoot, ".kiro", "skills");
-		await mkdir(join(kiro, "guide"), { recursive: true });
+		await mkdir(join(tempRoot, "home", ".kode"));
+		const kode = join(tempRoot, ".kode", "skills");
+		await mkdir(join(kode, "guide"), { recursive: true });
 
 		const { harness, run } = executeWithPrompts([
 			"skills",
@@ -844,21 +844,21 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 		expect((await run).exitCode).toBe(130);
 		await expect(lstat(target("demo"))).rejects.toThrow("ENOENT");
 		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
-		await expect(lstat(join(kiro, "demo"))).rejects.toThrow("ENOENT");
-		expect((await lstat(join(kiro, "guide"))).isDirectory()).toBe(true);
+		await expect(lstat(join(kode, "demo"))).rejects.toThrow("ENOENT");
+		expect((await lstat(join(kode, "guide"))).isDirectory()).toBe(true);
 	});
 
 	it("does not apply an agent approval to a new conflict at the shared path", async () => {
 		await writeSource("demo");
-		await mkdir(join(tempRoot, "home", ".kiro"));
-		const kiro = join(tempRoot, ".kiro", "skills", "demo");
-		await mkdir(kiro, { recursive: true });
+		await mkdir(join(tempRoot, "home", ".kode"));
+		const kode = join(tempRoot, ".kode", "skills", "demo");
+		await mkdir(kode, { recursive: true });
 
 		const { harness, run } = executeWithPrompts(["skills", "install"]);
 		await waitForPrompt(harness, "Select agents to link");
 		harness.keys("space", "enter");
 		await waitForPrompt(harness, "Overwrite?");
-		expect(harness.screen().replaceAll("\n", "")).toContain(`"${kiro}" is not owned`);
+		expect(harness.screen().replaceAll("\n", "")).toContain(`"${kode}" is not owned`);
 		// Another tool claims the shared path before the user answers.
 		await mkdir(target(), { recursive: true });
 		await writeFile(join(target(), "user-data.txt"), "keep\n");
@@ -866,21 +866,21 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect((await run).stderr).toContain("Skipped Shared [demo]");
 		expect(await readFile(join(target(), "user-data.txt"), "utf8")).toBe("keep\n");
-		expect((await lstat(kiro)).isDirectory()).toBe(true);
+		expect((await lstat(kode)).isDirectory()).toBe(true);
 	});
 
 	it("continues installs after a conflict in another agent directory", async () => {
 		await writeSource("demo");
-		// `--all` links detected agents: Claude Code and Kiro CLI, by their home folders.
+		// `--all` links detected agents: Claude Code and Kode, by their home folders.
 		await mkdir(join(tempRoot, "home", ".claude"));
-		await mkdir(join(tempRoot, "home", ".kiro"));
+		await mkdir(join(tempRoot, "home", ".kode"));
 		await mkdir(join(tempRoot, ".claude", "skills", "demo"), { recursive: true });
 
 		const captured = await withCwd(tempRoot, () =>
 			captureExecute(createApp(), ["skills", "install", "--all"]),
 		);
 		expect(captured.stderr).toContain("Skipped Claude Code [demo]");
-		expect(await readlink(join(tempRoot, ".kiro", "skills", "demo"))).toBe(
+		expect(await readlink(join(tempRoot, ".kode", "skills", "demo"))).toBe(
 			join("..", "..", ".agents", "skills", "demo"),
 		);
 		expect((await lstat(target())).isSymbolicLink()).toBe(true);
@@ -930,7 +930,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 	it("prompts only for skills when --agent is given", async () => {
 		await writeSource("demo");
 		await writeSource("guide");
-		await mkdir(join(tempRoot, "home", ".kiro"));
+		await mkdir(join(tempRoot, "home", ".kode"));
 
 		const { harness, run } = executeWithPrompts(["skills", "install", "--agent", "claude-code"]);
 		await waitForPrompt(harness, "Select skills to install");
@@ -940,7 +940,7 @@ console.log("RESULT " + JSON.stringify({ repairErrors, installErrors, traeCnTarg
 
 		expect(harness.screen()).not.toContain("Select agents to link");
 		expect((await lstat(join(tempRoot, ".claude", "skills", "demo"))).isSymbolicLink()).toBe(true);
-		await expect(lstat(join(tempRoot, ".kiro", "skills", "demo"))).rejects.toThrow("ENOENT");
+		await expect(lstat(join(tempRoot, ".kode", "skills", "demo"))).rejects.toThrow("ENOENT");
 		await expect(lstat(target("guide"))).rejects.toThrow("ENOENT");
 	});
 

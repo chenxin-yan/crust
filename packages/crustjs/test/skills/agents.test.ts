@@ -19,7 +19,7 @@ afterEach(() => {
 
 describe("resolveAgentPath", () => {
 	it("resolves claude-code global path", () => {
-		vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "  ");
 		expect(resolveAgentPath("claude-code", "global", "my-cli")).toBe(
 			join(homedir(), ".claude", "skills", "my-cli"),
 		);
@@ -29,43 +29,30 @@ describe("resolveAgentPath", () => {
 		);
 	});
 
-	it("follows XDG_CONFIG_HOME for an agent whose global directory is under it", () => {
-		vi.stubEnv("XDG_CONFIG_HOME", undefined);
-		expect(resolveAgentPath("amp", "global", "my-cli")).toBe(
-			join(homedir(), ".config", "agents", "skills", "my-cli"),
-		);
-		vi.stubEnv("XDG_CONFIG_HOME", join(homedir(), "xdg"));
-		expect(resolveAgentPath("amp", "global", "my-cli")).toBe(
-			join(homedir(), "xdg", "agents", "skills", "my-cli"),
+	it("resolves a relative override against cwd and ignores trailing separators", () => {
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "relative-claude" + sep);
+		expect(resolveAgentPath("claude-code", "global", "my-cli")).toBe(
+			join(process.cwd(), "relative-claude", "skills", "my-cli"),
 		);
 	});
 
-	it("resolves a relative override value against the working directory", () => {
-		vi.stubEnv("GROK_HOME", "relative-grok/");
+	it("uses the Hermes suffix only when HERMES_HOME is blank", () => {
+		vi.stubEnv("HERMES_DATA_DIR_SUFFIX", "-work");
+		vi.stubEnv("HERMES_HOME", "  ");
+		expect(resolveAgentPath("hermes-agent", "global", "my-cli")).toBe(
+			join(homedir(), ".hermes-work", "skills", "my-cli"),
+		);
+		vi.stubEnv("PROFILE_ROOT", "~/profiles");
+		vi.stubEnv("HERMES_HOME", " ${PROFILE_ROOT}/custom ");
+		expect(resolveAgentPath("hermes-agent", "global", "my-cli")).toBe(
+			join(homedir(), "profiles", "custom", "skills", "my-cli"),
+		);
+	});
+
+	it("ignores obsolete overrides for agents that now share the global directory", () => {
+		vi.stubEnv("GROK_HOME", "old-grok");
 		expect(resolveAgentPath("grok", "global", "my-cli")).toBe(
-			join(process.cwd(), "relative-grok", "skills", "my-cli"),
-		);
-	});
-
-	it("ignores a trailing separator in the override value", () => {
-		vi.stubEnv("GROK_HOME", join(homedir(), "grok") + sep);
-		expect(resolveAgentPath("grok", "global", "my-cli")).toBe(
-			join(homedir(), "grok", "skills", "my-cli"),
-		);
-	});
-
-	it("falls back to the home directory when the override variable is blank", () => {
-		vi.stubEnv("GROK_HOME", "  ");
-		expect(resolveAgentPath("grok", "global", "my-cli")).toBe(
-			join(homedir(), ".grok", "skills", "my-cli"),
-		);
-	});
-
-	it("ignores override variables for an agent without one", () => {
-		vi.stubEnv("CLAUDE_CONFIG_DIR", join(homedir(), "custom-claude"));
-		vi.stubEnv("XDG_CONFIG_HOME", join(homedir(), "xdg"));
-		expect(resolveAgentPath("kiro-cli", "global", "my-cli")).toBe(
-			join(homedir(), ".kiro", "skills", "my-cli"),
+			join(homedir(), ".agents", "skills", "my-cli"),
 		);
 	});
 
@@ -85,8 +72,9 @@ describe("getUniversalAgents", () => {
 	it("lists only agents using .agents/skills at both scopes", () => {
 		const universal = getUniversalAgents();
 		expect(universal).toContain("codex");
+		expect(universal).toContain("cursor");
 		// `.agents/skills` in the project, but its own global directory.
-		expect(universal).not.toContain("cursor");
+		expect(universal).not.toContain("openclaw");
 	});
 });
 
@@ -109,11 +97,31 @@ describe("detectInstalledAgents", () => {
 
 	it("detects an additional agent by the folder containing its global skills directory", async () => {
 		mkdirSync(join(home, ".claude"));
-		mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+		mkdirSync(join(home, ".kode"));
 		// Universal agents are offered as one group, never detected.
 		mkdirSync(join(home, ".agents", "skills"), { recursive: true });
 
-		expect(await detectInstalledAgents()).toEqual(["claude-code", "opencode"]);
+		expect(await detectInstalledAgents()).toEqual(["claude-code", "kode"]);
+	});
+
+	it("prefers the OpenClaw state directory over its home override", () => {
+		vi.stubEnv("OPENCLAW_HOME", "~/work");
+		expect(resolveAgentPath("openclaw", "global", "my-cli")).toBe(
+			join(home, "work", ".openclaw", "skills", "my-cli"),
+		);
+		vi.stubEnv("OPENCLAW_STATE_DIR", "~/state");
+		expect(resolveAgentPath("openclaw", "global", "my-cli")).toBe(
+			join(home, "work", "state", "skills", "my-cli"),
+		);
+	});
+
+	it("detects the OpenClaw profile in its existing legacy directory", async () => {
+		vi.stubEnv("OPENCLAW_HOME", join(home, "profile"));
+		mkdirSync(join(home, "profile", ".clawdbot"), { recursive: true });
+		expect(await detectInstalledAgents()).toEqual(["openclaw"]);
+		expect(resolveAgentPath("openclaw", "global", "my-cli")).toBe(
+			join(home, "profile", ".clawdbot", "skills", "my-cli"),
+		);
 	});
 
 	it("detects Claude Code by CLAUDE_CONFIG_DIR when it is set", async () => {

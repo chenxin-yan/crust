@@ -108,14 +108,18 @@ Even with `force`, installation refuses to replace anything inside `sourceDir` o
 
 ## Supported agents
 
-| Examples              | Link behavior                                  |
-| --------------------- | ---------------------------------------------- |
-| `codex`, `pi`         | Read the shared directory at both scopes       |
-| `claude-code`         | Needs its own link                             |
-| `cursor`, `goose`     | Use the shared directory only at project scope |
-| `eve`, `promptscript` | Project only; global scope is an error         |
+| Examples                               | Link behavior                                  |
+| -------------------------------------- | ---------------------------------------------- |
+| `codex`, `cursor`, `goose`, `opencode` | Read the shared directory at both scopes       |
+| `claude-code`                          | Needs its own link at both scopes              |
+| `hermes-agent`, `openclaw`             | Use the shared directory only at project scope |
+| `eve`, `promptscript`, `replit`        | Project only; global scope is an error         |
 
-If you installed a Goose project skill before it switched to the shared folder, `skills uninstall` can leave an old link behind. Check `readlink .goose/skills/my-cli` from the project root. If it points to `../../.agents/skills/my-cli`, remove only the old link with `unlink .goose/skills/my-cli`. Replace `my-cli` with the skill name. Leave other targets and real directories alone.
+The `skills@1.12.2` registry drops `iflow-cli` and moves many agents to the shared folder. Remove `iflow-cli` from agent selections and use project scope for Replit.
+
+`skills uninstall` checks only current paths. To clean up an old project link, check its target first. For example, if `readlink .goose/skills/my-cli` prints `../../.agents/skills/my-cli`, run `unlink .goose/skills/my-cli`. Old global links point to the absolute shared path under `~/.agents/skills`. Leave other targets and real directories alone.
+
+For global installs, Hermes uses `HERMES_HOME` or, if blank, `~/.hermes` with `HERMES_DATA_DIR_SUFFIX` appended. OpenClaw uses `OPENCLAW_STATE_DIR` or looks for `.openclaw`, `.clawdbot`, then `.moltbot` under `OPENCLAW_HOME` (default: `~`). If none exists, it uses `.openclaw`. A leading `~` in `OPENCLAW_STATE_DIR` also refers to that OpenClaw home.
 
 An additional agent is detected when the folder containing its global skills directory exists, such as `~/.claude` for `~/.claude/skills`. Project folders, the home directory itself, and the shared `~/.agents` do not count.
 
@@ -128,7 +132,7 @@ When the working directory is the home directory, project scope becomes global s
 ## Low-level link operations
 
 ```ts
-await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+await installSkill({ sourceDir, agents: ["claude-code"], scope: "global" });
 const status = await getSkillStatus({ name: "my-cli", sourceDir });
 await uninstallSkill({ name: "my-cli" });
 ```

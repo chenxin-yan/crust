@@ -18,13 +18,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { SkillConflictError } from "../../src/skills/errors.ts";
 import { getSkillStatus, installSkill, uninstallSkill } from "../../src/skills/install.ts";
-import { withCwd, withHome } from "../support/skills.ts";
+import { stubAgentOverridesUnset, withCwd, withHome } from "../support/skills.ts";
 
 let tempRoot: string;
 
 beforeEach(async () => {
 	tempRoot = await realpath(await mkdtemp(join(tmpdir(), "crust-link-skill-")));
-	vi.stubEnv("CLAUDE_CONFIG_DIR", undefined);
+	stubAgentOverridesUnset();
 });
 
 afterEach(async () => {
@@ -113,16 +113,14 @@ describe("symlink-only skill installation", () => {
 	});
 
 	it("refuses to force-replace an agent folder that holds the skill source", async () => {
-		// OpenClaw's project folder is `skills/<name>`, the source's own layout.
-		const sourceDir = join(tempRoot, "skills", "demo");
+		// Use the agent folder itself as the packaged source.
+		const sourceDir = outputDir();
 		await mkdir(sourceDir, { recursive: true });
 		await writeFile(join(sourceDir, "SKILL.md"), "---\nname: demo\ndescription: Demo skill\n---\n");
 
-		await expect(
-			withCwd(tempRoot, () =>
-				installSkill({ sourceDir, agents: ["openclaw"], scope: "project", force: true }),
-			),
-		).rejects.toThrow(`Refusing to replace "${sourceDir}"`);
+		await expect(projectInstall(sourceDir, true)).rejects.toThrow(
+			`Refusing to replace "${sourceDir}"`,
+		);
 		expect((await lstat(sourceDir)).isDirectory()).toBe(true);
 		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
 	});
@@ -132,15 +130,15 @@ describe("symlink-only skill installation", () => {
 		const bundle = join(tempRoot, "bundles", "live");
 		await mkdir(bundle, { recursive: true });
 		await writeFile(join(bundle, "SKILL.md"), "---\nname: demo\ndescription: Demo skill\n---\n");
-		await mkdir(join(project, "skills"), { recursive: true });
-		// A foreign link at OpenClaw's project folder, reached as the source through `alias`.
-		await symlink(bundle, join(project, "skills", "demo"));
+		await mkdir(join(project, ".claude", "skills"), { recursive: true });
+		// A foreign link at Claude Code's project folder, reached as the source through `alias`.
+		await symlink(bundle, join(project, ".claude", "skills", "demo"));
 		await symlink(project, join(tempRoot, "alias"));
-		const sourceDir = join(tempRoot, "alias", "skills", "demo");
+		const sourceDir = join(tempRoot, "alias", ".claude", "skills", "demo");
 
 		await expect(
 			withCwd(project, () =>
-				installSkill({ sourceDir, agents: ["openclaw"], scope: "project", force: true }),
+				installSkill({ sourceDir, agents: ["claude-code"], scope: "project", force: true }),
 			),
 		).rejects.toThrow("Refusing to replace");
 		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
@@ -154,15 +152,15 @@ describe("symlink-only skill installation", () => {
 			join(bundleRoot, "skills", "demo", "SKILL.md"),
 			"---\nname: demo\ndescription: Demo skill\n---\n",
 		);
-		// OpenClaw's project folder holds `bridge`, which the source path crosses through `alias`.
-		await mkdir(join(project, "skills", "demo"), { recursive: true });
-		await symlink(bundleRoot, join(project, "skills", "demo", "bridge"));
-		await symlink(join(project, "skills", "demo", "bridge"), join(tempRoot, "alias"));
+		// Claude Code's project folder holds `bridge`, which the source path crosses through `alias`.
+		await mkdir(join(project, ".claude", "skills", "demo"), { recursive: true });
+		await symlink(bundleRoot, join(project, ".claude", "skills", "demo", "bridge"));
+		await symlink(join(project, ".claude", "skills", "demo", "bridge"), join(tempRoot, "alias"));
 		const sourceDir = join(tempRoot, "alias", "skills", "demo");
 
 		await expect(
 			withCwd(project, () =>
-				installSkill({ sourceDir, agents: ["openclaw"], scope: "project", force: true }),
+				installSkill({ sourceDir, agents: ["claude-code"], scope: "project", force: true }),
 			),
 		).rejects.toThrow("Refusing to replace");
 		expect(await readFile(join(sourceDir, "SKILL.md"), "utf8")).toContain("name: demo");
@@ -211,14 +209,14 @@ describe("symlink-only skill installation", () => {
 		await mkdir(home);
 		await withHome(home, async () => {
 			const project = await withCwd(tempRoot, () =>
-				installSkill({ sourceDir, agents: ["cursor"], scope: "project" }),
+				installSkill({ sourceDir, agents: ["ona"], scope: "project" }),
 			);
 			expect(project.agents).toEqual([
-				{ agent: "cursor", outputDir: sharedDir(), scope: "project", status: "installed" },
+				{ agent: "ona", outputDir: sharedDir(), scope: "project", status: "installed" },
 			]);
-			const global = await installSkill({ sourceDir, agents: ["cursor"], scope: "global" });
-			expect(global.agents[0]?.outputDir).toBe(join(home, ".cursor", "skills", "demo"));
-			expect(await readlink(join(home, ".cursor", "skills", "demo"))).toBe(
+			const global = await installSkill({ sourceDir, agents: ["ona"], scope: "global" });
+			expect(global.agents[0]?.outputDir).toBe(join(home, ".ona", "skills", "demo"));
+			expect(await readlink(join(home, ".ona", "skills", "demo"))).toBe(
 				join(home, ".agents", "skills", "demo"),
 			);
 		});
@@ -413,8 +411,8 @@ describe("symlink-only skill installation", () => {
 	it("unlinks the shared and agent links but leaves conflicts", async () => {
 		const sourceDir = await createSource();
 		await projectInstall(sourceDir);
-		const kiro = join(tempRoot, ".kiro", "skills", "demo");
-		await mkdir(kiro, { recursive: true });
+		const kode = join(tempRoot, ".kode", "skills", "demo");
+		await mkdir(kode, { recursive: true });
 
 		const result = await withCwd(tempRoot, () =>
 			uninstallSkill({ name: "demo", scope: "project" }),
@@ -423,44 +421,48 @@ describe("symlink-only skill installation", () => {
 		const statuses = new Map(result.agents.map((entry) => [entry.outputDir, entry.status]));
 		expect(statuses.get(sharedDir())).toBe("removed");
 		expect(statuses.get(outputDir())).toBe("removed");
-		expect(statuses.get(kiro)).toBe("not-found");
+		expect(statuses.get(kode)).toBe("not-found");
 		await expect(lstat(sharedDir())).rejects.toThrow("ENOENT");
 		await expect(lstat(outputDir())).rejects.toThrow("ENOENT");
-		expect((await lstat(kiro)).isDirectory()).toBe(true);
+		expect((await lstat(kode)).isDirectory()).toBe(true);
 	});
 
 	it("matches an approved path for an agent relocated by a relative override", async () => {
 		const sourceDir = await createSource();
 		const home = join(tempRoot, "home");
 		await mkdir(home);
-		vi.stubEnv("GROK_HOME", "relative-grok/");
-		const grok = join(tempRoot, "relative-grok", "skills", "demo");
-		await mkdir(grok, { recursive: true });
+		vi.stubEnv("CLAUDE_CONFIG_DIR", "relative-claude/");
+		const claude = join(tempRoot, "relative-claude", "skills", "demo");
+		await mkdir(claude, { recursive: true });
 
 		const result = await withHome(home, () =>
 			withCwd(tempRoot, () =>
-				installSkill({ sourceDir, agents: ["grok"], scope: "global", force: [grok] }),
+				installSkill({ sourceDir, agents: ["claude-code"], scope: "global", force: [claude] }),
 			),
 		);
-		expect(result.agents[0]).toMatchObject({ outputDir: grok, status: "repaired" });
-		expect((await lstat(grok)).isSymbolicLink()).toBe(true);
+		expect(result.agents[0]).toMatchObject({ outputDir: claude, status: "repaired" });
+		expect((await lstat(claude)).isSymbolicLink()).toBe(true);
 	});
 
 	it("treats a relative override that lands on the shared folder as the shared folder", async () => {
 		const sourceDir = await createSource();
-		vi.stubEnv("GROK_HOME", ".agents/");
+		vi.stubEnv("CLAUDE_CONFIG_DIR", ".agents/");
 		await withHome(tempRoot, () =>
 			withCwd(tempRoot, async () => {
 				const installed = await installSkill({
 					sourceDir,
-					agents: ["codex", "grok"],
+					agents: ["codex", "claude-code"],
 					scope: "global",
 				});
 				expect(installed.agents.map((entry) => entry.outputDir)).toEqual([
 					sharedDir(),
 					sharedDir(),
 				]);
-				const removed = await uninstallSkill({ name: "demo", agents: ["grok"], scope: "global" });
+				const removed = await uninstallSkill({
+					name: "demo",
+					agents: ["claude-code"],
+					scope: "global",
+				});
 				expect(removed.agents[0]).toMatchObject({ outputDir: sharedDir(), status: "not-found" });
 			}),
 		);
@@ -470,7 +472,7 @@ describe("symlink-only skill installation", () => {
 	it("keeps the shared link when uninstalling for some agents", async () => {
 		const sourceDir = await createSource();
 		await withCwd(tempRoot, () =>
-			installSkill({ sourceDir, agents: ["codex", "kiro-cli"], scope: "project" }),
+			installSkill({ sourceDir, agents: ["codex", "kode"], scope: "project" }),
 		);
 
 		const result = await withCwd(tempRoot, () =>
@@ -479,13 +481,13 @@ describe("symlink-only skill installation", () => {
 		expect(result.agents).toEqual([
 			{ agent: "codex", outputDir: sharedDir(), scope: "project", status: "not-found" },
 		]);
-		const kiro = join(tempRoot, ".kiro", "skills", "demo");
-		expect(await readFile(join(kiro, "SKILL.md"), "utf8")).toContain("name: demo");
+		const kode = join(tempRoot, ".kode", "skills", "demo");
+		expect(await readFile(join(kode, "SKILL.md"), "utf8")).toContain("name: demo");
 
 		await withCwd(tempRoot, () =>
-			uninstallSkill({ name: "demo", agents: ["kiro-cli"], scope: "project" }),
+			uninstallSkill({ name: "demo", agents: ["kode"], scope: "project" }),
 		);
-		await expect(lstat(kiro)).rejects.toThrow("ENOENT");
+		await expect(lstat(kode)).rejects.toThrow("ENOENT");
 		expect((await lstat(sharedDir())).isSymbolicLink()).toBe(true);
 	});
 

@@ -25,7 +25,8 @@
 	],
 	"files": [
 		"skills",
-		"dist"
+		"dist",
+		"SKILLS-LICENSE.txt"
 	],
 	"exports": {
 		".": {
