@@ -1004,11 +1004,12 @@ type ExtensionHookDemand<E> = E extends AnyExtension
 type ExtensionDemandValues<Es extends ReadonlyArray<AnyExtension>> =
 	ExtensionHookDemand<Es[number]> extends (deps: infer D extends ContextMap) => void ? D : NoKeys;
 
-// Reject only keys with a value that definitely needs an owner. A conditional
-// registration may cover a key; preparation checks the assembled definition.
-type ArgKeys = Extract<keyof ArgExtras, string>;
-type FlagKeys = Extract<keyof (FlagExtras & ValueFlagExtras), string>;
-type CommandKeys = Extract<keyof CommandExtras, string>;
+// A string index is neither a declaration of every key nor a reason to
+// discard the known keys beside it.
+type NamedEntries<T> = { [K in keyof T as string extends K ? never : K]: T[K] };
+type ArgKeys = Extract<keyof NamedEntries<ArgExtras>, string>;
+type FlagKeys = Extract<keyof NamedEntries<FlagExtras & ValueFlagExtras>, string>;
+type CommandKeys = Extract<keyof NamedEntries<CommandExtras>, string>;
 
 type UsesKey<D, Key extends string> = [D] extends [{ [P in Key]: infer Value }]
 	? undefined extends Value
@@ -1034,15 +1035,22 @@ type Unowned<
 
 // Inspect one definition at a time: two flags may have different keys, but
 // when one flag is conditional, only a key present on every branch is required.
+type NamedFlags<F> = string extends keyof F ? NamedEntries<F> : F;
 type FlagErrors<Path extends string, Flags, Owned> = {
 	[N in keyof Flags & string]-?: Unowned<Path, Flags[N], FlagKeys & keyof Flags[N], "flags", Owned>;
 }[keyof Flags & string];
 
-type InputErrors<Path extends string, Flags, Args extends ArgsDef, Owned> =
+type InputErrors<
+	Path extends string,
+	RecordFlags,
+	Args extends ArgsDef,
+	Owned,
+	Flags = NamedFlags<RecordFlags>,
+> =
 	| FlagErrors<Path, Flags, Owned>
 	| {
 			[N in keyof Flags & string]-?: Flags[N] extends { type: "exclusive"; flags: infer F }
-				? FlagErrors<Path, F, Owned>
+				? FlagErrors<Path, NamedFlags<F>, Owned>
 				: never;
 	  }[keyof Flags & string]
 	| { [I in keyof Args]-?: Unowned<Path, Args[I], ArgKeys & keyof Args[I], "args", Owned> }[number];
@@ -1224,9 +1232,6 @@ type ScopedChildErrors<Path extends string, S, Parent extends Scope> = S extends
 					: TreeErrors<Path, Children, "owned" extends keyof Here ? OpenScope<Parent> : Parent>)
 	: never;
 
-// A string index represents runtime-only paths; indexing by `keyof Tree` alone would
-// drop the known children beside it.
-type KnownChildren<Tree> = { [K in keyof Tree as string extends K ? never : K]: Tree[K] };
 // Validate each shape once, not once per alias. Resolve spelling paths only for errors.
 type ChildChecks<Path extends string, Tree, Parent extends Scope> =
 	ChildErrors<Path, Tree[keyof Tree], Parent> extends infer Errors
@@ -1243,7 +1248,7 @@ type TreeErrors<Path extends string, Tree, Parent extends Scope> = Tree extends 
 	? keyof Tree extends never
 		? never
 		: string extends keyof Tree
-			? | ChildChecks<Path, KnownChildren<Tree>, Parent>
+			? | ChildChecks<Path, NamedEntries<Tree>, Parent>
 				| ChildErrors<`${Path} ${string}`, Tree[string], Parent>
 			: ChildChecks<Path, Tree, Parent>
 	: never;

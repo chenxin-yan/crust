@@ -104,6 +104,18 @@ const flag = defineCommand("app").flags({ file: { type: "string", caption: "File
 const command = defineCommand("app", { caption: "App" });
 void snapshot(arg.extend(args));
 void snapshot(flag.extend(flags));
+const optionalOwner = defineExtension("optional").owns({
+	flags: interactive ? { caption: true } : {},
+});
+void snapshot(flag.extend(optionalOwner));
+void snapshot(flag.extend(defineExtension("dynamic").owns({ flags: { caption: untyped } })));
+// @ts-expect-error -- an undefined rule is skipped
+void snapshot(flag.extend(defineExtension("absent").owns({ flags: { caption: undefined } })));
+// @ts-expect-error -- no names means no claims
+void snapshot(flag.extend(defineExtension("empty").owns()));
+declare const other: string;
+// @ts-expect-error -- the dynamic flag doesn't erase the known file flag
+void snapshot(flag.flags({ [other]: { type: "boolean" } }));
 void snapshot(command.extend(commands));
 // The name form covers every surface, including members of exclusive flags.
 const group = defineCommand("pick").flags({

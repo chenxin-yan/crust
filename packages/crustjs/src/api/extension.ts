@@ -274,12 +274,28 @@ export interface OwnedKeysConfig {
 	readonly commands?: OwnedKeySurfaceSpec<CommandExtras, CommandMeta> | undefined;
 }
 
-// Infer only the keys, not the rule objects: excess property checks must still
-// catch typos alongside valid keys, including inside a validator's options.
-type ClaimedKeys<A extends string, F extends string, M extends string> = OwnedKeysConfig & {
-	readonly args?: Partial<Record<A, OwnedKeyRule<ArgDef> | undefined>> | undefined;
-	readonly flags?: Partial<Record<F, OwnedKeyRule<FlagDef> | undefined>> | undefined;
-	readonly commands?: Partial<Record<M, OwnedKeyRule<CommandMeta> | undefined>> | undefined;
+// A conditional registration can cover a key. A rule that is always
+// undefined cannot: parseOwnedSurface skips it.
+type ClaimedKeys<S extends keyof OwnedKeysConfig, Rules> = Rules extends object
+	? {
+			[K in keyof Rules & string]: [Exclude<Rules[K], undefined>] extends [never]
+				? never
+				: `${S}:${K}`;
+		}[keyof Rules & string]
+	: never;
+
+// Inferring the rule object must not disable excess property checks on literals.
+type CheckClaims<C> = {
+	[S in keyof C]: S extends keyof OwnedKeysConfig
+		? CheckRules<C[S], NonNullable<OwnedKeysConfig[S]>>
+		: never;
+};
+type CheckRules<Rules, Allowed> = {
+	[K in keyof Rules]: K extends keyof Allowed
+		? Rules[K] extends OwnedKeyEntry<never>
+			? UnknownKeysBrand<Rules[K], OwnedKeyEntry<never>>
+			: unknown
+		: never;
 };
 
 /** @internal Normalized owned-key registration stored on an Extension record. */
@@ -1016,7 +1032,7 @@ export interface ExtensionBuilder<
 		const K extends Extract<
 			keyof (ArgExtras & FlagExtras & ValueFlagExtras & CommandExtras),
 			string
-		>,
+		> = never,
 	>(
 		...keys: ReadonlyArray<K>
 	): ExtensionBuilder<
@@ -1029,12 +1045,8 @@ export interface ExtensionBuilder<
 		Scope,
 		Owned | `${keyof OwnedKeysConfig}:${K}`
 	>;
-	owns<
-		A extends Extract<keyof ArgExtras, string> = never,
-		F extends Extract<keyof (FlagExtras & ValueFlagExtras), string> = never,
-		M extends Extract<keyof CommandExtras, string> = never,
-	>(
-		config: ClaimedKeys<A, F, M>,
+	owns<const C extends OwnedKeysConfig>(
+		config: C & CheckClaims<C>,
 	): ExtensionBuilder<
 		Use,
 		Provide,
@@ -1043,7 +1055,10 @@ export interface ExtensionBuilder<
 		MetaKeys,
 		Id,
 		Scope,
-		Owned | `flags:${F}` | `args:${A}` | `commands:${M}`
+		| Owned
+		| ClaimedKeys<"args", C["args"]>
+		| ClaimedKeys<"flags", C["flags"]>
+		| ClaimedKeys<"commands", C["commands"]>
 	>;
 	/** Contribute children to the attachment command. Names and aliases must be unique among siblings. */
 	add<const Ds extends ReadonlyArray<ChildCommandDefinition>>(

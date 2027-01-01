@@ -124,6 +124,17 @@ defineCommand("acme", { tool: true });
 await execute(defineCommand("acme", { tool: false }).action(() => {}));
 `;
 
+// Broad declarations shouldn't turn Core fields into Extension keys.
+const INDEXED = `import { defineCommand, snapshot } from "crustjs";
+declare module "crustjs" {
+	interface FlagExtras { [key: string]: unknown; hint?: string }
+	interface ArgExtras { [key: string]: unknown }
+}
+void snapshot(defineCommand("app").flags({ yes: { type: "boolean" } }).args({ name: "x", type: "string" }));
+// @ts-expect-error -- a named key beside the index signature still needs an owner
+void snapshot(defineCommand("app").flags({ yes: { type: "boolean", hint: "Yes?" } }));
+`;
+
 // A project without the package.
 const BARE = `import { defineCommand, defineContext, execute } from "crustjs";
 
@@ -157,6 +168,7 @@ beforeAll(() => {
 		"unowned.ts": UNOWNED,
 		"unowned-root.ts": UNOWNED_ROOT,
 		"bare.ts": BARE,
+		"indexed.ts": INDEXED,
 	})) {
 		writeFileSync(join(fixtureDir, file), source);
 	}
@@ -174,10 +186,12 @@ beforeAll(() => {
 		join(fixtureDir, "tsconfig.json"),
 		JSON.stringify({ compilerOptions, files: ["app.ts", "unowned.ts", "unowned-root.ts"] }),
 	);
-	writeFileSync(
-		join(fixtureDir, "tsconfig.bare.json"),
-		JSON.stringify({ compilerOptions, files: ["bare.ts"] }),
-	);
+	for (const name of ["bare", "indexed"]) {
+		writeFileSync(
+			join(fixtureDir, `tsconfig.${name}.json`),
+			JSON.stringify({ compilerOptions, files: [`${name}.ts`] }),
+		);
+	}
 });
 
 afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
@@ -185,6 +199,7 @@ afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 it.each([
 	["types the keys a package adds, and only where it is in the project", "tsconfig.json"],
 	["leaves the keys unknown without the package", "tsconfig.bare.json"],
+	["checks only named keys in open Extras declarations", "tsconfig.indexed.json"],
 ])("%s", (_title, project) => {
 	const result = spawnSync(tscBin, ["-p", project], { cwd: fixtureDir, timeout: 60_000 });
 	expect(result.stdout.toString() + result.stderr.toString()).toBe("");
