@@ -1,4 +1,4 @@
-import { defineCommand, execute } from "crustjs";
+import { defineCommand, execute, rendersResult } from "crustjs";
 import { didYouMean, help, json } from "crustjs/extensions";
 
 const deployments = [
@@ -14,7 +14,7 @@ const list = defineCommand("list", { description: "List deployments for a projec
 		project: { type: "string", required: true, description: "Project name" },
 		cursor: { type: "string", description: "Continue from a previous page" },
 	})
-	.action(({ flags, stderr }) => {
+	.action(({ flags, stderr, stdout }) => {
 		const rows = deployments.filter((row) => row.project === flags.project);
 		if (flags.cursor !== undefined) {
 			if (flags.cursor !== "more" || rows.length <= 2) {
@@ -25,17 +25,14 @@ const list = defineCommand("list", { description: "List deployments for a projec
 		const items = rows.slice(0, 2);
 		if (rows.length > items.length) {
 			const message = "Partial results. Continue with --cursor more.";
-			if (process.env.EVAL_GUIDANCE === "structured") {
+			if (process.env.EVAL_GUIDANCE === "structured" && rendersResult(stdout)) {
 				return { items, notice: { message, nextCursor: "more" } };
 			}
 			stderr(message);
 		}
 		return { items };
 	})
-	.print(({ items, notice }, { stdout }) => {
-		if (notice) {
-			stdout(notice.message);
-		}
+	.print(({ items }, { stdout }) => {
 		for (const row of items) {
 			stdout(`${row.id} ${row.project} ${row.state}`);
 		}

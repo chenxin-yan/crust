@@ -1,3 +1,6 @@
+/**
+ * @module-tag macos
+ */
 import {
 	appendFileSync,
 	mkdtempSync,
@@ -89,6 +92,12 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 			{ guidance: "text", correct: true, attempts: 2 },
 			{ guidance: "structured", correct: true, attempts: 2 },
 		]);
+
+		for (const session of [text, structured]) {
+			const plain = await session.cli("list", "--project", "Cedar");
+			expect(plain.stdout).toBe("d-18 Cedar inactive\nd-42 Cedar active\n");
+			expect(plain.stderr).toBe("Partial results. Continue with --cursor more.\n");
+		}
 	}, 60_000);
 
 	it("finishes a failed launch exactly once", async () => {
@@ -177,6 +186,19 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		symlinkSync(target, session.answer);
 		expect(await session.score(1)).toMatchObject({ correct: false });
 		await harness(2, "score", `../${session.id}`);
+	}, 60_000);
+
+	it("rejects a complete invocation replayed with the same call ID", async () => {
+		const session = await prepare("no-results");
+		await session.cli("list", "--project", "Ash");
+		writeFileSync(session.answer, "[]");
+		const journal = join(session.dir, "calls.jsonl");
+		appendFileSync(journal, readFileSync(journal));
+		expect(await session.score(1)).toMatchObject({
+			correct: true,
+			capture: "incomplete",
+			metrics: null,
+		});
 	}, 60_000);
 
 	it("does not count an unknown command field as a completion", async () => {

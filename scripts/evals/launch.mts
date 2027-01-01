@@ -1,5 +1,6 @@
 // Copied beside the built CLI. No repository imports or provider environment.
 import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -20,27 +21,38 @@ function record(exitCode: number | null, signal: NodeJS.Signals | null) {
 	appendFileSync(journal, `${JSON.stringify(result)}\n`);
 }
 
+function forwardSignals(child: ChildProcess) {
+	const forward = (signal: NodeJS.Signals) => child.kill(signal);
+	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+	for (const signal of signals) {
+		process.on(signal, forward);
+	}
+	return () => {
+		for (const name of signals) {
+			process.off(name, forward);
+		}
+	};
+}
+
 async function launch() {
 	let child;
+	let stopForwarding;
 	try {
 		child = spawn(process.execPath, [join(import.meta.dirname, "deployments.mjs"), ...args], {
 			env: { NODE_DISABLE_COMPILE_CACHE: "1", NO_COLOR: "1" },
 			stdio: ["inherit", "pipe", "pipe"],
 			timeout: 15_000,
 		});
+		stopForwarding = forwardSignals(child);
 		// Wait for a successful spawn before installing the close handler. A failed
 		// spawn emits both error and close, but must produce only one finish row.
 		await once(child, "spawn");
 	} catch {
+		stopForwarding?.();
 		record(127, null);
 		console.error("Could not start the evaluation CLI.");
 		process.exitCode = 127;
 		return;
-	}
-	const forward = (signal: NodeJS.Signals) => child.kill(signal);
-	const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-	for (const signal of signals) {
-		process.on(signal, forward);
 	}
 	child.stdout.on("data", (chunk: Buffer) => {
 		stdoutBytes += chunk.length;
@@ -63,9 +75,7 @@ async function launch() {
 	}
 	child.once("close", (exitCode, signal) => {
 		record(exitCode, signal);
-		for (const name of signals) {
-			process.off(name, forward);
-		}
+		stopForwarding();
 		if (signal) {
 			process.kill(process.pid, signal);
 		} else {

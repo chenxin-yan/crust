@@ -16,7 +16,7 @@ import { isJsonObject, isStringArray, parseJsonText } from "@crustjs/utils/json"
 export const tasks = new Map([
 	[
 		"partial-results",
-		{ prompt: "Which two inactive deployments belong to project Cedar?", ids: ["d-18", "d-73"] },
+		{ prompt: "Which inactive deployments belong to project Cedar?", ids: ["d-18", "d-73"] },
 	],
 	["no-results", { prompt: "Which inactive deployments belong to project Ash?", ids: [] }],
 	[
@@ -75,6 +75,7 @@ function count(value: unknown): value is number {
 }
 
 function capture(dir: string) {
+	const seen = new Set<string>();
 	const pending = new Map<string, string | null>();
 	const calls = [];
 	try {
@@ -86,9 +87,10 @@ function capture(dir: string) {
 			}
 			const { id, command, exitCode, signal, stdoutBytes, stderrBytes, durationMs } = row;
 			if (command !== undefined) {
-				if ((command !== "list" && command !== null) || pending.has(id)) {
+				if ((command !== "list" && command !== null) || seen.has(id)) {
 					return null;
 				}
+				seen.add(id);
 				pending.set(id, command);
 				continue;
 			}
