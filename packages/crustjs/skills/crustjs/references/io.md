@@ -37,7 +37,7 @@ export const limits = outcome.diagnostics
 	.map((record) => record.details.limit);
 ```
 
-Use the original factory's `.is()` for typed capture, not a code comparison. Validate external JSON separately. Under `--json`, each diagnostic is a JSON line on stderr, which can also contain raw writes. A Renderer can implement `diagnostic(record)`; otherwise `diag` gets the message and a newline. Don't mirror logs or turn advice into events.
+Export the factory directly to share it across packages. TypeScript infers `DiagnosticFactory`, including recursive details. Use the original factory's `.is()` for typed capture, not a code comparison. Validate external JSON separately. Under `--json`, each diagnostic is a JSON line on stderr, which can also contain raw writes. A Renderer can implement `diagnostic(record)`; otherwise `diag` gets the message and a newline. Don't mirror logs or turn advice into events.
 
 ## Respect the input and exit boundaries
 

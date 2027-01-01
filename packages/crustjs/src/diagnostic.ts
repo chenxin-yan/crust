@@ -6,25 +6,26 @@ import type { UnknownKeysBrand } from "./validation/shared.ts";
 
 type Level = "notice" | "warning";
 // Only erased records must accommodate optional keys inferred for union branches.
-type FrozenObject<Absent> = { readonly [key: string]: FrozenJson<Absent> | Absent };
-type FrozenJson<Absent = never> =
-	| Exclude<JsonValue, object>
-	| ReadonlyArray<FrozenJson<Absent>>
-	| FrozenObject<Absent>;
-// Both mutable and readonly JSON unions accept arbitrary mutable JSON. A named
-// recursive record does not: keep mapping its fields instead of widening them.
-type MutableJson = Exclude<JsonValue, object> | Array<MutableJson> | { [key: string]: MutableJson };
-type Frozen<T> = MutableJson extends T
-	? FrozenJson
-	: T extends string | number | boolean | null | undefined
-		? T
-		: { readonly [K in keyof T]: Frozen<Exclude<T[K], undefined>> };
+type FrozenObject = { readonly [key: string]: FrozenJson | undefined };
+type FrozenJson = Exclude<JsonValue, object> | ReadonlyArray<FrozenJson> | FrozenObject;
+
+// Recurse through ReadonlyArray for ordinary arrays: mapping their keys makes
+// recursive unions like string | Value[] infinitely circular in TypeScript.
+// Keep the mapped form for tuples so their positions survive.
+type FrozenFields<T> = { readonly [K in keyof T]: Frozen<Exclude<T[K], undefined>> };
+type Frozen<T> = T extends string | number | boolean | null | undefined
+	? T
+	: T extends ReadonlyArray<infer Item>
+		? Array<Item> extends T
+			? ReadonlyArray<Frozen<Item>>
+			: FrozenFields<T>
+		: FrozenFields<T>;
 
 /** A caller-facing advisory made by a single definition. Use that definition's `.is()` to narrow it. */
 export class Diagnostic<
 	Code extends string = string,
 	Severity extends Level = Level,
-	Details = FrozenObject<undefined> | undefined,
+	Details = FrozenObject | undefined,
 > {
 	readonly #identity: object;
 	readonly code: Code;
@@ -66,6 +67,17 @@ function freeze(value: JsonValue): void {
 	}
 }
 
+/** The factory and identity guard returned by defineDiagnostic. */
+export interface DiagnosticFactory<
+	Code extends string,
+	Args extends Array<unknown>,
+	Severity extends Level,
+	Details,
+> {
+	(...args: Args): Diagnostic<Code, Severity, Frozen<Details>>;
+	readonly is: (value: unknown) => value is Diagnostic<Code, Severity, Frozen<Details>>;
+}
+
 /**
  * Define an advisory with a stable literal code. Only `level`, `message` and explicit JSON
  * `details` are published alongside the code. The returned factory's `.is()` checks identity,
@@ -82,10 +94,7 @@ export function defineDiagnostic<
 			readonly details?: PublicDetails<DetailsOf<P>> | undefined;
 		}) &
 		Make,
-): {
-	(...args: Parameters<Make>): Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
-	readonly is: (value: unknown) => value is Diagnostic<Code, P["level"], Frozen<DetailsOf<P>>>;
-} {
+): DiagnosticFactory<Code, Parameters<Make>, P["level"], DetailsOf<P>> {
 	if (!isErrorCode(code)) {
 		throw new TypeError("Invalid diagnostic code");
 	}

@@ -269,7 +269,7 @@ const greet = defineCommand("greet")
 
 ## `defineDiagnostic(code, make)`
 
-Import from `crustjs`. Returns a factory with the arguments of `make`. Pass the record it creates to [`report(record)`](/docs/guide/terminal-io#report-advice), not a string or object literal.
+Import from `crustjs`. Returns a `DiagnosticFactory` with the arguments of `make`. You can export the factory without a type annotation, including when its details are recursive. Pass the record it creates to [`report(record)`](/docs/guide/terminal-io#report-advice), not a string or object literal.
 
 - **Code:** One string literal of 1–64 characters. Start with an ASCII letter and use only ASCII letters, digits, underscores, dots and hyphens. Invalid identifiers throw `TypeError` at definition.
 - **Maker:** Annotate required parameters and destructured defaults, for example `({ limit = 1 }: { limit?: number } = {})`. Scalar defaults such as `(limit = 1)` infer their type. Return `level` (`"notice"` or `"warning"`), a public `message` string and optionally a `details` object containing [JSON data](/docs/modules/extensions/json#what-can-i-return). The factory copies and freezes the details. Invalid data throws during creation. Neither arguments nor extra return fields are included automatically.

@@ -26,6 +26,25 @@ async function _capture() {
 	}
 }
 
+type Value = string | Array<Value>;
+
+function _recursiveArray({ report }: InvocationIO) {
+	const note = defineDiagnostic("NOTE", (value: Value) => ({
+		level: "notice",
+		message: "Nested",
+		details: { value, pair: ["first", value] as const },
+	}));
+	const record = note(["abc"]);
+	type _first = Expect<Equal<(typeof record.details.pair)[0], "first">>;
+	report(record);
+	const { value } = note([["abc"]]).details;
+	if (typeof value !== "string") {
+		const _nested: string | ReadonlyArray<unknown> | undefined = value[0];
+		// @ts-expect-error -- the nested array remains readonly
+		value.push("changed");
+	}
+}
+
 type Reason = { message: string; cause?: Reason };
 
 function _recursiveDetails(records: ReadonlyArray<Diagnostic>) {

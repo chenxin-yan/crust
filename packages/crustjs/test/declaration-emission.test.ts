@@ -58,6 +58,14 @@ export const binder = defineExtension("bind").setup(ctx => {
 export const limited = defineDiagnostic("LIMITED", (limit: number) => ({
 	level: "warning", message: "Partial output", details: { limit },
 }));
+type Reason = { message: string; cause?: Reason };
+export const explain = defineDiagnostic("REASON", (details: Reason) => ({
+	level: "notice", message: details.message, details,
+}));
+type Json = string | number | boolean | null | readonly Json[] | { [key: string]: Json };
+export const data = defineDiagnostic("DATA", (value: Json) => ({
+	level: "notice", message: "Data", details: { value },
+}));
 const page = defineDiagnostic("PAGE", (cursor?: string) => ({
 	level: "notice", message: "More results", details: cursor ? { cursor } : { limit: 1 },
 }));
@@ -225,6 +233,22 @@ beforeAll(() => {
 	symlinkSync(corePkg, join(fixtureDir, "node_modules/crustjs"));
 
 	writeFileSync(join(fixtureDir, "consumer.ts"), CONSUMER_SOURCE);
+	writeFileSync(
+		join(fixtureDir, "downstream.ts"),
+		`
+import { explain } from "./out/consumer";
+const { cause } = explain({ message: "outer" }).details;
+if (cause) {
+	const message: string = cause.message;
+	// @ts-expect-error -- a recursive field must not become any during declaration emit
+	cause.message = "changed";
+}
+`,
+	);
+	writeFileSync(
+		join(fixtureDir, "tsconfig.downstream.json"),
+		JSON.stringify({ extends: "./tsconfig.exact.json", include: ["downstream.ts"] }),
+	);
 	writeFileSync(join(fixtureDir, "demand-proof.ts"), DEMAND_PROOF_SOURCE);
 	writeFileSync(
 		join(fixtureDir, "tsconfig.json"),
@@ -346,9 +370,22 @@ export function viaExtension(contexts: Contexts) {
 }
 `;
 
+function compile(project: string) {
+	const { status, stdout, stderr } = spawnSync(tscBin, ["-p", project], {
+		cwd: fixtureDir,
+		timeout: 60_000,
+		encoding: "utf8",
+	});
+	return { status, output: stdout + stderr };
+}
+
 describe("declaration emission for consumers", () => {
+	it("emits usable declarations for exported inferred types without TS2742/TS4058", () => {
+		expect(compile(".")).toEqual({ status: 0, output: "" });
+		expect(compile("tsconfig.downstream.json")).toEqual({ status: 0, output: "" });
+	});
+
 	it.each([
-		["emits declarations for exported inferred builder types without TS2742/TS4058", "."],
 		["type-checks shipped declarations under exactOptionalPropertyTypes", "tsconfig.exact.json"],
 		[
 			"checks commands, printers and optional provider tuples without strictNullChecks",
@@ -359,10 +396,7 @@ describe("declaration emission for consumers", () => {
 			"tsconfig.demands.json",
 		],
 	])("%s", (_title, project) => {
-		const result = spawnSync(tscBin, ["-p", project], { cwd: fixtureDir, timeout: 60_000 });
-		const output = result.stdout.toString() + result.stderr.toString();
-		expect(output).toBe("");
-		expect(result.status).toBe(0);
+		expect(compile(project)).toEqual({ status: 0, output: "" });
 	});
 
 	it("imports shared-chunk types under their own names, which compiler errors print", () => {
