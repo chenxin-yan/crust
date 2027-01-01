@@ -846,7 +846,9 @@ describe("spec data files", () => {
 
 		expect(await runBuildHooks(app)).toEqual({
 			files: new Map(),
-			error: expect.stringContaining("openapi/spec.json"),
+			error: expect.stringMatching(
+				/^Extension "crust:openapi" build failed: .*openapi\/spec\.json/,
+			),
 		});
 	});
 

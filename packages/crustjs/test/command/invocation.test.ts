@@ -322,6 +322,10 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 	it("attributes build hook failures to the extension", async () => {
 		await stubBuildEnv();
 		const app = defineCommand("build-subprocess").extend(
+			defineExtension("success").build(({ stderr }) => {
+				stderr("Prepared first service");
+				return [];
+			}),
 			defineExtension("broken").build(() => {
 				throw new Error("disk full");
 			}),

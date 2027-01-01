@@ -4,6 +4,7 @@ import type { BuildReport, ExtensionData, ExtensionScope } from "../api/extensio
 import type { OutputStream } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
 import { buildExtensionTree } from "./invocation.ts";
+import { outputStream } from "./io.ts";
 import { commandDefinitionInternal } from "./node.ts";
 import type { CommandNode } from "./node.ts";
 import { snapshotCommand } from "./snapshot.ts";
@@ -88,6 +89,11 @@ export async function writeSnapshotProtocol(
 	const { rootNode } = buildExtensionTree(definition);
 	// Every build hook sees this one snapshot, so no section may read a file a build hook writes.
 	const snapshot = snapshotCommand(rootNode);
+	// On failure the parent uses all of this subprocess's stderr as the error message.
+	const notes: Array<string | Uint8Array> = [];
+	const buildStderr = outputStream(stderr, (chunk) => {
+		notes.push(typeof chunk === "string" ? chunk : Buffer.from(chunk));
+	});
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];
 	if (buildOutDir) {
 		const extensions: Array<BuildReport["extensions"][number]> = [];
@@ -106,7 +112,7 @@ export async function writeSnapshotProtocol(
 				continue;
 			}
 			try {
-				const artifacts = await extension.build({ snapshot, scope, stderr });
+				const artifacts = await extension.build({ snapshot, scope, stderr: buildStderr });
 				// Every path is checked before any file is written, so a rejected hook leaves nothing behind.
 				const files = artifacts
 					.map((file) => {
@@ -173,4 +179,7 @@ export async function writeSnapshotProtocol(
 	}
 	await writeFile(snapshotPath, json);
 	await writeCommandSources(rootNode, pathModule.dirname(snapshotPath));
+	for (const note of notes) {
+		stderr.write(note);
+	}
 }
