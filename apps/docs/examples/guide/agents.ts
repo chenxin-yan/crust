@@ -50,38 +50,6 @@ const status = defineCommand("status", { description: "Watch a rollout" })
 	.print(({ target, healthy }) => `${target}: ${healthy ? "healthy" : "unhealthy"}`);
 //#endregion
 
-//#region releases
-const release = z.object({ id: z.string(), target: z.string(), revision: z.string() });
-
-const releases = defineCommand("releases", { description: "List recent releases" })
-	.flags({
-		fields: {
-			type: "string",
-			multiple: true,
-			delimiter: ",",
-			description: "Fields to return: id, target, revision",
-			schema: z.array(release.keyof()).min(1).default(["id", "target"]),
-		},
-	})
-	.result(z.array(release.partial()))
-	.action(({ flags }) => {
-		const rows = [
-			{ id: "r2", target: "prod", revision: "v2" },
-			{ id: "r1", target: "staging", revision: "v1" },
-		];
-		return rows.map((row) => Object.fromEntries(flags.fields.map((key) => [key, row[key]])));
-	})
-	.print((rows) =>
-		rows
-			.map((row) =>
-				Object.entries(row)
-					.map(([key, value]) => `${key}=${value}`)
-					.join(" "),
-			)
-			.join("\n"),
-	);
-//#endregion
-
 //#region prompts
 import { input as prompt } from "@crustjs/prompts";
 
@@ -103,7 +71,7 @@ import { help, json, jsonInput, schema } from "crustjs/extensions";
 
 export const app = defineCommand("my-cli", { description: "Deploy releases" })
 	.extend(help(), jsonInput(), json(), schema(), confirmation(), nextSteps())
-	.add(deploy, status, releases, init);
+	.add(deploy, status, init);
 //#endregion
 
 import { execute } from "crustjs";

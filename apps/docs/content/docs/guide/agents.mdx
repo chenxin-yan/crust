@@ -75,23 +75,6 @@ Declare the result's shape with [`.result(schema)`](/docs/guide/values-and-valid
 
 TypeScript checks the action's return value and infers [`outcome.result`](/docs/api/crust#runapp-path-input-options). At runtime a mismatch fails with `OUTPUT`. If the library emits JSON Schema, `schema`, MCP, and skills expose it.
 
-## Let callers select fields
-
-For a read-only list, return a small set of useful fields by default. Let callers ask for more by name instead of printing a large response and asking an agent to filter it. For example:
-
-```sh
-$ my-cli releases --fields target,revision --json
-[{"target":"prod","revision":"v2"},{"target":"staging","revision":"v1"}]
-```
-
-<include lang="ts">../../../examples/guide/agents.ts#releases</include>
-
-Here `--fields` belongs to `releases`, not to `json()`. The flag schema accepts only the public keys in `release`. Omit the flag for `id` and `target`, or repeat it to combine selections. [Delimiter splitting](/docs/guide/arguments-and-flags#delimiters) drops empty segments. An empty selection or unknown name fails before the action runs.
-
-The action returns the selected fields, so text output, JSON and [`run()`](/docs/api/crust#runapp-path-input-options) use the same data. Pass an array such as `{ flags: { fields: ["revision"] } }` to `run()`. If the API supports field selection, pass the validated names to it to reduce the size of the response too.
-
-Keep private fields out of the public schema. Selecting fewer fields is not access control. For paginated data, select fields on the items and keep the continuation cursor outside them.
-
 ## Streaming
 
 Report progress as data by writing the action as an [async generator](/docs/guide/commands#stream-events): each `yield` is an event and the `return` value is the result.
