@@ -112,6 +112,16 @@
 		max-width: min(26em, 49%);
 		text-wrap: balance;
 	}
+	.agent-jump {
+		display: block;
+		width: fit-content;
+		max-width: 100%;
+		margin-top: 12px;
+		padding-block: 8px;
+		font-weight: 700;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
 	.install-command {
 		position: relative;
 		gap: 26px;
@@ -922,10 +932,48 @@
 		font-size: 14px;
 		gap: 8px;
 	}
+	#agent-prompt {
+		align-items: start;
+		border-bottom: 1px solid var(--line);
+
+		h2 {
+			text-wrap: balance;
+		}
+		p {
+			margin-block: 16px;
+			line-height: 1.6;
+		}
+	}
+	.prompt-card {
+		padding: clamp(16px, 3vw, 32px);
+		border: 1px solid var(--line);
+		border-radius: 16px;
+		background: var(--panel);
+
+		blockquote {
+			white-space: pre-wrap;
+			overflow-wrap: anywhere;
+			line-height: 1.55;
+			user-select: all;
+		}
+	}
+	.prompt-copy {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		margin-top: 20px;
+		padding: 11px 16px;
+		background: var(--link);
+		color: var(--color-fd-primary-foreground);
+		border-radius: 10px;
+		font-weight: 700;
+	}
+	#agent-prompt,
 	#benchmarks,
 	#faq {
 		scroll-margin-top: var(--nav-height);
 	}
+	#agent-prompt,
 	#benchmarks,
 	#faq dl > div {
 		display: grid;
@@ -1422,6 +1470,9 @@
 		.beacon-edge path:last-child {
 			display: block;
 		}
+		#agent-prompt {
+			grid-template-columns: minmax(0, 1fr);
+		}
 		.beacon-copy {
 			text-align: center;
 			margin-block: 24px 0;
@@ -1440,6 +1491,7 @@
 			margin: 16px auto 20px;
 			max-width: min(95%, 27em);
 		}
+		.agent-jump,
 		.install-command {
 			margin-inline: auto;
 		}

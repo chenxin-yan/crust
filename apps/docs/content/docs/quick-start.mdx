@@ -51,7 +51,16 @@ cd my-cli
 
 Choose your installed runtime and accept the default build output and dependency installation. For Bun binaries, choose **Bytecode** unless you need [experimental AOT](/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation).
 
-Outside a repository, you can also initialize Git. To skip prompts, use [initializer flags](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options).
+To skip prompts, pass a new directory, `--runtime node` or `--runtime bun`, and `--install` or `--no-install`. Outside a repository, also pass `--git` or `--no-git`. In a terminal, specify `--artifact package` or `--artifact binary` and, for Bun binaries, `--no-aot` or `--aot`.
+
+For example, use this command instead of the interactive one above for a Node.js project:
+
+```sh
+npx create-crust@latest my-cli --runtime node --artifact package --install --no-git
+cd my-cli
+```
+
+Run `npx create-crust@latest --help` for all initializer options.
 
 </Step>
 <Step>

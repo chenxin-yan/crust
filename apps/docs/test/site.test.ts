@@ -14,7 +14,7 @@ import gt from "../gt.config.json";
 import { MODULE_PAGES } from "../package-pages";
 import docsConfig from "../source.config";
 import { serveGithubStars } from "../src/lib/github-stars";
-import { homeMessages, uiMessages } from "../src/lib/i18n";
+import { homeMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { localeFromPath } from "../src/lib/locales";
 
@@ -205,9 +205,9 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 it("links only the individual Markdown routes from /llms.txt", async () => {
 	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# Crust ${uiMessages.es.docs}\n`);
+	expect(text).toContain("AI agent setup");
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
-	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
+	const pages = source.getPages("en").map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();
 	pages.sort();
 	expect(links).toEqual(pages);
@@ -215,6 +215,8 @@ it("links only the individual Markdown routes from /llms.txt", async () => {
 
 it.each(["/llms.txt", "/llms-full.txt"])("limits %s to the requested language", async (file) => {
 	const get = (lang: string) => serveDocsText(new Request(absoluteUrl(`${file}?lang=${lang}`)));
+	const defaultText = await (await serveDocsText(new Request(absoluteUrl(file)))).text();
+	expect(defaultText).toBe(await (await get("en")).text());
 	const text = await (await get("ja")).text();
 	expect(text).toContain(absoluteUrl("/ja/docs/quick-start"));
 	expect(text).not.toContain(absoluteUrl("/docs/quick-start"));

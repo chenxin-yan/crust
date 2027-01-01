@@ -1,8 +1,7 @@
 import { T, useGT } from "gt-tanstack-start";
-import { Check, ChevronDown, Copy, Plus, Star, Terminal, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronDown, Plus, Star, Terminal, X } from "lucide-react";
+import { useLayoutEffect, useRef, useState } from "react";
 
-import { track } from "@/lib/analytics";
 import { useLocale } from "@/lib/layout.shared";
 import { localizedPath } from "@/lib/locales";
 import { siteConfig } from "@/lib/seo";
@@ -12,46 +11,6 @@ import { features, mcpBit } from "./features";
 import { Pixel } from "./Pixel";
 import builds from "./toast-builds.json";
 import { ToastAvatar } from "./ToastAvatar";
-
-export function CopyButton({ text, placement }: { text: string; placement: "hero" | "tabs" }) {
-	const t = useGT();
-	const [status, setStatus] = useState<"copied" | "error">();
-	useEffect(() => {
-		if (status) {
-			const timer = setTimeout(() => setStatus(undefined), 1800);
-			return () => clearTimeout(timer);
-		}
-		return undefined;
-	}, [status]);
-	async function copy() {
-		try {
-			await navigator.clipboard.writeText(text);
-			setStatus("copied");
-			const manager = text.split(" ", 1)[0];
-			if (manager === "npm" || manager === "pnpm" || manager === "yarn" || manager === "bun") {
-				track({ event: "install_copy", manager, placement });
-			}
-		} catch {
-			setStatus("error");
-		}
-	}
-	const label = status === "copied" ? t`Copied` : status === "error" ? t`Copy failed` : t`Copy`;
-	return (
-		<button
-			type="button"
-			className="install-command"
-			onClick={() => void copy()}
-			title={label}
-			aria-label={label + ": " + text}
-		>
-			<code dir="ltr">{text}</code>
-			{status === "copied" ? <Check size={17} /> : <Copy size={17} />}
-			<output className={status === "error" ? "copy-error" : "sr-only"}>
-				{status ? label : ""}
-			</output>
-		</button>
-	);
-}
 
 const levels = ["light", "golden", "burnt"] as const;
 type Level = (typeof levels)[number];
