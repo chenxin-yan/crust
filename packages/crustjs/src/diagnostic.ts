@@ -2,7 +2,7 @@ import { isErrorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/js
 import type { JsonValue } from "@crustjs/utils/json";
 
 import type { DetailsOf, MessageCode, PublicDetails } from "./api/message.ts";
-import type { UnknownKeysBrand } from "./validation/shared.ts";
+import type { IsSeen, UnknownKeysBrand } from "./validation/shared.ts";
 
 type Level = "notice" | "warning";
 // Only erased records must accommodate optional keys inferred for union branches.
@@ -11,11 +11,11 @@ type FrozenJson<Absent = never> =
 	| Exclude<JsonValue, object>
 	| ReadonlyArray<FrozenJson<Absent>>
 	| FrozenObject<Absent>;
-type Frozen<T> = JsonValue extends T
-	? FrozenJson
-	: T extends object
-		? { readonly [K in keyof T]: Frozen<Exclude<T[K], undefined>> }
-		: T;
+type Frozen<T, Seen = never> = T extends string | number | boolean | null | undefined
+	? T
+	: IsSeen<T, Seen> extends true
+		? FrozenJson
+		: { readonly [K in keyof T]: Frozen<Exclude<T[K], undefined>, Seen | T> };
 
 /** A caller-facing advisory made by a single definition. Use that definition's `.is()` to narrow it. */
 export class Diagnostic<

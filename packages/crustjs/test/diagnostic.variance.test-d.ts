@@ -26,6 +26,21 @@ async function _capture() {
 	}
 }
 
+type Id = string & { readonly __brand: "Id" };
+type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
+
+function _publicData({ report }: InvocationIO, id: Id, data: Json) {
+	const invalid = defineDiagnostic("INVALID", (key: Id, value: Json) => ({
+		level: "warning",
+		message: "Invalid data",
+		details: { id: key, data: value },
+	}));
+	const advice = invalid(id, data);
+	type _branded = Expect<Equal<typeof advice.details.id, Id>>;
+	const _json: JsonValue = advice.details.data;
+	report(advice);
+}
+
 function _report({ report }: InvocationIO, code: string, choice: "A" | "B", pattern: `A${string}`) {
 	const info = () => ({ level: "notice", message: "Ready" }) as const;
 	const defaulted = defineDiagnostic("DEFAULTED", (limit = 1) => ({
