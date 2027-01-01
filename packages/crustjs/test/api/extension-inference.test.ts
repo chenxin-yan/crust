@@ -128,7 +128,7 @@ it("keeps each Extension's context stable while two Extensions observe the same 
 
 it("scopes recovered flags for onError and renderer selection before dispatch", async () => {
 	const seen: Array<unknown> = [];
-	const server = defineExtension("server")
+	const server = defineExtension("server", { scope: "root" })
 		.flags({ port: { type: "number" } })
 		.onError((_, { flags, input }) => {
 			seen.push([flags.port, input.flags.port, input.sources.flags.port]);

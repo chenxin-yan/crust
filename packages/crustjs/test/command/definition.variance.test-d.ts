@@ -1,5 +1,6 @@
 import { defineContext } from "../../src/api/context.ts";
 import { defineExtension } from "../../src/api/extension.ts";
+import type { ExtensionBuilder } from "../../src/api/extension.ts";
 import { defineCommand } from "../../src/command/crust.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../../src/command/crust.ts";
 import { execute } from "../../src/command/execute-invocation.ts";
@@ -75,6 +76,35 @@ function _typecheckCommandBoundaries() {
 	void run(supplied.add(configured), ["configured"]);
 }
 
+function _typecheckFixedScope(scope: "root" | "subtree", enabled: boolean) {
+	const local = defineExtension("format");
+	const subtree = defineExtension("format", { scope: "subtree" });
+	const root = defineExtension("format", { scope: "root" });
+	type _same = Expect<Equal<typeof local, typeof subtree>>;
+	// @ts-expect-error -- attaching at the root is not an explicit scope declaration
+	defineCommand("cli").extend(local.renderer(() => undefined));
+	// @ts-expect-error -- chaining cannot promote a subtree Extension
+	subtree.setup(() => {}).renderer(() => undefined);
+	// @ts-expect-error -- a factory receives the same subtree scope
+	local.factory((base) => base.renderer(() => undefined));
+	// @ts-expect-error -- returning a different handle cannot change scope
+	root.factory(() => local);
+	// @ts-expect-error -- a conditional return cannot introduce a root-only branch
+	local.factory((base) => (enabled ? root : base));
+	const widened: ExtensionBuilder = local;
+	// @ts-expect-error -- widening cannot enable a scope change
+	widened.factory(() => root);
+	// @ts-expect-error -- a widened scope does not guarantee root placement
+	widened.renderer(() => undefined);
+	// @ts-expect-error -- narrow scope before declaring the Extension
+	defineExtension("dynamic", { scope });
+	const output = root.factory((base, active: boolean) =>
+		active ? base.renderer(() => undefined) : base,
+	);
+	// @ts-expect-error -- both branches are root-only, even without a selector
+	defineCommand("app").add(defineCommand("child").extend(output(false)));
+}
+
 function _typecheckRootOnlyPlacement(scope: "root" | "subtree", enabled: boolean) {
 	const root = defineCommand("cli");
 	const policy = defineExtension("policy").preRun(() => {});
@@ -94,12 +124,12 @@ function _typecheckRootOnlyPlacement(scope: "root" | "subtree", enabled: boolean
 	// @ts-expect-error -- an Extension's commands are children even when it attaches to the root
 	defineExtension("tools", { scope: "root" }).add(standalone);
 
-	const output = defineExtension("output").factory((e) =>
+	const output = defineExtension("output", { scope: "root" }).factory((e) =>
 		e.renderer(() => undefined).postRun(() => {}),
 	);
 	const lazy = feature.defer((c) => c.extend(output())).as("lazy");
 	void run(lazy, []);
-	// @ts-expect-error -- a Renderer implies root scope, even inside a deferred body
+	// @ts-expect-error -- the factory preserves root scope, even inside a deferred body
 	root.add(lazy);
 	// @ts-expect-error -- built-in handles retain the same placement evidence
 	root.add(feature.extend(help()));
@@ -108,7 +138,8 @@ function _typecheckRootOnlyPlacement(scope: "root" | "subtree", enabled: boolean
 	// @ts-expect-error -- json selects a Renderer
 	root.add(feature.extend(json()));
 
-	const dynamic = defineExtension("dynamic", { scope });
+	const dynamic =
+		scope === "root" ? defineExtension("dynamic", { scope }) : defineExtension("dynamic");
 	root.add(feature.extend(dynamic));
 	const fixed = feature.extend(...(enabled ? [dynamic] : []), shell());
 	// @ts-expect-error -- a fixed registration after an open spread is still guaranteed

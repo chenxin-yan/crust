@@ -68,7 +68,7 @@ export const json: ExtensionFactory<
 	typeof JSON_OUTPUT,
 	"root"
 > = /* @__PURE__ */ (() =>
-	defineExtension(JSON_OUTPUT).factory((extension) =>
+	defineExtension(JSON_OUTPUT, { scope: "root" }).factory((extension) =>
 		extension
 			.globalFlags(jsonFlags)
 			.sections(() => [

@@ -104,7 +104,7 @@ describe("machine mode", () => {
 					cleanups.push(canPrompt());
 				});
 			});
-		const format = defineExtension("format")
+		const format = defineExtension("format", { scope: "root" })
 			.flags({ quiet: { type: "boolean" } })
 			.renderer(({ flags, stdout, stderr }) =>
 				flags.quiet

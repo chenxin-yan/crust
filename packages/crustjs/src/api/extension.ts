@@ -699,15 +699,13 @@ export interface ExtensionData<
 > {
 	/** @internal Definition keys possibly owned, for entry-point checks only. */
 	readonly _owned?: Owned;
-	/** @internal Effective placement includes the implicit root requirement of a Renderer. */
-	readonly _scope?: Scope;
 	/** @internal Hook demands are distinct from command/provider attachment dependencies. */
 	readonly _hookDeps?: HookDeps;
 	/** @internal — phantom: flags of the Contexts hooks use, which every command parses */
 	readonly _hookFlags?: HookFlags;
 	readonly [extensionHookProof]?: (deps: HookDeps) => void;
 	readonly id: Id;
-	readonly rootOnly: boolean;
+	readonly scope: Scope;
 	/** Definition keys this Extension owns; see {@link ExtensionBuilder.owns}. */
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<FlagsDef>;
@@ -758,17 +756,18 @@ export interface Extension<
  * root metadata keys, so `AnyExtension<Defined>` admits only Extensions whose sections, build
  * step, and hooks read keys in `Defined` (through `_metaKeys`, which also holds for generic keys).
  */
-export interface AnyExtension<MetaKeys extends RootMetaKey = RootMetaKey> extends Defining<
-	AnyExtensionData<MetaKeys>
-> {
+export interface AnyExtension<
+	MetaKeys extends RootMetaKey = RootMetaKey,
+	Scope extends AttachmentScope = AttachmentScope,
+> extends Defining<AnyExtensionData<MetaKeys, Scope>> {
 	readonly id: string;
 }
 
 /** What every Extension record holds, without the dependency types its hooks read. */
-interface AnyExtensionData<MetaKeys extends RootMetaKey> {
+interface AnyExtensionData<MetaKeys extends RootMetaKey, Scope extends AttachmentScope> {
 	readonly _owned?: string;
 	readonly id: string;
-	readonly _scope?: AttachmentScope;
+	readonly scope: Scope;
 	readonly owns: OwnedKeysData;
 	readonly flags: Readonly<FlagsDef>;
 	readonly globalFlags: Readonly<FlagsDef>;
@@ -1099,10 +1098,13 @@ export interface ExtensionBuilder<
 		run: ExtensionHook<"noAction", Use, OF, MetaKeys, true>,
 		options?: ExtensionHandleOptions,
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
-	/** See {@link ExtensionHooks.renderer}. */
+	/** Select a Renderer from a root-only Extension. See {@link ExtensionHooks.renderer}. */
 	renderer(
+		this: [Scope] extends ["root"]
+			? unknown
+			: { readonly FIX_RENDERER_SCOPE: 'Pass { scope: "root" } to defineExtension()' },
 		select: ExtensionHook<"renderer", Use, OF, MetaKeys>,
-	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, "root", Owned>;
+	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/** See {@link ExtensionHooks.defaults}. */
 	defaults(
 		hook: ExtensionHook<"defaults", Use, OF, MetaKeys>,
@@ -1145,9 +1147,12 @@ export interface ExtensionBuilder<
 	): ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>;
 	/**
 	 * Make a configurable Extension: each call passes this handle and the call
-	 * arguments to `define`, which must return an Extension with this handle's id.
+	 * arguments to `define`, which must return an Extension with this handle's id and scope.
 	 */
-	factory<Args extends ReadonlyArray<unknown>, E extends AnyExtension>(
+	factory<Args extends ReadonlyArray<unknown>, E extends AnyExtension<RootMetaKey, Scope>>(
+		this: AttachmentScope extends Scope
+			? { readonly FIX_FACTORY_SCOPE: "Preserve the builder's inferred scope before .factory()" }
+			: unknown,
 		define: (
 			extension: ExtensionBuilder<Use, Provide, OF, Commands, MetaKeys, Id, Scope, Owned>,
 			...args: Args
@@ -1239,7 +1244,7 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 
 	const fields: Writable<ExtensionData> = {
 		id: state.id,
-		rootOnly: state.rootOnly,
+		scope: state.scope,
 		owns:
 			typeof __CRUST_BUILT__ !== "undefined"
 				? EMPTY_OWNS
@@ -1308,8 +1313,16 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 		add: (...definitions: ReadonlyArray<AnyCommandDefinition>) =>
 			next({ commands: [...state.commands, ...definitions] }),
 		setup: (setup: ExtensionHooks["setup"]) => next({ hooks: { ...state.hooks, setup } }),
-		renderer: (renderer: ExtensionHooks["renderer"]) =>
-			next({ hooks: { ...state.hooks, renderer } }),
+		renderer: (renderer: ExtensionHooks["renderer"]) => {
+			if (typeof __CRUST_BUILT__ === "undefined" && state.scope !== "root") {
+				throw new CrustError(
+					"DEFINITION",
+					`Extension "${state.id}" cannot set .renderer(); pass { scope: "root" } to defineExtension()`,
+					{ subject: "extension", name: state.id, reason: "renderer-scope" },
+				);
+			}
+			return next({ hooks: { ...state.hooks, renderer } });
+		},
 		defaults: (defaults: ExtensionHooks["defaults"]) =>
 			next({ hooks: { ...state.hooks, defaults } }),
 		preRun: (preRun: ExtensionHooks["preRun"]) => next({ hooks: { ...state.hooks, preRun } }),
@@ -1340,13 +1353,22 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
 			Object.assign(
 				(...args: Array<unknown>) => {
 					const extension = define(sealed, ...args);
-					// Identity is a runtime value: types cannot tell one Extension id from another.
-					if (typeof __CRUST_BUILT__ === "undefined" && definingOf(extension).id !== state.id) {
-						throw new CrustError(
-							"DEFINITION",
-							`Extension factory "${state.id}" returned Extension "${definingOf(extension).id}"; return an Extension built from the handle it receives`,
-							{ subject: "extension", name: state.id, reason: "factory-id-mismatch" },
-						);
+					if (typeof __CRUST_BUILT__ === "undefined") {
+						const { id, scope } = definingOf(extension);
+						if (id !== state.id) {
+							throw new CrustError(
+								"DEFINITION",
+								`Extension factory "${state.id}" returned Extension "${id}"; return an Extension built from the handle it receives`,
+								{ subject: "extension", name: state.id, reason: "factory-id-mismatch" },
+							);
+						}
+						if (scope !== state.scope) {
+							throw new CrustError(
+								"DEFINITION",
+								`Extension factory "${state.id}" changed scope; return an Extension built from the handle it receives`,
+								{ subject: "extension", name: state.id, reason: "factory-scope-mismatch" },
+							);
+						}
 					}
 					return extension;
 				},
@@ -1361,7 +1383,8 @@ function createExtension(state: ExtensionState): ErasedExtensionBuilder {
  * Start an immutable fluent Extension definition.
  *
  * Extensions apply to the command that extends them and its descendants. Set
- * `scope: "root"` for entry-only behavior, including required root metadata.
+ * `scope: "root"` for entry-only behavior, including `.renderer()` and required root metadata.
+ * Scope is fixed at declaration. Narrow a dynamic scope before calling `defineExtension()`.
  * Use a non-empty, trimmed id (`acme:preview`), once per root-to-command path.
  * `defineExtension<"version", typeof id>(id, { scope: "root" })` requires a version
  * and retains a literal id for duplicate and missing Extension checks. Chain
@@ -1382,19 +1405,9 @@ export function defineExtension<
 	id: Id,
 	...config: [MetaKeys] extends [never] ? [options?: { readonly scope?: "subtree" }] : never
 ): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id, "subtree">;
-/** A dynamic scope is checked when Crust prepares the command. */
-export function defineExtension<
-	MetaKeys extends RootMetaKey = never,
-	const Id extends string = string,
->(
-	id: Id,
-	...config: [MetaKeys] extends [never]
-		? [options?: { readonly scope?: AttachmentScope }]
-		: [options: { readonly scope: "root" }]
-): ExtensionBuilder<[], [], NoKeys, [], MetaKeys, Id>;
 export function defineExtension(
 	id: string,
-	...config: [options?: { readonly scope?: AttachmentScope }]
+	options?: { readonly scope?: AttachmentScope },
 ): object {
 	// Untrimmed ids like " x " would be distinct from "x" yet render identically
 	// in error messages and audience mismatches, so reject them at the boundary.
@@ -1406,7 +1419,7 @@ export function defineExtension(
 	}
 	return createExtension({
 		id,
-		rootOnly: config[0]?.scope === "root",
+		scope: options?.scope ?? "subtree",
 		owns: EMPTY_OWNS,
 		use: [],
 		provide: [],

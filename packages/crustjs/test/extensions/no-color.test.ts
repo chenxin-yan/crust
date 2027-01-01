@@ -156,7 +156,7 @@ describe("noColor", () => {
 
 	it("noColor applies a typed flag before a renderer is chosen for an argv failure", async () => {
 		// A selector that styles once, as a renderer that builds its formatter when chosen does.
-		const styled = defineExtension("styled").renderer((ctx) => {
+		const styled = defineExtension("styled", { scope: "root" }).renderer((ctx) => {
 			const errorText = createStyle({ output: ctx.stderr })(red);
 			return {
 				text: ctx.stdout.write,

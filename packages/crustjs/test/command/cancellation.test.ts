@@ -35,7 +35,7 @@ async function cancelUnderRenderer(withCleanup: boolean) {
 	const exitCode = execute(
 		defineCommand("cli")
 			.extend(
-				defineExtension("render")
+				defineExtension("render", { scope: "root" })
 					.onError((_error, ctx) => () => ctx.stderr("unexpected failure"))
 					.renderer((ctx) => ({
 						text: ctx.stdout.write,
@@ -244,7 +244,7 @@ describe("invocation cancellation signal", () => {
 				defineCommand("cli")
 					.provide(resource())
 					.extend(
-						defineExtension("render").renderer((ctx) => ({
+						defineExtension("render", { scope: "root" }).renderer((ctx) => ({
 							text: ctx.stdout.write,
 							diag: ctx.stderr.write,
 							cleanup: (error) => cleanups.push(error),

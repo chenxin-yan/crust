@@ -336,7 +336,7 @@ type TupleRegistrations<
 	? TupleRegistrations<
 			T,
 			Seen | LiteralId<SealedId<H>>,
-			DefiningOf<H>["_scope"] extends "root" | undefined ? true : RootOnly,
+			DefiningOf<H>["scope"] extends "root" ? true : RootOnly,
 			Duplicates | DuplicateId<LiteralId<SealedId<H>>, Seen>,
 			Choices | (IsUnion<SealedId<H>> extends true ? [SealedId<H>] : never)
 		>

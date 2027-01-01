@@ -644,7 +644,7 @@ describe("api <path>", () => {
 				: new Response(`{ "page": ${url.endsWith("page=2") ? 2 : 1} }`),
 		);
 		const results: Array<unknown> = [];
-		const render = defineExtension("acme:render").renderer((ctx) => ({
+		const render = defineExtension("acme:render", { scope: "root" }).renderer((ctx) => ({
 			text: ctx.stdout.write,
 			diag: ctx.stderr.write,
 			result: (value) => void results.push(value),

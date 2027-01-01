@@ -141,6 +141,7 @@ export const stamp = defineExtension<"version", "stamp">("stamp", {scope:"root"}
 	(extension, prefix: string) =>
 		extension
 			.flags({ prefix: { type: "string", default: prefix } })
+			.renderer(({ stdout, stderr }) => ({ text: stdout.write, diag: stderr.write }))
 			.preRun(({ rootCommand, stdout }) => stdout(rootCommand.meta.version)),
 );
 export const versionedApp = defineCommand("versioned", { version: "1.2.3" })
