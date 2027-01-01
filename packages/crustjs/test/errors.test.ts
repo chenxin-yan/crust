@@ -81,6 +81,24 @@ describe("defineError", () => {
 		expect(new Failed(255).exitCode).toBe(255);
 	});
 
+	it("identifies the definition and keeps the underlying cause on an invalid payload", () => {
+		const cause = new Error("underlying failure");
+		const Bad = defineError("BAD", (exitCode: number) => ({
+			message: "Bad",
+			exitCode,
+			details: { ratio: Number.NaN },
+			cause,
+		}));
+		for (const code of [0, 1]) {
+			expect(() => new Bad(code)).toThrow(
+				expect.objectContaining({
+					message: expect.stringContaining("BAD:"),
+					cause,
+				}),
+			);
+		}
+	});
+
 	it("rejects details that cannot round-trip as JSON", () => {
 		const Failed = defineError("FAILED", (count: number) => ({
 			message: "failed",

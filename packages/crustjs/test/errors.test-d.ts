@@ -13,6 +13,25 @@ async function _applicationError() {
 	type _defaultExit = Expect<Equal<typeof error.exitCode, 1>>;
 	const Denied = defineError("DENIED", () => ({ message: "Denied", exitCode: 4 }));
 	type _exit = Expect<Equal<InstanceType<typeof Denied>["exitCode"], 4>>;
+	interface Owner {
+		id: number;
+		name?: string;
+	}
+	const Unavailable = defineError("UNAVAILABLE", (owner: Owner) => ({
+		message: "Unavailable",
+		details: { owner },
+	}));
+	type _owner = Expect<Equal<InstanceType<typeof Unavailable>["details"]["owner"], Owner>>;
+	// @ts-expect-error -- a thrown error cannot declare success
+	defineError("INVALID", () => ({ message: "bad", exitCode: 0 }));
+	const Forwarded = defineError("FORWARDED", (exitCode?: number, id?: string) => ({
+		message: "Forwarded",
+		details: id ? { id } : undefined,
+		exitCode,
+	}));
+	const forwarded = new Forwarded();
+	const forwardedId = forwarded.details?.id;
+	type _forwardedId = Expect<Equal<typeof forwardedId, string | undefined>>;
 	const dynamic: string = "DENIED";
 	// @ts-expect-error -- a definition needs a stable literal code
 	defineError(dynamic, () => ({ message: "Denied" }));

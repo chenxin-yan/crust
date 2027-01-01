@@ -1,13 +1,13 @@
 import { errorDetails, isErrorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
-import type { JsonObject } from "@crustjs/utils/json";
+import type { JsonCompatible, JsonObject } from "@crustjs/utils/json";
 
 import { isExitCode } from "../command/failure-status.ts";
 import type { UnknownKeysBrand } from "../validation/shared.ts";
 
 interface ErrorFields {
 	readonly message: string;
-	readonly details?: JsonObject;
-	readonly exitCode?: number;
+	readonly details?: object | undefined;
+	readonly exitCode?: number | undefined;
 	readonly cause?: unknown;
 }
 
@@ -22,6 +22,8 @@ type ExitCodeOf<Fields> = Fields extends unknown
 		? Exclude<Fields["exitCode"], undefined> | (undefined extends Fields["exitCode"] ? 1 : never)
 		: 1
 	: never;
+
+type PublicDetails<T> = T extends ReadonlyArray<unknown> ? never : JsonCompatible<T>;
 
 /** An instance of a constructor returned by {@link defineError}. */
 export interface ApplicationError<
@@ -47,7 +49,11 @@ export function defineError<
 	const Fields extends ErrorFields,
 >(
 	code: string extends Code ? never : Code,
-	make: (...args: Args) => Fields & UnknownKeysBrand<Fields, ErrorFields>,
+	make: (...args: Args) => Fields &
+		UnknownKeysBrand<Fields, ErrorFields> & {
+			readonly details?: PublicDetails<DetailsOf<Fields>> | undefined;
+			readonly exitCode?: Exclude<ExitCodeOf<Fields>, 0> | undefined;
+		},
 ): new (...args: Args) => ApplicationError<Code, DetailsOf<Fields>, ExitCodeOf<Fields>>;
 export function defineError<Args extends ReadonlyArray<unknown>>(
 	code: string,
@@ -72,15 +78,24 @@ export function defineError<Args extends ReadonlyArray<unknown>>(
 			super(fields.message, fields);
 			const { exitCode = 1, details } = fields;
 			if (!isExitCode(exitCode) || exitCode === 0) {
-				throw new RangeError("Expected an error exitCode from 1 to 255.");
+				throw new RangeError(`${code}: expected an error exitCode from 1 to 255.`, {
+					cause: this.cause,
+				});
 			}
 			this.exitCode = exitCode;
 			if (details !== undefined) {
-				const { value } = stringifyJsonValue(details);
-				if (!isJsonObject(value)) {
-					throw new TypeError("Expected error details to be a JSON object.");
+				try {
+					const { value } = stringifyJsonValue(details);
+					if (isJsonObject(value)) {
+						this.details = value;
+						return;
+					}
+				} catch {
+					throw new TypeError(`${code}: invalid JSON error details.`, { cause: this.cause });
 				}
-				this.details = value;
+				throw new TypeError(`${code}: expected error details to be a JSON object.`, {
+					cause: this.cause,
+				});
 			}
 		}
 	};
