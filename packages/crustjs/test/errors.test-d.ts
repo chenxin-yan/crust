@@ -85,6 +85,14 @@ async function _applicationError() {
 	// @ts-expect-error -- details cannot contain BigInt
 	defineError("BAD", () => ({ message: "bad", details: { ids: [1n] } }));
 	defineError("VALUE", (value: JsonValue) => ({ message: "Invalid", details: { value } }));
+	type Id = string & { readonly __brand: "Id" };
+	type Json = string | number | boolean | null | Array<Json> | { [key: string]: Json };
+	const Invalid = defineError("INVALID", (id: Id, data: Json) => ({
+		message: "Invalid",
+		details: { id, data },
+	}));
+	type _brandedId = Expect<Equal<InstanceType<typeof Invalid>["details"]["id"], Id>>;
+	type _data = Expect<Equal<InstanceType<typeof Invalid>["details"]["data"], Json>>;
 	const internal = Symbol("internal");
 	const entry = { id: 1, [internal]: true };
 	// @ts-expect-error -- JSON objects cannot publish symbol keys
