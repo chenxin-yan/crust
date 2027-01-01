@@ -99,7 +99,8 @@ export type HelpCommandExtension = typeof createHelpCommand & { readonly id: typ
 
 /**
  * Adds `help [command...]` as a regular command, independently of {@link help}.
- * It prints and returns the same help text as `--help`, including sections targeted at `help`.
+ * It prints and returns the same help text as `--help`. Target sections with `only: [help]`,
+ * not `only: [helpCommand]`. Use `helpCommand.id` to identify the command in hooks.
  */
 export const helpCommand: HelpCommandExtension = /* @__PURE__ */ Object.assign(createHelpCommand, {
 	id: HELP_COMMAND,

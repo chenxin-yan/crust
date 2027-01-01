@@ -86,7 +86,7 @@ The group a setting is in says which file may hold it:
 
 - Declare each setting in exactly one group. Use literal keys rather than `Record<string, ConfigSetting>` so TypeScript can check names and values in `flag()`, `get()`, and `set()`.
 - A file exists only when a group names it. A config with only `user` settings never looks for a project file, and one with only `project` settings never reads the user's file.
-- A setting found in a file that may not hold it is ignored with a warning naming the key and both files (printed once per run).
+- A setting found in a file that may not hold it is ignored with a warning naming the key and both files.
 
 ### Why the project file is limited
 
@@ -163,7 +163,7 @@ Files are read only for unset config flags a command takes. A broken file only f
 - `await config.set(values)` saves to the user file. `await config.set(values, { project: true })` saves to the nearest project file or creates one in the working directory. Pass the raw string for a `parse` setting and `undefined` to remove a setting.
 - TypeScript checks keys and values for the target file. At runtime, `set()` rejects an unknown key with `VALIDATION` and an invalid value with `PARSE` before writing.
 - Saving preserves unrelated keys and file mode, creates parent directories, serializes concurrent calls on the same config, and uses the store lock (see [Concurrency](/docs/modules/store#concurrency)). A symlinked user file stays a symlink if its target shares the extension; saving to a symlinked project file is refused.
-- `get()` and `list()` print file warnings to stderr unless the current invocation already printed them.
+- `get()` and `list()` print file warnings to stderr. With `configFlags(config)` active, each warning prints once per run. Otherwise each read can warn, even if you installed `configCommand(config)`.
 
 ## The `config` command
 
@@ -196,7 +196,9 @@ Removed org from /home/me/.config/acme/config.json
 - `--project`, on `set` and `unset` when the config has both files, writes the project file, and refuses a `user` setting. Without it, a `project` setting is refused with a message naming the flag. A config with one file saves in it and has no such flag.
 - `list` shows the `both` settings first, then `user`, then `project`.
 - `get` prints nothing for a setting with no value, and a list one item per line.
-- With the default name, `await run(app, ["config", "get"], { args: { key: "region" } })` reads the region. Rename the command with `configCommand(config, { commandName: "settings" })`. Use a literal name to keep [`run()`](/docs/api/crust#runapp-path-input-options) paths type-checked.
+- With `const outcome = await run(app, ["config", "get"], { args: { key: "region" } })`, [`run()`](/docs/api/crust#runapp-path-input-options) captures the printed text in `outcome.stdout`, not `outcome.result`. Use `await config.get("region")` for the typed value.
+- Rename the command with `configCommand(config, { commandName: "settings" })`. Use a literal name to keep `run()` paths type-checked.
+- For a [`preRun` gate](/docs/guide/extensions#hooks), keep the Extension you attach (`const manage = configCommand(config)`) and check `command.extension === manage.id`. The id follows the config name, not the command name. `configFlags(config)` has a different id.
 - Omit `configCommand(config)` to keep the command out of the bundle. You can write your own commands with `get()`, `list()` and `set()`.
 
 ## Run in another folder
