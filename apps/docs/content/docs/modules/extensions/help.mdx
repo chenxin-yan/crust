@@ -121,7 +121,7 @@ const documentedApp = defineCommand("my-cli", {
 });
 ```
 
-Pass `help` in a section's `only` or `except` list to control both `--help` and the help command, even when only `helpCommand()` is installed. See [section consumers](/docs/guide/extensions#section-consumers).
+Pass `help` in a section's `only` or `except` list to control both `--help` and the help command. If you install only `helpCommand()`, referencing `help` in a filter still bundles the flag handler without registering it. To keep that code out, use the [section consumer id](/docs/guide/extensions#section-consumers) directly: `only: ["crust:help"]` or `except: ["crust:help"]`.
 
 ## `renderHelp`
 

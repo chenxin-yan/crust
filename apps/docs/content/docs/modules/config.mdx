@@ -71,7 +71,7 @@ The flag name can differ from the setting key:
 
 - The flag's value is typed from the setting, as for any flag: `required` and `default` remove `undefined`, `choices` give a union, and `parse` gives its return type.
 - To change one command's flag, spread it: `{ ...config.flag("region"), prompt: "Region" }` keeps the setting's key.
-- A command that uses a flag from `config.flag()` needs `configFlags(config)` active on its path (attached on the command or an ancestor). Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
+- Attach `configFlags(config)` on the command or an ancestor for **each config** that supplies flags. With no owner for the `config` key, running from source or `crust build` reports `DEFINITION` (`unowned-key`). Another config's binding satisfies that check but does not load your config's files. For example, `configFlags(a)` and `configCommand(b)` alone leave `b.flag("region")` without its file defaults; add `configFlags(b)`.
 - A setting no command takes as a flag is still read by `get()`, `list()` and the `config` command.
 
 ## The groups

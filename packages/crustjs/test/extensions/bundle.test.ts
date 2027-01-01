@@ -26,7 +26,9 @@ it("keeps the --help flag and error handler out of a help-command-only CLI", () 
 		name: "helpCommand()",
 		source: `import { defineCommand, execute } from ${JSON.stringify(core)};
 import { helpCommand } from ${JSON.stringify(extensions)};
-await execute(defineCommand("acme").extend(helpCommand()));`,
+await execute(defineCommand("acme", {
+	sections: [{ title: "Example", body: "acme help", only: ["crust:help"] }],
+}).extend(helpCommand()));`,
 		target: "node",
 		define: { __CRUST_BUILT__: "true" },
 		present: ["Usage:", "Show help for a command", "crust:help-command"],
