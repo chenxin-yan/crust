@@ -118,7 +118,7 @@ export interface ExtensionBuildContext<MetaKeys extends RootMetaKey = never> {
 	/** The Extension's placement in the shared snapshot. */
 	readonly scope: ExtensionScope;
 	/** Notes emitted after snapshot preparation succeeds. Throw with the reason to reject a build. */
-	readonly stderr: InvocationIO["stderr"];
+	readonly stderr: (message: string) => void;
 }
 
 /**

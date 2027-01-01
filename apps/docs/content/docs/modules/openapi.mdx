@@ -321,7 +321,7 @@ Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
 
 - **Defaults and merging:** in `.each()`, omitting a field or returning `undefined` keeps the default. In `.override()`, `undefined` leaves `.each()`'s value in place (falling back to the default if `.each()` also omits it), while a defined value replaces `.each()`'s field whole (for example, `bind: {}` clears rule bindings).
 - **Validation:** `.each()` must be synchronous and pure. Unknown parameter names in `.each()`'s `flagName`, `bind`, or `positional` are ignored; unknown names in `.override()` fail `crust build`.
-- **Stale specs:** set `expect: { method, path }` in an `.override()` entry to fail `crust build` if a generated operation moves. Crust does not check `expect` for excluded or skipped operations.
+- **Stale specs:** set `expect: { method, path }` in an `.override()` entry to fail `crust build` if a generated operation moves. A mismatch does not fail the build for an excluded operation, or for one Crust skips because it cannot generate a command.
 - **Input placement:** `positional` takes parameter names only (never body fields); required positionals must precede optional ones, and a list parameter must be last. `flagName` and `bind` accept parameter and top-level body field names (`bind` may be async and receives `ctx`).
 - **Package keys:** extra keys from installed packages (such as [`@crustjs/mcp`](/docs/modules/mcp#the-mcp-key)'s `mcp`) are copied onto generated command metadata. Use JSON data so built CLIs persist them.
 
