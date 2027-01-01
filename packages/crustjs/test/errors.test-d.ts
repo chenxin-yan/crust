@@ -1,6 +1,56 @@
-import { CrustError } from "../src/errors.ts";
 import type { CrustErrorCode, CrustErrorDetails, ParseErrorDetails } from "../src/errors.ts";
+import { CrustError, defineCommand, defineError, run } from "../src/index.ts";
+import type { errorDetails } from "../src/index.ts";
 import type { Equal, Expect } from "./support/helpers.ts";
+
+async function _applicationError() {
+	const MissingError = defineError("MISSING", (id: string, cause?: unknown) => ({
+		message: "Missing",
+		details: { id, retry: false },
+		cause,
+	}));
+	const error = new MissingError("a");
+	const outcome = await run(
+		defineCommand("app").action(() => {
+			throw error;
+		}),
+		[],
+	);
+	if (outcome.status === "failed") {
+		type _unknown = Expect<Equal<typeof outcome.error, unknown>>;
+		if (outcome.error instanceof MissingError) {
+			type _code = Expect<Equal<typeof outcome.error.code, "MISSING">>;
+			type _id = Expect<Equal<typeof outcome.error.details.id, string>>;
+			type _retry = Expect<Equal<typeof outcome.error.details.retry, false>>;
+			type _public = Expect<Equal<(typeof error)[typeof errorDetails], typeof error.details>>;
+			// @ts-expect-error -- no undeclared detail keys
+			const _path: string = outcome.error.details.path;
+		}
+	}
+	const Empty = defineError("EMPTY", () => ({ message: "Empty" }));
+	type _absent = Expect<Equal<InstanceType<typeof Empty>["details"], undefined>>;
+	// @ts-expect-error -- errors require new
+	MissingError("a");
+	// @ts-expect-error -- missing required argument
+	new MissingError();
+	// @ts-expect-error -- id is a string
+	new MissingError(1);
+	// @ts-expect-error -- message is required
+	defineError("BAD", () => ({ exitCode: 1 }));
+	// @ts-expect-error -- message is text
+	defineError("BAD", () => ({ message: 1 }));
+	// @ts-expect-error -- details must be a JSON object
+	defineError("BAD", () => ({ message: "bad", details: [1] }));
+	// @ts-expect-error -- details cannot contain BigInt
+	defineError("BAD", () => ({ message: "bad", details: { ids: [1n] } }));
+	// @ts-expect-error -- exitCode is numeric
+	defineError("BAD", () => ({ message: "bad", exitCode: "1" }));
+	// @ts-expect-error -- misspelled field
+	defineError("BAD", () => ({ message: "bad", exitcode: 4 }));
+	const fields = { message: "bad", code: "OTHER" };
+	// @ts-expect-error -- the code belongs to the definition
+	defineError("BAD", () => fields);
+}
 
 function _instanceofKeepsCodeUnion(error: unknown) {
 	if (!(error instanceof CrustError)) {

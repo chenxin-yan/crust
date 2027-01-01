@@ -52,10 +52,17 @@ const prompted = defineCommand("scaffold").action(createProject);
 //#region error-class
 import { readFile } from "node:fs/promises";
 
-// [!code highlight:3]
-export class ConfigNotFoundError extends Error {
-	override name = "ConfigNotFoundError";
-}
+import { defineError } from "crustjs";
+
+// [!code highlight:8]
+export const ConfigNotFoundError = defineError(
+	"CONFIG_NOT_FOUND",
+	(path: string, cause: unknown) => ({
+		message: `No ${path} found. Run \`app init\` to create one.`,
+		details: { path },
+		cause,
+	}),
+);
 
 async function loadConfig(path: string) {
 	try {
@@ -67,10 +74,8 @@ async function loadConfig(path: string) {
 		if (!missing) {
 			throw error;
 		}
-		// [!code highlight:3]
-		throw new ConfigNotFoundError(`No ${path} found. Run \`app init\` to create one.`, {
-			cause: error,
-		});
+		// [!code highlight:1]
+		throw new ConfigNotFoundError(path, error);
 	}
 }
 
@@ -175,7 +180,7 @@ async function inspectFailure() {
 	//#region tests
 	const outcome = await run(configured, []);
 	if (outcome.status === "failed" && outcome.error instanceof ConfigNotFoundError) {
-		console.log(outcome.error.message); // No app.config.json found. Run `app init` to create one.
+		console.log(outcome.error.details.path); // app.config.json
 	}
 	//#endregion
 }
