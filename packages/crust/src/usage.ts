@@ -67,7 +67,7 @@ export async function claimMonth(month: string, preview: boolean, signal: AbortS
 }
 
 export async function reportUsage(
-	body: { event: string; version: string; ci: boolean },
+	body: { event: "command_finished" | "project_created"; version: string; ci: boolean },
 	ctx: TelemetrySendContext,
 ) {
 	const { ci } = body;
@@ -84,7 +84,11 @@ export async function reportUsage(
 	};
 	const activity = async () => {
 		if (!ci && (await claimMonth(new Date().toISOString().slice(0, 7), preview, ctx.signal))) {
-			await deliver({ event: "monthly_active_installation" });
+			await deliver({
+				event: "monthly_active_installation",
+				tool: body.event === "project_created" ? "create-crust" : "crust",
+				version: body.version,
+			});
 		}
 	};
 	// A failed notice write should repeat the disclosure, not block delivery.

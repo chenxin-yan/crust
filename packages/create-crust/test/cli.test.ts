@@ -173,7 +173,7 @@ describe("create-crust CLI", () => {
 			.map((line) => parseJsonText(line));
 		expect(events).toEqual([
 			{ event: "project_created", version: packageJson.version, ci: false },
-			{ event: "monthly_active_installation" },
+			{ event: "monthly_active_installation", tool: "create-crust", version: packageJson.version },
 		]);
 		const failed = await create("telemetry");
 		expect(failed.exitCode).toBe(1);

@@ -74,7 +74,11 @@ it("reports on the first run with disclosure, excludes input and preserves the o
 			"Learn more: https://crustjs.com/docs/modules/crust#telemetry\n",
 	);
 	expect(send).toHaveBeenCalledTimes(2);
-	expect(send.mock.calls[1]?.[1]).toBe('{"event":"monthly_active_installation"}');
+	expect(parseJsonText(defined(send.mock.calls[1], "monthly activity")[1])).toEqual({
+		event: "monthly_active_installation",
+		tool: "crust",
+		version: "0.15.1",
+	});
 	expect(send).toHaveBeenCalledWith(
 		"https://crustjs.com/api/telemetry",
 		expect.any(String),
