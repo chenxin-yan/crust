@@ -194,6 +194,58 @@ function Home() {
 						</Tabs>
 					</div>
 				</section>
+				<section className="landing-section landing-frame" id="faq">
+					<h2>
+						<T>FAQ</T>
+					</h2>
+					<div className="questions">
+						<div>
+							<h3>
+								<T>Does Crust require Bun?</T>
+							</h3>
+							<p>
+								<T>
+									You can run a Crust CLI on Node.js without Bun. The <code>crust build</code>{" "}
+									command currently requires Bun on the build machine, even for Node.js targets.
+								</T>
+							</p>
+						</div>
+						<div>
+							<h3>
+								<T>Do my users need Node.js or Bun installed?</T>
+							</h3>
+							<p>
+								<T>
+									A JavaScript package needs its target runtime. Standalone binaries include the
+									runtime, so users can run them directly. The npm launcher still needs Node.js.
+								</T>
+							</p>
+						</div>
+						<div>
+							<h3>
+								<T>Do I need to use AI agents or MCP?</T>
+							</h3>
+							<p>
+								<T>
+									No. Crust is a general-purpose CLI framework. Start with typed commands and add
+									only what you need, from shell completions to agent skills and MCP tools. Unused
+									extensions stay out of your bundle.
+								</T>
+							</p>
+						</div>
+						<div>
+							<h3>
+								<T>Can I use Crust in an existing project?</T>
+							</h3>
+							<p>
+								<T>
+									Yes. Install <code>crustjs</code> and define your first command. No scaffolding
+									required. You can also use Crust’s terminal libraries independently.
+								</T>
+							</p>
+						</div>
+					</div>
+				</section>
 				<footer className="landing-frame">
 					<div className="landing-row">
 						<Brand />
