@@ -48,6 +48,13 @@ function _report({ report }: InvocationIO, code: string, choice: "A" | "B", patt
 		details: { limit },
 	}));
 	report(defaulted());
+	const paged = defineDiagnostic("PAGED", ({ limit = 1 }: { limit?: number } = {}) => ({
+		...info(),
+		details: { limit },
+	}));
+	report(paged());
+	// @ts-expect-error -- destructuring must retain the declared field type
+	paged({ limit: "invalid" });
 	// @ts-expect-error -- the default parameter is numeric
 	defaulted("invalid");
 	// @ts-expect-error A widened code is not a literal.
