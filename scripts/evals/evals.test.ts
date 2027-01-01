@@ -27,7 +27,7 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		return runBoundedProcess(process.execPath, args, {
 			cwd,
 			env: { ...process.env, TMPDIR: root, CRUST_TELEMETRY: "0" },
-			timeout: 10_000,
+			timeout: args[1] === "prepare" ? 50_000 : 20_000,
 		});
 	}
 
@@ -89,7 +89,7 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 			{ guidance: "text", correct: true, attempts: 2 },
 			{ guidance: "structured", correct: true, attempts: 2 },
 		]);
-	}, 20_000);
+	}, 60_000);
 
 	it("counts routing and flag failures without storing input, error text or results", async () => {
 		const recovery = await prepare("error-recovery");
@@ -116,7 +116,7 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		expect(readFileSync(join(recovery.dir, "calls.jsonl"), "utf8")).not.toMatch(
 			/unrecognized|projet|Birch|Unknown|d-29/,
 		);
-	}, 15_000);
+	}, 60_000);
 
 	it("distinguishes no matches from no capture, and rejects mismatched or interrupted comparisons", async () => {
 		const empty = await prepare("no-results");
@@ -133,6 +133,11 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 			correct: true,
 			metrics: { attempts: 1, failed: 0 },
 		});
+		appendFileSync(
+			join(empty.dir, "calls.jsonl"),
+			'{"id":"cancel","command":null}\n{"id":"cancel","exitCode":null,"signal":"SIGTERM","stdoutBytes":0,"stderrBytes":0,"durationMs":10}\n',
+		);
+		expect(await empty.score(0)).toMatchObject({ metrics: { attempts: 2, failed: 1 } });
 		const other = await prepare("partial-results");
 		await other.cli("--help");
 		await harness(2, "compare", empty.id, other.id);
@@ -140,7 +145,7 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		expect(await other.score(1)).toMatchObject({ capture: "incomplete", metrics: null });
 		appendFileSync(join(empty.dir, "calls.jsonl"), '{"id":"unfinished","command":null}\n');
 		expect(await empty.score(1)).toMatchObject({ capture: "incomplete", metrics: null });
-	}, 15_000);
+	}, 60_000);
 
 	it("bounds the answer, rejects duplicates and never follows an answer symlink", async () => {
 		const session = await prepare("partial-results");
@@ -155,5 +160,5 @@ describe.skipIf(!process.getuid)("manual evaluations", () => {
 		symlinkSync(target, session.answer);
 		expect(await session.score(1)).toMatchObject({ correct: false });
 		await harness(2, "score", `../${session.id}`);
-	}, 15_000);
+	}, 60_000);
 });

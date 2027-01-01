@@ -29,8 +29,19 @@ child.stdout.on("data", (chunk: Buffer) => {
 child.stderr.on("data", (chunk: Buffer) => {
 	stderrBytes += chunk.length;
 });
-child.stdout.pipe(process.stdout);
-child.stderr.pipe(process.stderr);
+// If a consumer stops early, drain the child so we can still record its exit.
+for (const [stream, output] of [
+	[child.stdout, process.stdout],
+	[child.stderr, process.stderr],
+] as const) {
+	output.on("error", (error: NodeJS.ErrnoException) => {
+		if (error.code !== "EPIPE") {
+			throw error;
+		}
+		stream.resume();
+	});
+	stream.pipe(output);
+}
 child.on("close", (exitCode, signal) => {
 	const durationMs = Math.round(performance.now() - started);
 	const result = { id, exitCode, signal, stdoutBytes, stderrBytes, durationMs };

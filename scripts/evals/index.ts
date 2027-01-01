@@ -109,8 +109,6 @@ async function main([action, id, option, ...extra]: Array<string>) {
 try {
 	console.log(JSON.stringify(await main(process.argv.slice(2)), null, 2));
 } catch (error) {
-	console.error(
-		error instanceof Error && !(error instanceof SyntaxError) ? error.message : "Invalid run data",
-	);
+	console.error(error instanceof Error ? error.message : "Evaluation failed");
 	process.exitCode = 2;
 }

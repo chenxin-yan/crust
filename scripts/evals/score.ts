@@ -129,7 +129,13 @@ export function score(id: string) {
 	if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) {
 		throw new Error("Expected a private run directory");
 	}
-	const run = parseJsonText(read(join(dir, "run.json"), 1024));
+	const metadata = read(join(dir, "run.json"), 1024);
+	let run;
+	try {
+		run = parseJsonText(metadata);
+	} catch (error) {
+		throw new Error("Invalid run description", { cause: error });
+	}
 	if (
 		!isJsonObject(run) ||
 		run.version !== 1 ||
