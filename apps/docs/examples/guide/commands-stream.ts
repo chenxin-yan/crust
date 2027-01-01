@@ -10,7 +10,17 @@ const app = defineCommand("tool").add(
 	}),
 );
 
-const outcome = await run(app, ["sync"], {}, { onEvent: (event) => console.log(event) });
+const outcome = await run(
+	app,
+	["sync"],
+	{},
+	{
+		stderr: (chunk) => {
+			process.stderr.write(chunk);
+		},
+		onEvent: (event) => console.log(event),
+	},
+);
 if (outcome.status === "completed") {
 	console.log(outcome.events); // => [{ file: "a.txt" }, { file: "b.txt" }]
 	console.log(outcome.result); // => { synced: 2 }

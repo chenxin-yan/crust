@@ -206,7 +206,7 @@ To report progress to programs while a command works, write its action as an `as
   ../../../examples/guide/commands-stream.ts
 </include>
 
-A `yield` alone prints nothing in text mode. For people, use `stderr()` or a [progress indicator](/docs/modules/progress) for live updates and [`.print()`](/docs/api/crust#printprinter) for the final result. [`run()`](/docs/api/crust#runapp-path-input-options) collects events even if the action fails. [`--json`](/docs/modules/extensions/json#generator-actions) streams them as NDJSON.
+By default, `yield` prints nothing. `run()` captures stderr; the example also forwards it live. For people, use `stderr()` or a [progress indicator](/docs/modules/progress) for live updates and [`.print()`](/docs/api/crust#printprinter) for the final result. [`run()`](/docs/api/crust#runapp-path-input-options) collects events even if the action fails. [`--json`](/docs/modules/extensions/json#generator-actions) streams them as NDJSON.
 
 Return an async generator directly, not a promise of one. Pass `signal` to work between yields so cancellation can stop it. See [`.action()`](/docs/api/crust#actionaction) for delivery and cleanup.
 

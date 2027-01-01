@@ -73,7 +73,7 @@ Report progress as data by writing the action as an [async generator](/docs/guid
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-In text mode, `yield` is silent. The action uses `stderr()` for people watching the rollout. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout. The final record carries the result or an error:
+With the default text output, `yield` is silent. The action uses `stderr()` for people watching the rollout. With `--json`, [`json()` streams NDJSON](/docs/modules/extensions/json#generator-actions) on stdout. The final record carries the result or an error:
 
 ```sh
 $ my-cli status prod --json
@@ -84,7 +84,7 @@ ship: done                                                # stderr
 {"type":"result","data":{"target":"prod","healthy":true}} # stdout
 ```
 
-A cancelled invocation ends the stream without that last line ([`json()` limitations](/docs/modules/extensions/json#limitations)). Check the exit status rather than waiting for it.
+Always check the exit status. A failure after the result, such as a cleanup error, goes to stderr without changing the last record on stdout. [Cancellation](/docs/modules/extensions/json#limitations) can end the stream without a final record.
 
 The same events reach `run()`'s `onEvent` callback. Under MCP, each yield sends a [progress notification](/docs/modules/mcp#progress) when the client asks for progress: it carries a count, and a string event becomes its message.
 
