@@ -18,4 +18,8 @@ Pin an OpenAPI 3.0 or 3.1 spec and a trusted `baseUrl`. Import from `crustjs/ope
 
 ## Check the assembled CLI
 
-Mount services on separate branches. Copies via `.as()` share build files; give independent file-backed services distinct `id` values to avoid collisions. Parent help doesn't expand a deferred service. Review `await snapshot(app)` for unintended names, flags and schemas after spec changes. Inject `fetch` to verify denied operations send nothing. Run a validating build and exercise the staged CLI outside the source tree to catch missing spec artifacts.
+Mount services on separate branches. Copies via `.as()` share build files; give independent file-backed services distinct `id` values to avoid collisions. Parent help doesn't expand a deferred service.
+
+After spec changes, run `crust build` with validation. Check the generated, excluded, deprecated and skipped counts for each mount. Review the example and fix for each skip reason. Exclusions and skips don't fail the build. Check required command paths, flags and schemas in `await snapshot(app)`. The override's `expect` checks the route, not whether a command was generated.
+
+Inject `fetch` to verify denied operations send nothing. Exercise the staged CLI outside the source tree to catch missing spec artifacts.

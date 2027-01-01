@@ -32,6 +32,6 @@ it("includes operation generation without raw requests or previews by default", 
 import {defineApi} from ${openapi};
 await execute(defineApi(${options}).command("tool"));`,
 		present: ["index.json", "fetchNextPage:"],
-		absent: raw,
+		absent: [...raw, "excluded by policy"],
 	});
 });

@@ -375,7 +375,7 @@ See [`ExtensionSectionContribution`](/docs/api/types#extensionsectioncontributio
 
 ## Build hooks
 
-A build hook receives `{ snapshot, scope }`—the complete frozen root Command Snapshot and the Extension's [`scope`](/docs/api/types#extensionscope) (`{ path, command }`) in that tree—and returns files for Crust to write:
+A build hook receives the complete frozen root Command Snapshot, the Extension's [`scope`](/docs/api/types#extensionscope) (`{ path, command }`) in that tree, and `stderr`. Use `stderr(message)` for build diagnostics, throw to fail the build, and return files for Crust to write:
 
 <include lang="ts" meta='title="cli.ts"'>
   ../../../examples/guide/extensions-build.ts

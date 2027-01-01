@@ -132,7 +132,8 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 					expect(Object.isFrozen(ctx.snapshot)).toBe(true);
 					expect(ctx.snapshot.meta.name).toBe("build-subprocess");
 					// The output directory is owned by core; a hook has no handle to write beside its returned files.
-					expect(Object.keys(ctx)).toEqual(["snapshot", "scope"]);
+					expect(Object.keys(ctx)).toEqual(["snapshot", "scope", "stderr"]);
+					ctx.stderr("First build note");
 					expect(ctx.scope.command).toBe(ctx.snapshot);
 					calls.push("first");
 					return [
@@ -153,6 +154,7 @@ describe("Invocation pipeline internal seam — snapshot protocol", () => {
 		await expect(execute(app, { argv: [], io })).rejects.toThrow("process.exit(0) was called");
 
 		expect(calls).toEqual(["first", "second"]);
+		expect(errorCalls).toEqual(["First build note"]);
 		// The report lists exactly the written paths; core wrote them, not the hook.
 		expect(JSON.parse(await readFile(join(dirname(path), "build-report.json"), "utf8"))).toEqual({
 			extensions: [

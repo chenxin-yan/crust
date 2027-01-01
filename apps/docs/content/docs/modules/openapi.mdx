@@ -321,13 +321,25 @@ Shared shape for `.each(op)` and `.override({ [operationId]: … })`:
 
 - **Defaults and merging:** in `.each()`, omitting a field or returning `undefined` keeps the default. In `.override()`, `undefined` leaves `.each()`'s value in place (falling back to the default if `.each()` also omits it), while a defined value replaces `.each()`'s field whole (for example, `bind: {}` clears rule bindings).
 - **Validation:** `.each()` must be synchronous and pure. Unknown parameter names in `.each()`'s `flagName`, `bind`, or `positional` are ignored; unknown names in `.override()` fail `crust build`.
-- **Stale specs:** `.override()` entries may set `expect: { method, path }` so `crust build` fails if the operation moves.
+- **Stale specs:** set `expect: { method, path }` in an `.override()` entry to fail `crust build` if a generated operation moves. Crust does not check `expect` for excluded or skipped operations.
 - **Input placement:** `positional` takes parameter names only (never body fields); required positionals must precede optional ones, and a list parameter must be last. `flagName` and `bind` accept parameter and top-level body field names (`bind` may be async and receives `ctx`).
 - **Package keys:** extra keys from installed packages (such as [`@crustjs/mcp`](/docs/modules/mcp#the-mcp-key)'s `mcp`) are copied onto generated command metadata. Use JSON data so built CLIs persist them.
 
 ## What `crust build` checks
 
-When a CLI includes `acme.command()`, `crust build` expands the service, checks generated commands and overrides, and writes file-spec data under `<id>/` (apps using standalone `.extend(acme.extension)` skip generated-command checks and still write spec data for `call()` and `api`):
+A validated `crust build` reports operation counts on stderr for each placement of `acme.command()`. For example:
+
+```text
+OpenAPI · acme: 1 generated, 1 excluded by policy, 1 deprecated, 2 skipped
+  missing-operation-id (1): GET /unmapped has no operationId, so it gets no command
+    fix: Add a unique operationId to the operation in the spec
+  unsupported-body-type (1): POST /upload: the request body is multipart/form-data; only JSON bodies are generated
+    fix: Set `exclude: true` in its override, or write a command with the API client's `fetch()`
+```
+
+Crust counts each method and path once. Omitted deprecated operations count as deprecated, even without an ID. Other operations left out by `.each()` or `.override()` count as excluded. A skipped operation can have several reasons. Each reason shows the number of affected operations and one example with a fix. None of these omissions fails the build.
+
+The standalone `.extend(acme.extension)` writes file-spec data for `call()` and `api` without generating commands or reporting coverage.
 
 - **Unsupported document** (`unsupported-version`): convert the spec to OpenAPI 3.0 or 3.1. An operation override cannot fix it.
 - **Artifact ID collisions:** mounting the same service multiple times reuses its `<id>/` files; independent file-based services sharing an `id` fail `crust build`. Set distinct `id`s in `defineApi()`.
@@ -336,13 +348,13 @@ When a CLI includes `acme.command()`, `crust build` expands the service, checks 
   - Invalid command, group, argument, or flag names (`unusable-name`, `unflaggable-name`) or invalid `positional` ordering (`positional-order`)
   - Unknown or stale `.override()` entries/parameters (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
   - `confirm` without `.onConfirm()` (`confirm-without-handler`), or override `paginate` on a non-array/tuple (`paginate-needs-array`)
-- **Automatically skipped:** compare `snapshot()` with the expected commands. With `command: apiCommand`, `api --list` marks unavailable operations and `api <path>` can still reach the endpoints:
+- **Automatically skipped:** with `command: apiCommand`, `api --list` marks unavailable operations and `api <path>` can still reach the endpoints:
   - Missing or duplicate `operationId`, or no 2xx response (`missing-operation-id`, `duplicate-operation-id`, `no-success-response`)
   - Required unsupported inputs: non-JSON body, cookie parameter, `content`-described parameter, or unsupported parameter style/shape (`unsupported-body-type`, `required-cookie-param`, `content-param`, `unsupported-param-style`)
 
 ## The CLI's surface in a test
 
-Use [`snapshot(app)`](/docs/api/crust#snapshotapp) in tests to review CLI changes whenever the pinned spec updates:
+To require specific commands, assert their paths in [`snapshot(app)`](/docs/api/crust#snapshotapp). An override's `expect` checks the HTTP route, not whether Crust generated the command. To review the entire CLI when the pinned spec changes, save a snapshot:
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

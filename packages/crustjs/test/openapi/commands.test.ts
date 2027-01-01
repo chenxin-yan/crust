@@ -247,7 +247,10 @@ describe("generated commands", () => {
 			["delete-user", "Delete a user"],
 		]);
 		// uploadAvatar's multipart body cannot be generated, so it is skipped without failing the build.
-		expect(await runBuildHooks(app)).toEqual({ files: new Map() });
+		expect(await runBuildHooks(app)).toEqual({
+			files: new Map(),
+			stderr: expect.stringContaining("5 generated, 0 excluded by policy, 1 deprecated, 1 skipped"),
+		});
 	});
 
 	it("sends a path argument, typed query and header flags, prints the JSON for humans and returns it", async () => {
@@ -675,7 +678,10 @@ describe("generated commands", () => {
 		const options = { spec: { openapi: "3.1.0", paths }, baseUrl: "https://api.example.com" };
 		const plain = defineApi(options).command("acme");
 		expect(at(await snapshotApp(plain), "api", "list-keys").extension).toBeUndefined();
-		expect(await runBuildHooks(plain)).toEqual({ files: new Map() });
+		expect(await runBuildHooks(plain)).toEqual({
+			files: new Map(),
+			stderr: "OpenAPI · acme: 1 generated, 0 excluded by policy, 0 deprecated, 0 skipped\n",
+		});
 
 		const app = defineApi({ ...options, command: apiCommand }).command("acme");
 

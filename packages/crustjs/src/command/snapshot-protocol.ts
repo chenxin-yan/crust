@@ -1,6 +1,7 @@
 import { BUILD_OUT_DIR_ENV } from "@crustjs/utils/artifacts";
 
 import type { BuildReport, ExtensionData, ExtensionScope } from "../api/extension.ts";
+import type { OutputStream } from "../types.ts";
 import type { AnyCommandDefinition } from "./crust.ts";
 import { buildExtensionTree } from "./invocation.ts";
 import { commandDefinitionInternal } from "./node.ts";
@@ -80,6 +81,7 @@ function* buildHooks(
 export async function writeSnapshotProtocol(
 	definition: AnyCommandDefinition,
 	snapshotPath: string,
+	stderr: OutputStream,
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
@@ -104,7 +106,7 @@ export async function writeSnapshotProtocol(
 				continue;
 			}
 			try {
-				const artifacts = await extension.build({ snapshot, scope });
+				const artifacts = await extension.build({ snapshot, scope, stderr });
 				// Every path is checked before any file is written, so a rejected hook leaves nothing behind.
 				const files = artifacts
 					.map((file) => {

@@ -89,7 +89,7 @@ export async function execute(app: RootBuilder, options?: ExecuteOptions): Promi
 		if (snapshotPath) {
 			try {
 				const { writeSnapshotProtocol } = await import("./snapshot-protocol.ts");
-				await writeSnapshotProtocol(definition, snapshotPath);
+				await writeSnapshotProtocol(definition, snapshotPath, stderr);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
 				stderr(message);
