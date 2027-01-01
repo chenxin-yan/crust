@@ -10,6 +10,7 @@ import { captureExecute } from "crustjs/testing";
 import { describe, expect, it } from "vite-plus/test";
 
 import { startupBudget } from "../../../packages/crust/test/support/perf-budget";
+import { app as agents } from "../examples/guide/agents";
 import { database } from "../examples/guide/contexts-setup";
 import { limits } from "../examples/guide/diagnostics";
 import { debug } from "../examples/guide/error-handling";
@@ -239,6 +240,19 @@ it.each([
 		'{"type":"event","data":{"step":"build"}}\n{"type":"event","data":{"step":"ship"}}\n{"type":"result","data":{"target":"prod","healthy":true}}\n',
 		"build: done\nship: done\n",
 	],
+	[["releases", "--json"], 0, '[{"id":"r2","target":"prod"},{"id":"r1","target":"staging"}]\n', ""],
+	[
+		["releases", "--fields", "target,revision", "--json"],
+		0,
+		'[{"target":"prod","revision":"v2"},{"target":"staging","revision":"v1"}]\n',
+		"",
+	],
+	[
+		["releases", "--fields", "revision", "--fields", "id"],
+		0,
+		"id=r2 revision=v2\nid=r1 revision=v1\n",
+		"",
+	],
 	[["deploy", "prod", "--dry-run"], 0, "Would deploy latest to prod\n", ""],
 	[
 		["deploy", "prod"],
@@ -261,6 +275,24 @@ it.each([
 	expect(result.stdout).toBe(stdout);
 	expect(result.stderr).toBe(stderr);
 });
+
+it("returns only the requested release fields to programmatic callers", async () => {
+	const outcome = await run(agents, ["releases"], { flags: { fields: ["revision"] } });
+	if (outcome.status !== "completed") {
+		throw new Error("Expected releases to complete");
+	}
+	expect(outcome.result).toEqual([{ revision: "v2" }, { revision: "v1" }]);
+});
+
+it.each(["id,unknown", "__proto__", ","])(
+	"rejects --fields %s without printing release data",
+	(fields) => {
+		const result = runGuideExample("agents.ts", ["releases", "--fields", fields, "--json"]);
+		expect(result.status).toBe(2);
+		expect(result.stdout).toBe("");
+		expect(JSON.parse(result.stderr)).toMatchObject({ code: "VALIDATION" });
+	},
+);
 
 describe("commands guide plugin fallback", () => {
 	const entry = join(import.meta.dirname, "../examples/guide/commands-plugins.ts");

@@ -21,6 +21,16 @@ Register the Extensions you need on the root, in any order:
 - **[Skill](#skills):** give shell agents instructions ahead of time, including when to use the CLI. They still need the executable.
 - **[MCP](#mcp):** expose selected actions as tools to clients without a shell. Calls have empty stdin and can't pass Extension flags.
 
+## Give a recurring task one command
+
+Start with a question an agent often has to answer. For example, “Did the last production rollout recover?” might require listing releases, finding the latest deployment, then checking its failures and traffic. If callers keep repeating that sequence, consider a read-only command such as `my-cli rollout-check prod --json`.
+
+- **Resolve the deployment once.** Use its ID for both reads so a new deployment can't change which release you're checking. Combine the reads in the action with a shared [Context](/docs/guide/contexts) or [OpenAPI client](/docs/modules/openapi#the-api-client). One CLI invocation can make several requests.
+- **Return the evidence for the decision.** Include the deployment ID, time window, request count and failure count. If no requests arrived, say `inconclusive` rather than `healthy`. Keep the verdict in the result, even if you also [report a limitation](/docs/guide/terminal-io#report-advice) on stderr.
+- **Leave the next decision to the caller.** [Suggest a command](#next-steps) to inspect failures. Don't roll back a deployment as a side effect of checking it.
+
+Keep the individual operations available for other questions. If callers need different combinations each time, improve [discovery](#discovery) rather than adding a command for every combination.
+
 ## Structured input
 
 [`jsonInput()`](/docs/modules/extensions/json-input) adds `--input`. Pass a command's arguments and flags as one JSON object, inline, from a file (`@path`), or from stdin (`-`). Excerpt:
@@ -64,6 +74,23 @@ Declare the result's shape with [`.result(schema)`](/docs/guide/values-and-valid
 </include>
 
 TypeScript checks the action's return value and infers [`outcome.result`](/docs/api/crust#runapp-path-input-options). At runtime a mismatch fails with `OUTPUT`. If the library emits JSON Schema, `schema`, MCP, and skills expose it.
+
+## Let callers select fields
+
+For a read-only list, return a small set of useful fields by default. Let callers ask for more by name instead of printing a large response and asking an agent to filter it. For example:
+
+```sh
+$ my-cli releases --fields target,revision --json
+[{"target":"prod","revision":"v2"},{"target":"staging","revision":"v1"}]
+```
+
+<include lang="ts">../../../examples/guide/agents.ts#releases</include>
+
+Here `--fields` belongs to `releases`, not to `json()`. The flag schema accepts only the public keys in `release`. Omit the flag for `id` and `target`, or repeat it to combine selections. [Delimiter splitting](/docs/guide/arguments-and-flags#delimiters) drops empty segments. An empty selection or unknown name fails before the action runs.
+
+The action returns the selected fields, so text output, JSON and [`run()`](/docs/api/crust#runapp-path-input-options) use the same data. Pass an array such as `{ flags: { fields: ["revision"] } }` to `run()`. If the API supports field selection, pass the validated names to it to reduce the size of the response too.
+
+Keep private fields out of the public schema. Selecting fewer fields is not access control. For paginated data, select fields on the items and keep the continuation cursor outside them.
 
 ## Streaming
 
@@ -201,6 +228,7 @@ For non-interactive runs, set `env: "ACME_TOKEN"` on [`createAuth()`](/docs/modu
 
 Test the [CLI boundary](/docs/guide/testing#capture-terminal-behavior) with no terminal:
 
+- Run a common task with a known answer. Check that an empty page with a continuation cursor isn't mistaken for the end of the list, and that missing evidence isn't reported as success.
 - Parse stdout and compare it with the advertised schema. Check stderr separately for diagnostics and secrets.
 - Omit required input and confirmation. Verify a failure, no prompt, and no mutation.
 - Preview a destructive operation and check nothing changed. Cancel a long operation and verify cleanup.
