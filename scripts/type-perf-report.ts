@@ -43,7 +43,7 @@ const fixtures = [
 	{ name: "200 scoped commands", size: 200, scoped: true },
 	// Isolate the cost of using a definition key from just importing its declaration.
 	{ name: "400 commands with prompts", size: 400, keys: "prompts" },
-	{ name: "400 commands with prompts and other imports", size: 400, keys: "mixed" },
+	{ name: "400 commands with prompts and metadata", size: 400, keys: "mixed" },
 	{ name: "400 commands with unused key imports", size: 400, keys: "unused" },
 	{ name: "OpenAPI" },
 ] as const;
@@ -310,23 +310,33 @@ export function generateKeyConsumerSource(
 ): string {
 	const { methods, direct, root, child } = commandSyntax(syntax);
 	const used = keys !== "unused";
+	const mixed = keys === "mixed";
 	const lines = [
-		`import { ${methods ? "" : "execute, "}${direct ? "" : "Crust, "}defineCommand } from "crustjs";`,
+		`import { ${methods ? "" : "execute, "}${direct ? "" : "Crust, "}defineCommand, defineExtension } from "crustjs";`,
 		`import ${used ? "" : "type "}{ prompts } from "crustjs/extensions/prompts";`,
 	];
 	if (keys !== "prompts") {
 		lines.push(
 			'import type { Completer } from "crustjs/completion";',
 			'import type { SettingKey } from "crustjs/config";',
+			'declare module "crustjs" { interface CommandExtras { trace?: boolean; label?: string } }',
 		);
+	}
+	if (mixed) {
+		lines.push('const trace = defineExtension("trace").owns({ commands: { trace: true } });');
 	}
 	const prompt = used ? 'prompt: "Where?", ' : "";
 	for (let index = 0; index < size; index++) {
+		const meta =
+			keys === "prompts"
+				? ""
+				: `, { description: "Deploy ${index}"${mixed ? ", trace: true" : ""} }`;
 		const chain = `.flags({ region${index}: { type: "string", ${prompt}default: "eu" }, dry${index}: { type: "boolean" } }).action(({ flags }) => { void flags.region${index}; })`;
-		lines.push(`const command${index} = ${child(`"deploy-${index}"`, chain)};`);
+		lines.push(`const command${index} = ${child(`"deploy-${index}"${meta}`, chain)};`);
 	}
+	const extensions = mixed ? ".extend(prompts(), trace)" : used ? ".extend(prompts())" : "";
 	lines.push(
-		`const app = ${root}("deploy")${used ? ".extend(prompts())" : ""}`,
+		`const app = ${root}("deploy")${extensions}`,
 		...addCommands(size),
 		";",
 		methods ? "void app.execute();" : "void execute(app);",

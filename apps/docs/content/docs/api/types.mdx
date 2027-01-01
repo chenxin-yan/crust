@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`, `FlagExtras`, `ValueFlagExtras`, and `CommandExtras`
 
-Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it. TypeScript checks ownership by command path and definition kind: owning a key on arguments does not cover flags. With `strictNullChecks`, a definition branch that sets a key requires a possible owner. Optional values, conditional registrations, runtime-only paths and widened types can leave the check to preparation. Without `strictNullChecks`, preparation checks ownership.
+Use [module augmentation](/docs/guide/extensions#own-a-definition-key) to add optional properties to definitions. Register the key with [`.owns()`](#extensionbuilder) on the Extension that reads it. TypeScript checks ownership by command path and definition kind: owning a key on arguments does not cover flags. With `strictNullChecks`, a key that is present with a defined value on every branch of a definition requires a possible owner. Optional values, conditional registrations, runtime-only paths and widened types can leave the check to preparation. Without `strictNullChecks`, preparation checks ownership.
 
 | Interface         | Where the key is accepted                                                                    |
 | ----------------- | -------------------------------------------------------------------------------------------- |

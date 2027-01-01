@@ -495,7 +495,7 @@ export type EntryReadiness<
 			? `Conflicting Context requirements in "${Name}"`
 			: [Missing] extends [never]
 				? ReadyUnless<
-						| Unowned<Name, Meta, CommandKeys, "commands", S["owned"]>
+						| Unowned<Name, Meta, CommandKeys & keyof Meta, "commands", S["owned"]>
 						| ([ArgKeys | FlagKeys] extends [never]
 								? never
 								: InputErrors<Name, Flags, Args, S["owned"]>)
@@ -994,7 +994,7 @@ type ArgKeys = Extract<keyof ArgExtras, string>;
 type FlagKeys = Extract<keyof (FlagExtras & ValueFlagExtras), string>;
 type CommandKeys = Extract<keyof CommandExtras, string>;
 
-type UsesKey<D, Key extends string> = D extends { [P in Key]: infer Value }
+type UsesKey<D, Key extends string> = [D] extends [{ [P in Key]: infer Value }]
 	? undefined extends Value
 		? never
 		: Key
@@ -1016,23 +1016,40 @@ type Unowned<
 				: `No Extension owns "${Keys}" on ${Surface} of "${Path}"; use .extend() on the command or an ancestor`
 	: never;
 
-type Members<D> = D extends { type: "exclusive"; flags: infer F } ? F[keyof F] : never;
-type InputErrors<Path extends string, Flags, Args extends ArgsDef, Owned> =
-	| Unowned<Path, Flags[keyof Flags] | Members<Flags[keyof Flags]>, FlagKeys, "flags", Owned>
-	| Unowned<Path, Args[number], ArgKeys, "args", Owned>;
+// Inspect one definition at a time: two flags may have different keys, but
+// when one flag is conditional, only a key present on every branch is required.
+type FlagErrors<Path extends string, Flags, Owned> = {
+	[N in keyof Flags & string]-?: Unowned<Path, Flags[N], FlagKeys & keyof Flags[N], "flags", Owned>;
+}[keyof Flags & string];
 
-// Test one cached shape before checking individual definitions.
+type InputErrors<Path extends string, Flags, Args extends ArgsDef, Owned> =
+	| FlagErrors<Path, Flags, Owned>
+	| {
+			[N in keyof Flags & string]-?: Flags[N] extends { type: "exclusive"; flags: infer F }
+				? FlagErrors<Path, F, Owned>
+				: never;
+	  }[keyof Flags & string]
+	| { [I in keyof Args]-?: Unowned<Path, Args[I], ArgKeys & keyof Args[I], "args", Owned> }[number];
+
+// Most commands need no per-key checks. Cache one shape per set of owners,
+// including members of exclusive flag groups.
+type PlainFlag<Owned extends string> = { readonly type: unknown } & {
+	[K in FlagKeys as `flags:${K}` extends Owned ? never : K]?: never;
+};
 type PlainInputs<Owned extends string> = {
+	readonly [commandMetadata]?: {
+		[K in CommandKeys]?: `commands:${K}` extends Owned ? unknown : never;
+	};
 	readonly flags: Readonly<
 		Record<
 			string,
-			{ type: unknown; flags?: never } & {
-				[K in FlagKeys as `flags:${K}` extends Owned ? never : K]?: never;
+			PlainFlag<Owned> & {
+				readonly flags?: Readonly<Record<string, PlainFlag<Owned>>>;
 			}
 		>
 	>;
 	readonly args: ReadonlyArray<
-		{ type: unknown } & { [K in ArgKeys as `args:${K}` extends Owned ? never : K]?: never }
+		{ readonly type: unknown } & { [K in ArgKeys as `args:${K}` extends Owned ? never : K]?: never }
 	>;
 };
 
@@ -1140,39 +1157,45 @@ type MissingContext<Path extends string, K extends string> = string extends K
 	? never
 	: `Context "${K}" needed by "${Path}" is not provided; use .provide() on the command or an ancestor`;
 
-type MissingInputOwner<Path extends string, S, Parent extends Scope, Here> = S extends {
+type MissingOwner<Path extends string, S, Owned extends string> = S extends {
 	flags: infer F;
 	args: infer A extends ArgsDef;
+	readonly [commandMetadata]?: infer Meta;
 }
-	? InputErrors<Path, F, A, Parent["owned"] | (Here extends Placement ? Here["owned"] : never)>
+	? | InputErrors<Path, F, A, Owned>
+		| Unowned<Path, Meta, CommandKeys & keyof Meta, "commands", Owned>
 	: never;
 
 // Conditional commands retain every provider and child branch, including beside an empty branch.
-type ChildErrors<Path extends string, S, Parent extends Scope> = S extends {
+type ChildErrors<
+	Path extends string,
+	S,
+	Parent extends Scope,
+	// Test the siblings together before distributing over their shapes. Most
+	// trees have no augmented keys, or one ancestor covers every child.
+	Covered = [ArgKeys | FlagKeys | CommandKeys] extends [never]
+		? true
+		: [S] extends [PlainInputs<Parent["owned"]>]
+			? true
+			: false,
+> = S extends {
 	readonly children: infer Children;
 	readonly [commandProviders]?: infer Local;
 	readonly [commandScope]?: infer Here;
 }
-	? | ([CommandKeys] extends [never]
+	? | (Covered extends true
 				? never
 				: [Path] extends [never]
 					? never
-					: S extends { readonly [commandMetadata]?: infer Meta }
-						? Unowned<
-								Path,
-								Meta,
-								CommandKeys,
-								"commands",
+					: S extends PlainInputs<
 								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
-							>
-						: never)
-		| ([ArgKeys | FlagKeys] extends [never]
-				? never
-				: [Path] extends [never]
-					? never
-					: S extends PlainInputs<Parent["owned"]>
+						  >
 						? never
-						: MissingInputOwner<Path, S, Parent, Here>)
+						: MissingOwner<
+								Path,
+								S,
+								Parent["owned"] | (Here extends Placement ? Here["owned"] : never)
+							>)
 		| (Here extends Placement
 				? ScopeErrors<Path, Children, Parent, Uncovered<Local, Here["defaults"]>, Here>
 				: | (keyof Parent["hooks"] extends never

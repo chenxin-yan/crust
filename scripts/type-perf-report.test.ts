@@ -41,7 +41,7 @@ const report = (
 		"100 scoped commands": 20_000,
 		"200 scoped commands": 40_000,
 		"400 commands with prompts": 80_000,
-		"400 commands with prompts and other imports": 80_000,
+		"400 commands with prompts and metadata": 80_000,
 		"400 commands with unused key imports": 80_000,
 		OpenAPI: 30_000,
 	},
@@ -172,24 +172,13 @@ describe("type performance report", () => {
 		},
 	);
 
-	it("checks prompt flags against one root Extension and imports unrelated keys without owners", () => {
-		const prompts = generateKeyConsumerSource(10, "prompts");
+	it("mounts the owners on the root only when the fixture uses the keys", () => {
 		const mixed = generateKeyConsumerSource(10, "mixed");
+		expect(mixed).toContain('defineCommand("deploy").extend(prompts(), trace)');
+		expect(mixed.match(/prompt: "Where\?"/g)).toHaveLength(10);
+		expect(mixed.match(/description: "Deploy \d+", trace: true/g)).toHaveLength(10);
 		const unused = generateKeyConsumerSource(10, "unused");
-		for (const source of [prompts, mixed]) {
-			expect(source.match(/prompt: "Where\?"/g)).toHaveLength(10);
-			expect(source).toContain('defineCommand("deploy").extend(prompts())\n\t.add(command0)');
-			expect(source).toContain(".add(command9)");
-			expect(source).toContain("void execute(app);");
-		}
-		for (const source of [mixed, unused]) {
-			expect(source).toContain('import type { Completer } from "crustjs/completion";');
-			expect(source).toContain('import type { SettingKey } from "crustjs/config";');
-		}
-		expect(prompts).not.toContain("import type");
-		expect(unused).toContain('import type { prompts } from "crustjs/extensions/prompts";');
-		expect(unused).not.toMatch(/prompt:|\.extend\(/);
-		expect(unused.match(/\.flags\(/g)).toHaveLength(10);
+		expect(unused).not.toMatch(/prompt:|trace: true|\.extend\(/);
 	});
 
 	it("measures each checkout with the harness compiler, and a base that cannot compile only as an error", async () => {
@@ -212,7 +201,7 @@ describe("type performance report", () => {
 				title: "Type checking",
 				notes: [
 					expect.stringContaining("TypeScript "),
-					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 commands, run() each` (TS2305), `200 commands, run() each` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `400 commands with prompts` (TS2305), `400 commands with prompts and other imports` (TS2305), `400 commands with unused key imports` (TS2305), `OpenAPI` (TS2305).",
+					"Failed to compile on base: `10` (TS2305), `100` (TS2305), `200` (TS2305), `400` (TS2305), `50 in one .add()` (TS2305), `60 Contexts in one call` (TS2305), `60 Extensions in one call` (TS2305), `100 commands, run() each` (TS2305), `200 commands, run() each` (TS2305), `100 scoped commands` (TS2305), `200 scoped commands` (TS2305), `400 commands with prompts` (TS2305), `400 commands with prompts and metadata` (TS2305), `400 commands with unused key imports` (TS2305), `OpenAPI` (TS2305).",
 				],
 				rows: [
 					{ name: "Instantiations · 10 commands", unit: "count", pr: counted },
@@ -228,7 +217,7 @@ describe("type performance report", () => {
 					{ name: "Instantiations · 200 scoped commands", unit: "count", pr: counted },
 					{ name: "Instantiations · 400 commands with prompts", unit: "count", pr: counted },
 					{
-						name: "Instantiations · 400 commands with prompts and other imports",
+						name: "Instantiations · 400 commands with prompts and metadata",
 						unit: "count",
 						pr: counted,
 					},

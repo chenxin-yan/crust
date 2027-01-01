@@ -59,6 +59,16 @@ declare module "crustjs" {
 
 // @ts-expect-error -- inferring an owner must not hide a misspelling beside a valid key
 defineExtension("typo").owns({ flags: { caption: true, captino: true } });
+// A conditional definition can omit the key entirely. Check the chosen branch in preparation.
+const hinted = { type: "string", caption: "Name" } as const;
+const plain = { type: "string" } as const;
+void snapshot(
+	defineCommand("maybe", interactive ? { caption: "App" } : {})
+		.flags({ name: interactive ? hinted : plain })
+		.args(interactive ? { name: "file", ...hinted } : { name: "file", ...plain }),
+);
+void snapshot(defineCommand("maybe").flags(interactive ? { name: hinted } : { name: plain }));
+
 const args = defineExtension("args").owns({ args: { caption: true } });
 const flags = defineExtension("flags").owns({ flags: { caption: true } });
 const commands = defineExtension("commands").owns({ commands: { caption: true } });
