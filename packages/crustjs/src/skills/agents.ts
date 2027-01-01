@@ -1,5 +1,6 @@
 import { AGENT_IDS, AGENTS } from "./agents.generated.ts";
 import { sharedSkillsDir } from "./link.ts";
+import { profileSkillsDir } from "./profiles.ts";
 
 export type Scope = "global" | "project";
 
@@ -45,12 +46,7 @@ const AGENT_ROWS: Readonly<
 	>
 > = AGENTS;
 
-/**
- * Absolute global skills directory, or `undefined` when the agent has none. A non-blank override
- * value replaces the home-relative directory; it is trimmed, as upstream does for every override
- * except `XDG_CONFIG_HOME`, and a relative value resolves against the working directory, so
- * folders always compare in one absolute form.
- */
+/** Absolute global skills directory, or `undefined` when the agent has none. */
 function globalSkillsDir(agent: AgentTarget): string | undefined {
 	const [, , dir, overrideVariable, overrideDir = ""] = AGENT_ROWS[agent];
 	const override = overrideVariable && process.env[overrideVariable]?.trim();
@@ -58,9 +54,11 @@ function globalSkillsDir(agent: AgentTarget): string | undefined {
 	if (override) {
 		return pathModule.resolve(override, overrideDir);
 	}
-	return dir === null
-		? undefined
-		: pathModule.join(process.getBuiltinModule("node:os").homedir(), dir);
+	if (dir === null) {
+		return undefined;
+	}
+	const home = process.getBuiltinModule("node:os").homedir();
+	return profileSkillsDir(agent, home, process.env) ?? pathModule.join(home, dir);
 }
 
 /** Returns agents that use the canonical `.agents/skills` layout. */

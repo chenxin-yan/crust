@@ -5,7 +5,7 @@
 // Each snapshot runs in a child process with an empty environment, so nothing from this machine
 // leaks in. The child records every environment variable `skills` reads; each one is then set to
 // a sentinel directory in another child, and an agent whose global directory moves under it gets
-// that variable as its override. Any other effect fails the generation.
+// that variable as its override. For multi-variable profiles, verify the runtime resolver instead.
 import { execFile, execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -13,6 +13,8 @@ import os from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+
+import { PROFILE_VARIABLES, profileSkillsDir } from "../src/skills/profiles.ts";
 
 const REGENERATE_COMMAND = "pnpm --filter crustjs run generate:agents";
 const OUTPUT = fileURLToPath(new URL("../src/skills/agents.generated.ts", import.meta.url));
@@ -146,10 +148,15 @@ function posixRelative(dir: string, root: string): string | undefined {
 
 async function generate(): Promise<{ version: string; source: string }> {
 	const baseline = await runSnapshot();
-	const variables = baseline.reads.filter((name) => name !== "HOME" && name !== "USERPROFILE");
+	const variables = [...new Set([...baseline.reads, ...PROFILE_VARIABLES])].filter(
+		(name) => name !== "HOME" && name !== "USERPROFILE",
+	);
 	const probes = await Promise.all(
 		variables.map(async (variable) => {
-			const value = resolve(`/crust-generate-agents-env/${variable}`);
+			const value =
+				variable === "HERMES_DATA_DIR_SUFFIX"
+					? "-work"
+					: resolve(`/crust-generate-agents-env/${variable}`);
 			return { variable, value, snapshot: await runSnapshot(variable, value) };
 		}),
 	);
@@ -181,6 +188,13 @@ async function generate(): Promise<{ version: string; source: string }> {
 			}
 			if (agent.projectSkillsDir !== base.projectSkillsDir) {
 				fail(agent.id, `its project directory becomes "${agent.projectSkillsDir}"`);
+			}
+			const profile = profileSkillsDir(agent.id, SENTINEL_HOME, { [variable]: value });
+			if (profile !== undefined) {
+				if (agent.globalSkillsDir !== profile) {
+					fail(agent.id, `expected "${profile}", got "${agent.globalSkillsDir}"`);
+				}
+				continue;
 			}
 			if (agent.globalSkillsDir === base.globalSkillsDir) {
 				continue;
@@ -220,6 +234,10 @@ async function generate(): Promise<{ version: string; source: string }> {
 		join(dirname(fileURLToPath(import.meta.resolve("skills/package.json"))), "LICENSE"),
 		"utf8",
 	);
+	const notice = readFileSync(new URL("../SKILLS-LICENSE.txt", import.meta.url), "utf8");
+	if (notice.replaceAll("\r\n", "\n") !== license.replaceAll("\r\n", "\n")) {
+		throw new Error("Review the new skills/LICENSE and update SKILLS-LICENSE.txt.");
+	}
 	const copyright = license.match(/^Copyright .+$/m)?.[0];
 	if (!copyright) {
 		throw new Error("skills/LICENSE has no copyright line.");
@@ -236,7 +254,7 @@ ${entries.map(({ id }) => `\t${JSON.stringify(id)},`).join("\n")}
 
 /**
  * Agent id: [label, project skills dir, global skills dir under the home directory or \`null\`],
- * then, when an environment variable relocates the global skills dir, [variable, path under it].
+ * then, for simple overrides, [variable, path under it]. See profiles.ts for multi-variable profiles.
  */
 export const AGENTS = ${JSON.stringify(Object.fromEntries(entries.map(({ id, row }) => [id, row])))} as const;
 `;

@@ -10,6 +10,7 @@ import type {
 } from "../../src/index.ts";
 import { snapshot, defineCommand } from "../../src/index.ts";
 import { AGENTS } from "../../src/skills/agents.generated.ts";
+import { PROFILE_VARIABLES } from "../../src/skills/profiles.ts";
 import { runBuildHooks } from "./build-hooks.ts";
 
 export async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>> {
@@ -22,6 +23,9 @@ export async function buildArtifacts(app: AnyCrust): Promise<Map<string, string>
 
 /** Unsets every variable that relocates an agent's global directory, so the host's do not leak in. */
 export function stubAgentOverridesUnset(): void {
+	for (const variable of PROFILE_VARIABLES) {
+		vi.stubEnv(variable, undefined);
+	}
 	for (const row of Object.values(AGENTS)) {
 		if (row.length === 5) {
 			vi.stubEnv(row[3], undefined);

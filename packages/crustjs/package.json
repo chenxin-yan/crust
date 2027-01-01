@@ -25,7 +25,8 @@
 	],
 	"files": [
 		"skills",
-		"dist"
+		"dist",
+		"SKILLS-LICENSE.txt"
 	],
 	"exports": {
 		".": {
@@ -96,7 +97,7 @@
 		"@crustjs/utils": "workspace:^"
 	},
 	"devDependencies": {
-		"skills": "1.11.0",
+		"skills": "1.12.2",
 		"vite-plus": "catalog:",
 		"zod": "catalog:"
 	},
