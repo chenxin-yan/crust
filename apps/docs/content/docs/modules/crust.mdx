@@ -353,6 +353,8 @@ Run `npx @crustjs/cli telemetry` to check your setting. Use `enable` instead of 
 - **Project creation:** successful scaffolds, with only the tool version and CI status.
 - **Monthly activity:** outside CI, both tools share a local month marker to count active installations once per UTC month without sending an installation ID.
 
+Crust reports an internal exception only when the first stack frame points to a recognized function in the installed CLI. Reports cover `TypeError`, `ReferenceError` and `RangeError` on Node.js and Bun. An ordinary build failure, such as a failed type check, isn’t an internal exception.
+
 We keep events for one year without persistent user IDs. We use IP addresses for rate limiting but don’t store them with events. Reports exclude raw arguments, paths, project names, source code, environment values, error messages and full stack traces.
 
 Set `CRUST_TELEMETRY_DEBUG=1` to preview events on stderr instead of sending them. Previews respect opt-outs and leave the monthly marker unchanged.

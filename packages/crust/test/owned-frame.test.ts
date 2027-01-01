@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { containsFrame, firstFrame } from "../src/owned-frame.ts";
+import { firstFrame, owningSite } from "../src/owned-frame.ts";
 import { defined } from "./support/helpers.ts";
 
 function ownCommand() {
@@ -15,9 +15,13 @@ it.each(["at build (file:///bundle.js:2:5)", "at file:///bundle.js:2:5"])(
 		const top = defined(firstFrame(error), "top frame");
 		expect(top.file).toBe("file:///bundle.js");
 		const code = ownCommand.toString();
-		expect(containsFrame("vendor();\n" + code, ownCommand, top)).toBe(true);
-		expect(containsFrame("vendor();\n" + code, ownCommand, { ...top, line: 1 })).toBe(false);
-		expect(containsFrame("vendor();\n" + code + code, ownCommand, top)).toBe(false);
+		const sites = { build: ownCommand };
+		expect(owningSite("vendor();\n" + code, sites, top)).toBe("build");
+		expect(owningSite("vendor();\n" + code, sites, { ...top, line: 1 })).toBeUndefined();
+		expect(owningSite("vendor();\n" + code + code, sites, top)).toBeUndefined();
+		expect(
+			owningSite(code + "\nvendor();", sites, { ...top, line: code.split("\n").length + 1 }),
+		).toBeUndefined();
 	},
 );
 

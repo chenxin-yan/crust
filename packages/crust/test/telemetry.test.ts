@@ -391,73 +391,73 @@ it("aborts delivery and stops waiting for an unresponsive transport at 250 ms", 
 	}
 });
 
-it("attributes staged CLI failures to the throwing function, not its callers", () => {
-	const source = readFileSync(join(import.meta.dirname, "../.crust/root/bin/crust.js"), "utf8");
-	mkdirSync(join(home, "src"));
-	writeFileSync(join(home, "src/cli.ts"), "export {};");
-	writeFileSync(
-		join(home, "package.json"),
-		JSON.stringify({
-			name: "example",
-			version: "0.1.0",
-			crust: { runtime: "bun", artifact: "binary" },
-		}),
-	);
-	// Only change the error constructor at a known validation site. This exercises
-	// the real minifier, V8 stack, hook order and preview without sending a request.
-	function preview(marker: string, constructor: string, ...args: Array<string>) {
-		expect(source).toContain(marker);
-		const bundle = source.replace(marker, marker.replace("throw Error", "throw " + constructor));
+it.each([process.execPath, "bun"])(
+	"attributes staged CLI failures to the throwing function under %s",
+	(runtime) => {
+		const source = readFileSync(join(import.meta.dirname, "../.crust/root/bin/crust.js"), "utf8");
+		mkdirSync(join(home, "src"));
+		writeFileSync(join(home, "src/cli.ts"), "export {};");
 		writeFileSync(
-			join(home, "probe.mjs"),
-			bundle + '\nfunction external(){return new TypeError("private")}',
+			join(home, "package.json"),
+			JSON.stringify({
+				name: "example",
+				version: "0.1.0",
+				crust: { runtime: "bun", artifact: "binary" },
+			}),
 		);
-		const result = spawnSync(
-			process.execPath,
-			[
-				"--input-type=module",
-				"-e",
-				`const fs = process.getBuiltinModule("node:fs");
-				const stat = fs.fstatSync;
-				fs.fstatSync = (fd, ...rest) => fd <= 2 ? {isCharacterDevice: () => true, rdev: 0} : stat(fd, ...rest);
-				process.getBuiltinModule("node:tty").isatty = fd => fd <= 2;
-				await import("./probe.mjs");`,
-				"probe.mjs",
-				"build",
-				...args,
-			],
-			{
+		// Only change the error constructor at a known validation site. This exercises
+		// the real minifier, runtime stack, hook order and preview without sending a request.
+		function preview(marker: string, constructor: string, ...args: Array<string>) {
+			expect(source).toContain(marker);
+			const bundle = source.replace(marker, marker.replace("throw Error", "throw " + constructor));
+			// Throw inside the helper: Bun 1.4 attributes a returned Error to the caller that throws it.
+			writeFileSync(
+				join(home, "probe.mjs"),
+				bundle + '\nfunction external(){throw new TypeError("private")}',
+			);
+			const result = spawnSync(runtime, ["probe.mjs", "build", ...args], {
 				cwd: home,
 				encoding: "utf8",
 				timeout: 4000,
 				env: { ...process.env, CRUST_TELEMETRY_DEBUG: "1", NO_UPDATE_NOTIFIER: "1" },
-			},
+			});
+			expect(result.status, result.stderr).toBe(1);
+			const event = defined(
+				result.stderr.split("\n").find((line) => line.startsWith("{")),
+				"preview: " + result.stderr,
+			);
+			expect(event).not.toContain("private");
+			return parseJsonText(event);
+		}
+		const plan = 'throw Error("--aot and --bytecode';
+		expect(preview(plan, "new TypeError", "--aot", "--bytecode")).toMatchObject({
+			exception: { code: "plan_build", type: "TypeError" },
+		});
+		expect(
+			preview(
+				"throw Error(`Arguments for tsc were given",
+				"new TypeError",
+				"--no-typecheck",
+				"--",
+				"private",
+			),
+		).toMatchObject({
+			exception: { code: "build", type: "TypeError" },
+		});
+		expect(preview(plan, "external", "--aot", "--bytecode")).not.toHaveProperty("exception");
+		expect(preview(plan, "Error", "--aot", "--bytecode")).not.toHaveProperty("exception");
+		writeFileSync(
+			join(home, "package.json"),
+			JSON.stringify({ name: "example", version: "0.1.0", crust: { private: true } }),
 		);
-		expect(result.status, result.stderr).toBe(1);
-		const event = defined(
-			result.stderr.split("\n").find((line) => line.startsWith("{")),
-			"preview: " + result.stderr,
-		);
-		expect(event).not.toContain("private");
-		return parseJsonText(event);
-	}
-	const plan = 'throw Error("--aot and --bytecode';
-	expect(preview(plan, "new TypeError", "--aot", "--bytecode")).toMatchObject({
-		exception: { code: "plan_build", type: "TypeError" },
-	});
-	expect(
-		preview(
-			"throw Error(`Arguments for tsc were given",
-			"new TypeError",
-			"--no-typecheck",
-			"--",
-			"private",
-		),
-	).toMatchObject({
-		exception: { code: "build", type: "TypeError" },
-	});
-	expect(preview(plan, "external", "--aot", "--bytecode")).not.toHaveProperty("exception");
-}, 15_000);
+		expect(
+			preview("throw Error(`Unknown package.json crust key", "new ReferenceError"),
+		).toMatchObject({
+			exception: { code: "config", type: "ReferenceError" },
+		});
+	},
+	15_000,
+);
 
 const stalls =
 	"setGlobalProxyFromEnv" in http ? ["direct", "proxy", "tunnel", "refused", "slow"] : ["direct"];
