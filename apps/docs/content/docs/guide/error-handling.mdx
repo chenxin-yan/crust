@@ -52,7 +52,7 @@ Context-managed resources don't need action-level `try`/`finally`. If disposal a
 
 ## Define error classes
 
-When the same failure is thrown from several places, or tests and callers need to recognize it, give it a class:
+Use [`defineError()`](/docs/api/errors#defineerrorcode-make) when callers need to recognize a failure or read its details. It returns an `Error` constructor. Define it once and share it with your callers:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
 
@@ -63,8 +63,8 @@ Error: No app.config.json found. Run `app init` to create one.
 ```
 
 - Recognize it with `instanceof`, never by message text, in [`run()` outcomes](#handle-errors-in-code), tests, and [`onError` hooks](#customize-error-output).
-- Pass the underlying failure as `{ cause }` to keep it for [debugging](#print-stack-traces). Crust renders only the message.
-- Crust inspects only `AbortError` ([cancellation](#cancellation)) and an integer `exitCode` from `1` to `255` ([exit status](#exit-status)). Give an error an identifier-like `code` (such as `NOT_FOUND`) when using [`json()`](/docs/modules/extensions/json#behavior) or MCP so agents can branch on it.
+- Choose a stable `code` for [`--json`](/docs/modules/extensions/json#behavior) and MCP. Put only public data in `message` and `details`. Keep the underlying failure as `cause` for [debugging](#print-stack-traces).
+- The error exits with status 1. To override it, return an `exitCode` alongside `message`.
 
 ## Exit status
 
@@ -96,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - To set a default across commands, return `{ exitCode: n }` from an [`onResult` hook](/docs/guide/extensions#handle-command-results). An action's explicit code wins, even `0`.
-- To fail with a custom status, throw an error with an integer `exitCode` in `1`–`255`, such as `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Invalid codes on thrown values are ignored so they never hide the original error.
+- Use an integer `exitCode` in `1`–`255` for failures. Errors from `defineError()` reject invalid codes at construction. Crust ignores invalid codes on other thrown values so they never hide the original error.
 - Setting `process.exitCode` in an action or hook has no effect: `execute()` overwrites it. `onError` hooks change how a failure prints, never its status.
 - [`run()` outcomes](#handle-errors-in-code) and [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) report the same `exitCode`. An [MCP](/docs/modules/mcp#results) tool call whose exit code is not 0 is a tool error (`isError`), a completed one included.
 
@@ -114,7 +114,7 @@ Crust prints only the message. To see the stack and the `cause` chain when debug
 
 ```sh
 $ app --debug
-ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+Error: No app.config.json found. Run `app init` to create one.
     at loadConfig (cli.ts:…)
     …
 Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
@@ -158,7 +158,7 @@ See [`execute()`](/docs/api/crust#cancellation-and-repeated-signals) for caller 
 
 <include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
 
-The outcome preserves the original error unless disposal also fails; then a `SuppressedError` contains both failures.
+`outcome.error` is `unknown`: a dependency can throw any value. The outcome preserves the original error unless disposal also fails; then a `SuppressedError` contains both failures.
 
 To assert rendered messages and exit codes, use [`captureExecute()`](/docs/guide/testing#capture-terminal-behavior) from `crustjs/testing`.
 

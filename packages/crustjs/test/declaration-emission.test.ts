@@ -11,7 +11,7 @@ const repoRoot = resolve(import.meta.dirname, "../../..");
 const corePkg = resolve(import.meta.dirname, "..");
 const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
-const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
+const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineError, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
 import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { helpCommand, json, search } from "crustjs/extensions";
@@ -33,6 +33,9 @@ export const suiteWithService = defineCommand("suite").add(serviceRoot, serviceR
 
 // Loads the tooling entry point's declarations, which are checked with and without exactOptionalPropertyTypes.
 export type ToolingInput = CommandInputSchema;
+
+export const Missing = defineError("MISSING", (id: string) => ({ message: "Missing", details: { id } }));
+export const missing = new Missing("a");
 
 export const localFlag = defineFlag({ type: "string", choices: ["a"], default: "a" });
 export const localConfigured = defineCommand("local", { sections: [{ title: "Notes", body: "text" }] })

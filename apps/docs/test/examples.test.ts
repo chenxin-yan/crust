@@ -192,7 +192,7 @@ it.each([
 	["config", 1, "", "Error: No app.config.json found. Run `app init` to create one.\n"],
 	["search", 2, "", 'Error: Missing required argument "<pattern>"\n'],
 	["cancel", 130, "", ""],
-	["inspect", 0, "No app.config.json found. Run `app init` to create one.\n", ""],
+	["inspect", 0, "app.config.json\n", ""],
 ])(
 	"error-handling example %s prints only its own diagnostics",
 	(scenario, exitCode, stdout, stderr) => {
@@ -310,7 +310,7 @@ it("error-handling debug example prints the stack and the cause chain under --de
 	const result = runGuideExample("error-handling.ts", ["debug", "--debug"]);
 	expect(result.status).toBe(1);
 	expect(result.stdout).toBe("");
-	expect(result.stderr).toMatch(/^ConfigNotFoundError: No app\.config\.json found\./);
+	expect(result.stderr).toMatch(/^Error: No app\.config\.json found\./);
 	expect(result.stderr).toMatch(/\n {4}at /);
 	expect(result.stderr).toMatch(/\nCaused by: Error: ENOENT/);
 	expect(runGuideExample("error-handling.ts", ["debug"]).stderr).toBe(

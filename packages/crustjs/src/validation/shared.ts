@@ -172,7 +172,7 @@ type AcceptsJson<Input, Seen extends ReadonlyArray<unknown> = []> = [JsonValue] 
 
 // A type recurring inside itself counts as no value, so a recursive input (`Link | null`)
 // compiles (TS2615 otherwise) and is accepted only when a finite value of it is JSON.
-type IsSeen<M, Seen> = true extends (
+export type IsSeen<M, Seen> = true extends (
 	Seen extends unknown ? ([M] extends [Seen] ? ([Seen] extends [M] ? true : false) : false) : never
 )
 	? true

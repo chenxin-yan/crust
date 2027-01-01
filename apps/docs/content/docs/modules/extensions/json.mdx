@@ -36,7 +36,7 @@ On failure, Crust writes one JSON line to stderr instead of the usual `Error:` l
 | Other `Error`                    | `message` (or the error name if empty), an identifier-like `code` if present, and optional `details` from `errorDetails` |
 | Other value                      | `message` set to `String(value)`                                                                                         |
 
-A plain `details` property on another library's error may contain secrets. Crust ignores it. To expose safe details, use [`errorDetails`](/docs/api/errors#errordetails):
+Use [`defineError()`](/docs/api/errors#defineerrorcode-make) for application errors. It publishes `details` without exposing the `cause`. Crust ignores a plain `details` property on other errors because it may contain secrets. To opt an existing class in, use [`errorDetails`](/docs/api/errors#errordetails):
 
 ```ts
 import { errorDetails } from "crustjs";

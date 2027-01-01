@@ -35,6 +35,11 @@ export type JsonCompatible<T> = T extends JsonValue
  */
 export const errorDetails: unique symbol = /* @__PURE__ */ Symbol.for("crustjs.error.details");
 
+/** Whether a value is a publishable error code: 1–64 ASCII word, dot or dash characters, starting with a letter. */
+export function isErrorCode(value: unknown): boolean {
+	return typeof value === "string" && /^[A-Za-z][\w.-]{0,63}$/.test(value);
+}
+
 /**
  * An Error's `code` when it is an identifier-like string (Node's `ENOENT`, an application's
  * `NOT_FOUND`), which `json()` and MCP print beside the message. The shape is all that is
@@ -44,7 +49,7 @@ export const errorDetails: unique symbol = /* @__PURE__ */ Symbol.for("crustjs.e
 export function errorCode(error: Error): string | undefined {
 	try {
 		const { code } = error as Error & { readonly code?: unknown };
-		return typeof code === "string" && /^[A-Za-z][\w.-]{0,63}$/.test(code) ? code : undefined;
+		return typeof code === "string" && isErrorCode(code) ? code : undefined;
 	} catch {
 		return undefined;
 	}

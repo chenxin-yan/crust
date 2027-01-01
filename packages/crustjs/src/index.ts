@@ -102,6 +102,8 @@ export type {
 	ValidationErrorDetails,
 } from "./errors.ts";
 export { CrustError } from "./errors.ts";
+export type { ApplicationError } from "./api/error.ts";
+export { defineError } from "./api/error.ts";
 export { errorDetails } from "@crustjs/utils/json";
 export { artifactPath } from "@crustjs/utils/artifacts";
 export type {
