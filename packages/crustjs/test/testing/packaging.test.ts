@@ -13,9 +13,9 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 const CONSUMER = `import { defineCommand } from "crustjs";
 import { commandInputSchema } from "crustjs/tooling";
 import { completion } from "crustjs/completion";
-import { defineConfig } from "crustjs/config";
+import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { defineEnv } from "crustjs/env";
-import { help } from "crustjs/extensions";
+import { help, helpCommand } from "crustjs/extensions";
 import { prompts } from "crustjs/extensions/prompts";
 import { man } from "crustjs/man";
 import { defineApi } from "crustjs/openapi";
@@ -28,7 +28,7 @@ for (const api of [commandInputSchema, defineEnv, defineApi, man, skills]) {
 }
 const config = defineConfig({ name: "packed", user: { region: { type: "string" } } });
 const app = defineCommand("packed", { version: "1.0.0" })
-	.extend(help(), completion(), prompts(), config.extension)
+	.extend(help(), helpCommand(), completion(), prompts(), configFlags(config), configCommand(config))
 	.flags({ region: { ...config.flag("region"), complete: () => ["eu"], prompt: "Region?" } })
 	.action(({ stdout }) => stdout("packed-root-ok"));
 const captured: CapturedExecute = await captureExecute(

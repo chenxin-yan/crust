@@ -559,7 +559,7 @@ describe("help", () => {
 	it("styles help for the terminal it writes to", async () => {
 		// A description that carries its own styling, as one built with `@crustjs/style` at load does.
 		const app = defineCommand("app", { description: "Test \u001b[31mapp\u001b[39m" })
-			.extend(help({ command: helpCommand }))
+			.extend(help(), helpCommand())
 			.flags({ name: { type: "string", description: "Name" } })
 			.action(() => {});
 
@@ -829,18 +829,27 @@ describe("help", () => {
 		},
 	);
 
-	it("help({ command: helpCommand }) adds help [command...], which prints what --help prints", async () => {
+	it("help() leaves the word help available as a positional argument", async () => {
 		const app = defineCommand("app")
-			.extend(help({ command: helpCommand }))
-			.add(
-				defineCommand("db").add(
-					defineCommand("migrate", { aliases: ["m"], description: "Run migrations" }).action(
-						() => {},
-					),
-				),
-			);
+			.extend(help())
+			.args({ name: "file", type: "string" })
+			.action(({ args, stdout }) => stdout(args.file ?? ""));
+		expect((await captureExecute(app, ["help"])).stdout).toBe("help\n");
+	});
+});
 
-		expect((await snapshotApp(app)).subCommands.help?.extension).toBe(help.id);
+describe("helpCommand", () => {
+	const base = defineCommand("app").add(
+		defineCommand("db").add(
+			defineCommand("migrate", { aliases: ["m"], description: "Run migrations" }).action(() => {}),
+		),
+	);
+
+	it.each(["flag first", "command first"])("prints the same help as --help (%s)", async (order) => {
+		const app =
+			order === "flag first"
+				? base.extend(help(), helpCommand())
+				: base.extend(helpCommand(), help());
 		const viaCommand = await captureExecute(app, ["help", "db", "m"]);
 		const viaFlag = await captureExecute(app, ["db", "migrate", "--help"]);
 		expect(viaCommand.exitCode).toBe(0);
@@ -851,6 +860,12 @@ describe("help", () => {
 		expect((await captureExecute(app, ["help", "--help"])).stdout).toContain(
 			"app help [command...] [options]",
 		);
+	});
+
+	it("returns text or JSON without installing --help or a no-action handler", async () => {
+		const app = base.extend(helpCommand());
+		expect((await captureExecute(app, ["--help"])).stderr).toContain('Unknown flag "--help"');
+		expect((await captureExecute(app, [])).stderr).toContain("Missing command");
 		const unknown = await captureExecute(app, ["help", "nope"]);
 		expect(unknown.stderr).toContain('Unknown command "nope"');
 		expect(unknown.exitCode).toBe(2);
@@ -865,14 +880,26 @@ describe("help", () => {
 			throw new Error(`Expected the help text as a JSON string: ${asJson.stdout}`);
 		}
 		expect(stripAnsi(helpText)).toContain("migrate (m)  Run migrations");
-		const withoutCommand = await captureExecute(
-			defineCommand("app")
-				.extend(help())
-				.args({ name: "file", type: "string" })
-				.action(() => {}),
-			["help"],
-		);
-		expect(withoutCommand.exitCode).toBe(0);
-		expect(withoutCommand.stdout).toBe("");
+	});
+
+	it("keeps the help audience but identifies the renamed command to preRun by its own id", async () => {
+		const seen: Array<string | undefined> = [];
+		const gate = defineExtension("gate").preRun(({ command }) => {
+			seen.push(command.extension);
+		});
+		const app = defineCommand("app", {
+			sections: [
+				{ title: "Help only", body: "visible", only: [help] },
+				{ title: "Not help", body: "hidden", except: [help] },
+			],
+		}).extend(gate, helpCommand({ commandName: "docs" }));
+
+		const { stdout, exitCode } = await captureExecute(app, ["docs"]);
+		expect(exitCode).toBe(0);
+		expect(stdout).toContain("Help only:");
+		expect(stdout).not.toContain("Not help:");
+		expect(helpCommand.id).not.toBe(help.id);
+		expect(seen).toEqual([helpCommand.id]);
+		expect((await captureExecute(app, ["help"])).exitCode).toBe(2);
 	});
 });

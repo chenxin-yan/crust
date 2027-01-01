@@ -1,4 +1,4 @@
-import { snapshot as snapshotApp, defineCommand } from "crustjs";
+import { snapshot as snapshotApp, defineCommand, defineExtension } from "crustjs";
 import type { CommandSnapshot } from "crustjs";
 import { completion } from "crustjs/completion";
 import { confirmation, help, json, jsonInput, schema } from "crustjs/extensions";
@@ -138,6 +138,20 @@ describe("toolsFromSnapshot", () => {
 				(tool) => tool.name,
 			),
 		).toEqual(["work", "schema"]);
+	});
+
+	it("excludes Extension commands by default and never exposes the renamed server", async () => {
+		const extra = defineExtension("test:extra").add(defineCommand("inspect").action(noop));
+		const app = defineCommand("cli")
+			.add(defineCommand("mcp", { mcp: { readOnlyHint: true } }).action(noop))
+			.extend(extra, mcp({ commandName: "serve-mcp" }));
+		const snapshot = await snapshotApp(app);
+		expect(toolsFromSnapshot(snapshot).map((tool) => tool.name)).toEqual(["mcp"]);
+		const include = [["inspect"], ["serve-mcp"], ["serve-mcp", "config"]];
+		expect(toolsFromSnapshot(snapshot, { include }).map((tool) => tool.name)).toEqual([
+			"mcp",
+			"inspect",
+		]);
 	});
 
 	it("exposes an actionable root under its own name", async () => {

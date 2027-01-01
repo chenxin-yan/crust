@@ -35,6 +35,21 @@ describe("mcp", () => {
 		expect(vscode.stderr).toBe("");
 	});
 
+	it("uses the renamed server in client config without renaming Claude's mcp command", async () => {
+		const app = defineCommand("demo").extend(mcp({ commandName: "serve-mcp" }));
+		expect(mcp.id).toBe("crust:mcp");
+		const { exitCode, stdout, stderr } = await captureExecute(app, ["serve-mcp", "config"], {
+			raw: true,
+		});
+		expect(exitCode).toBe(0);
+		const entry = process.argv[1];
+		expect(parseJsonText(stdout)).toHaveProperty(
+			"mcpServers.demo.args",
+			entry === undefined ? ["serve-mcp"] : [...process.execArgv, entry, "serve-mcp"],
+		);
+		expect(stderr).toMatch(/^Or run: claude mcp add demo -- .+ serve-mcp\n$/);
+	});
+
 	it("returns the client JSON, so --json prints it as one JSON string", async () => {
 		const withJson = defineCommand("demo").extend(json(), mcp());
 		const { exitCode, stdout, stderr } = await captureExecute(
@@ -56,8 +71,8 @@ describe("mcp", () => {
 			command: "/usr/bin/node",
 			args: ["--env-file=/proj/.env", "/proj/cli.ts", "mcp"],
 		};
-		const custom = defineCommand("custom").extend(mcp({ launch }));
-		const { exitCode, stdout, stderr } = await captureExecute(custom, ["mcp", "config"], {
+		const custom = defineCommand("custom").extend(mcp({ commandName: "serve-mcp", launch }));
+		const { exitCode, stdout, stderr } = await captureExecute(custom, ["serve-mcp", "config"], {
 			raw: true,
 		});
 		expect(exitCode).toBe(0);
@@ -79,6 +94,10 @@ describe("currentLaunch", () => {
 			);
 		try {
 			expect(currentLaunch()).toEqual({ command: process.execPath, args: ["mcp"] });
+			expect(currentLaunch("serve-mcp")).toEqual({
+				command: process.execPath,
+				args: ["serve-mcp"],
+			});
 		} finally {
 			getBuiltinModule.mockRestore();
 		}

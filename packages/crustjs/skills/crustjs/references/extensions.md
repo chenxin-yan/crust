@@ -6,7 +6,7 @@ Use a function for shared logic, a [Context](contexts.md) for a dependency an ac
 
 Import from `crustjs/extensions` unless noted.
 
-- Attach `help()` at the root. For `app help deploy`, pass `help({ command: helpCommand })`. Unlike `--help`, the contributed command runs `preRun` gates. Rename contributed commands with a literal `commandName` where supported so typed paths stay checked.
+- Attach `help()` at the root for `--help`, `helpCommand()` for `app help deploy`, or both with `.extend(help(), helpCommand())`. Unlike `--help`, the command runs `preRun` gates; check `command.extension === helpCommand.id` to identify it. Rename contributed commands with a literal `commandName` where supported so typed paths stay checked.
 - For missing arguments or flags, install `prompts()` from `crustjs/extensions/prompts` and declare a `prompt` on the input. Supplied values skip the question; a default can still be offered. Typed and noninteractive calls use normal validation. For a conversation inside the action, use `canPrompt()` from `@crustjs/prompts`. Never treat a noninteractive run as consent.
 - Before a mutation, install `confirmation()` on the command or an ancestor and declare `.use(confirmation)` on the command. Return previews first. Then `const ask = await ctx.confirm` and `await ask(message)` before writing. Refusal throws. Noninteractive callers need explicit approval (`--yes`).
 - For agents, use `schema()` for `--llms` and per-command schemas, `search()` when the index is too large, and `nextSteps()` for follow-ups or recovery. Suggestions go to stderr even under `--json`; keep secrets out.

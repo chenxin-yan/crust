@@ -25,6 +25,8 @@ export const app = defineCommand("my-cli", { description: "Manage deployments", 
 	);
 ```
 
+If `mcp` conflicts with an application command, use `mcp({ commandName: "serve-mcp" })`. Run `<cli> serve-mcp config` to generate the client launch. An explicit `launch` is used as supplied, so include the chosen name in its `args`. Keep the metadata key `mcp`.
+
 ## Decide what may run unattended
 
 Import `snapshot` from `crustjs` and `toolsFromSnapshot` from `@crustjs/mcp`. Inspect `toolsFromSnapshot(await snapshot(app))`. Visible application actions become tools, including the root if it has an action. Check generated commands too. An `include` path can add Extension commands; it isn't an allowlist. Use canonical paths. Inspect for collisions such as `a b` and `a_b`.

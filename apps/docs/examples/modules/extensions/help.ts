@@ -2,7 +2,7 @@ import { execute, defineCommand } from "crustjs";
 import { help, helpCommand } from "crustjs/extensions";
 
 const app = defineCommand("my-cli", { description: "My CLI" })
-	.extend(help({ command: helpCommand }))
+	.extend(help(), helpCommand())
 	.group("Core commands", (g) =>
 		g.add(
 			defineCommand("deploy", {

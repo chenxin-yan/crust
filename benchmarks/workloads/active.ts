@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { artifactPath, defineCommand, defineContext, defineExtension, execute } from "crustjs";
-import { defineConfig } from "crustjs/config";
+import { configFlags, defineConfig } from "crustjs/config";
 import { apiClient, bearerAuth } from "crustjs/openapi";
 
 // Ship the fixture's user file beside the spec, independent of the caller's home and cwd.
@@ -58,7 +58,7 @@ const show = defineCommand("show")
 	.print((project) => JSON.stringify(project));
 
 const projects = defineCommand("projects")
-	.extend(settings, config.extension, api)
+	.extend(settings, configFlags(config), api)
 	.provide(account())
 	.add(show);
 

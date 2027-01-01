@@ -5,7 +5,7 @@ const signedIn = false;
 
 const requireLogin = defineExtension("acme:require-login").preRun(({ command }) => {
 	// [!code highlight:3]
-	if (command.extension === help.id) {
+	if (command.extension === helpCommand.id) {
 		return;
 	}
 	if (!signedIn) {
@@ -14,7 +14,7 @@ const requireLogin = defineExtension("acme:require-login").preRun(({ command }) 
 });
 
 const app = defineCommand("app")
-	.extend(help({ command: helpCommand }), requireLogin)
+	.extend(help(), helpCommand(), requireLogin)
 	.add(defineCommand("deploy").action(() => {}));
 
 console.log((await run(app, ["help"], { args: { command: ["deploy"] } })).status); // => "completed"

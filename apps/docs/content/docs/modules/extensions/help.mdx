@@ -42,18 +42,23 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` is root-only (`{ scope: "root" }`): register it on the application root. It reserves `-h` and adds `--help` to every command. In this example, `my-cli help deploy` and `my-cli deploy --help` print the same text.
+Install either Extension or both on the application root:
+
+- `help()` adds `-h` and `--help` to every command and shows help for commands without an action.
+- `helpCommand()` adds `help [command...]` without adding any flags.
+
+With both installed, `my-cli help deploy` and `my-cli deploy --help` print the same text.
 
 ## Options
+
+### `help(options?)`
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/help.ts"
   name="HelpOptions"
 />
 
-Pass `command: helpCommand` to add `help [command...]`. Unlike `--help`, this command runs [`preRun` hooks](/docs/guide/extensions#hooks). It returns the help text, so [`run()`](/docs/api/crust#runapp-path-input-options) captures it as `result` and [`--json`](/docs/modules/extensions/json) prints one JSON string.
-
-Set `onUnknownCommand: true` to print the parent command's help to stderr after an unknown-command error. The exit code stays `2`:
+Use `help({ onUnknownCommand: true })` to print the parent command's help to stderr after an unknown-command error. The exit code stays `2`:
 
 ```sh
 $ my-cli db migrat
@@ -65,9 +70,18 @@ my-cli db - Manage the database
 
 The suggestion comes from [`didYouMean()`](/docs/modules/extensions/did-you-mean) when installed. Under [`--json`](/docs/modules/extensions/json), the JSON error prints instead.
 
+### `helpCommand(options?)`
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/help.ts"
+  name="HelpCommandOptions"
+/>
+
+Rename the command with `helpCommand({ commandName: "guide" })`. Unlike `--help`, this command runs [`preRun` hooks](/docs/guide/extensions#hooks). It returns the help text, so [`run()`](/docs/api/crust#runapp-path-input-options) captures it as `result` and [`--json`](/docs/modules/extensions/json) prints one JSON string.
+
 ## Behavior
 
-A command without an action shows help after its input checks pass, unless a flag handler takes over. A bare group skips input checks, so it shows help even when a required flag is missing.
+With `help()` installed, a command without an action shows help after its input checks pass, unless a flag handler takes over. A bare group skips input checks, so it shows help even when a required flag is missing.
 
 ### Precedence and parse errors
 
@@ -107,7 +121,7 @@ const documentedApp = defineCommand("my-cli", {
 });
 ```
 
-Pass `help` in a section's `only` or `except` list to include or exclude that section from help output. See [section consumers](/docs/guide/extensions#section-consumers).
+Pass `help` in a section's `only` or `except` list to control both `--help` and the help command. If you install only `helpCommand()`, referencing `help` in a filter still bundles the flag handler without registering it. To keep that code out, use the [section consumer id](/docs/guide/extensions#section-consumers) directly: `only: ["crust:help"]` or `except: ["crust:help"]`.
 
 ## `renderHelp`
 

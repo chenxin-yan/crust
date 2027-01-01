@@ -1,7 +1,7 @@
 import type { StyleOptions } from "@crustjs/style";
 
 import { defineExtension } from "../api/extension.ts";
-import type { Extension, ExtensionContext } from "../api/extension.ts";
+import type { ExtensionContext, NamedRootExtension } from "../api/extension.ts";
 import { defineCommand } from "../command/crust.ts";
 import type { CommandDefinition } from "../command/crust.ts";
 import type { CommandSnapshot } from "../command/snapshot.ts";
@@ -41,72 +41,72 @@ export async function renderHelp(
 	return renderHelpText(command, path, HELP, options?.columns ?? output?.columns, output);
 }
 
-const helpFlags = {
-	help: { type: "boolean", short: "h", description: "Show help" },
+const HELP_COMMAND = "crust:help-command";
+const commandArg = {
+	name: "command",
+	type: "string",
+	variadic: true,
+	description: "Command path, e.g. `remote add`; omit for the root command",
 } as const;
 
-async function showHelp(context: ExtensionContext): Promise<void> {
-	context.stdout(
-		await renderHelp(context.command, context.commandPath, { output: context.stdout }),
+type HelpCommandDefinition<Name extends string = "help"> = CommandDefinition<
+	Name,
+	readonly [],
+	CommandShape<readonly [typeof commandArg], NoKeys, NoKeys, string | undefined, NoKeys>
+>;
+
+export interface HelpCommandOptions {
+	/**
+	 * Command name. A literal name keeps the host's command tree type-checked; a dynamic `string` opens it.
+	 *
+	 * @default "help"
+	 */
+	readonly commandName?: string | undefined;
+}
+
+const commandBase = /* @__PURE__ */ defineExtension(HELP_COMMAND, { scope: "root" });
+
+// Overload the function directly: `.factory()` would erase the literal command name.
+function createHelpCommand(
+	options?: HelpCommandOptions & { commandName?: undefined },
+): NamedRootExtension<typeof HELP_COMMAND, readonly [HelpCommandDefinition]>;
+function createHelpCommand<const Name extends string>(
+	options: HelpCommandOptions & { commandName: Name },
+): string extends Name
+	? NamedRootExtension<typeof HELP_COMMAND>
+	: NamedRootExtension<typeof HELP_COMMAND, readonly [HelpCommandDefinition<Name>]>;
+// A possibly absent name also leaves the command namespace open.
+function createHelpCommand(options?: HelpCommandOptions): NamedRootExtension<typeof HELP_COMMAND>;
+function createHelpCommand(
+	options: HelpCommandOptions = {},
+): NamedRootExtension<typeof HELP_COMMAND, readonly [HelpCommandDefinition<string>]> {
+	return commandBase.add(
+		defineCommand(options.commandName ?? "help", { description: "Show help for a command" })
+			.args(commandArg)
+			.result(textOutput)
+			.action(async ({ args, rootCommand, stdout }) => {
+				const { resolveCommand } = await import("./resolve-command.ts");
+				const { command, path } = resolveCommand(rootCommand, args.command);
+				return await renderHelp(command, [rootCommand.meta.name, ...path], {
+					output: stdout,
+				});
+			})
+			.print((text) => text),
 	);
 }
 
-const COMMAND_ARG_DESCRIPTION = "Command path, e.g. `remote add`; omit for the root command";
+export type HelpCommandExtension = typeof createHelpCommand & { readonly id: typeof HELP_COMMAND };
 
-/** The `help [command...]` command, spelled out because the exported factory needs a declared type. */
-type HelpCommandDefinition = CommandDefinition<
-	"help",
-	readonly [],
-	CommandShape<
-		readonly [
-			{
-				readonly name: "command";
-				readonly type: "string";
-				readonly variadic: true;
-				readonly description: typeof COMMAND_ARG_DESCRIPTION;
-			},
-		],
-		NoKeys,
-		NoKeys,
-		string | undefined,
-		NoKeys
-	>
->;
-
-const createCommand: unique symbol = /* @__PURE__ */ Symbol("crust.helpCommand");
-
-/** The built-in command contribution accepted by {@link help}. */
-export interface HelpCommand {
-	readonly [createCommand]: () => HelpCommandDefinition;
-}
-
-/** Pass to `help({ command: helpCommand })` to add `help [command...]` alongside `--help`. */
-export const helpCommand: HelpCommand = /* @__PURE__ */ (() => ({
-	[createCommand]: createHelpCommand,
-}))();
-
-function createHelpCommand(): HelpCommandDefinition {
-	return defineCommand("help", { description: "Show help for a command" })
-		.args({
-			name: "command",
-			type: "string",
-			variadic: true,
-			description: COMMAND_ARG_DESCRIPTION,
-		})
-		.result(textOutput)
-		.action(async ({ args, rootCommand, stdout }) => {
-			const { resolveCommand } = await import("./resolve-command.ts");
-			const { command, path } = resolveCommand(rootCommand, args.command);
-			return await renderHelp(command, [rootCommand.meta.name, ...path], {
-				output: stdout,
-			});
-		})
-		.print((text) => text);
-}
+/**
+ * Adds `help [command...]` as a regular command, independently of {@link help}.
+ * It prints and returns the same help text as `--help`. Target sections with `only: [help]`,
+ * not `only: [helpCommand]`. Use `helpCommand.id` to identify the command in hooks.
+ */
+export const helpCommand: HelpCommandExtension = /* @__PURE__ */ Object.assign(createHelpCommand, {
+	id: HELP_COMMAND,
+} as const);
 
 export interface HelpOptions {
-	/** Pass {@link helpCommand} to also register the `help` command. */
-	readonly command?: HelpCommand | undefined;
 	/**
 	 * After an unknown command, print the error, a blank line, and the help of the command the
 	 * word was given to, all to stderr, in place of the error alone. A selected Renderer with an
@@ -117,10 +117,20 @@ export interface HelpOptions {
 	readonly onUnknownCommand?: boolean | undefined;
 }
 
-const base = /* @__PURE__ */ defineExtension(HELP, { scope: "root" });
+const helpFlags = {
+	help: { type: "boolean", short: "h", description: "Show help" },
+} as const;
 
-function configureHelp(extension: typeof base, options: HelpOptions = {}) {
-	const shown = extension
+async function showHelp(context: ExtensionContext): Promise<void> {
+	context.stdout(
+		await renderHelp(context.command, context.commandPath, { output: context.stdout }),
+	);
+}
+
+const helpBase = /* @__PURE__ */ defineExtension(HELP, { scope: "root" });
+
+function configureHelp(extension: typeof helpBase, options: HelpOptions = {}) {
+	return extension
 		.globalFlags(helpFlags)
 		.handle("help", showHelp, { eager: true })
 		.noAction(showHelp)
@@ -148,30 +158,12 @@ function configureHelp(extension: typeof base, options: HelpOptions = {}) {
 			}
 			return () => showHelp(context);
 		});
-	return options.command ? shown.add(options.command[createCommand]()) : shown;
 }
-
-type HelpResult<Commands extends ReadonlyArray<HelpCommandDefinition>> = Extension<
-	NoKeys,
-	[],
-	{ global: typeof helpFlags },
-	Commands,
-	never,
-	NoKeys,
-	NoKeys,
-	typeof HELP,
-	"root"
->;
 
 export interface HelpExtension {
-	// Without strictNullChecks, undefined also matches the contribution overload.
-	(options: HelpOptions & { command: undefined }): HelpResult<[]>;
-	(options: HelpOptions & { command: HelpCommand }): HelpResult<readonly [HelpCommandDefinition]>;
-	(options?: HelpOptions): HelpResult<[]>;
+	(options?: HelpOptions): NamedRootExtension<typeof HELP, [], { global: typeof helpFlags }>;
 	readonly id: typeof HELP;
 }
-
-const helpFactory = /* @__PURE__ */ base.factory(configureHelp);
 
 /**
  * Adds `-h` / `--help` to every command, prints a command's help when it has no
@@ -179,5 +171,4 @@ const helpFactory = /* @__PURE__ */ base.factory(configureHelp);
  * the command line also gave `-h` or `--help`, keeping the usage-error exit code.
  * With `onUnknownCommand`, an unknown command prints its error and the help to stderr.
  */
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- Only a guaranteed contribution adds a statically callable command.
-export const help = helpFactory as HelpExtension;
+export const help: HelpExtension = /* @__PURE__ */ helpBase.factory(configureHelp);

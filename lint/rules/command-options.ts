@@ -1,10 +1,12 @@
 import { defineRule } from "vite-plus/lint/plugins";
 
-/** Keep optional commands separately importable and distinguish them from renaming a command. */
+/** Keep optional commands independently installable and command renaming consistent. */
 export const commandOptions = defineRule({
 	meta: {
 		type: "problem",
-		docs: { description: "Use command for an imported contribution and commandName for a name." },
+		docs: {
+			description: "Install optional commands as Extensions and rename them with commandName.",
+		},
 	},
 	create(context) {
 		return {
@@ -24,8 +26,7 @@ export const commandOptions = defineRule({
 				) {
 					context.report({
 						node,
-						message:
-							"Pass an imported command to the base factory instead of exporting a WithCommand variant.",
+						message: "Export a separate Extension instead of a WithCommand variant.",
 					});
 				}
 			},
@@ -40,15 +41,11 @@ export const commandOptions = defineRule({
 				) {
 					return;
 				}
-				const type = node.typeAnnotation?.typeAnnotation;
-				const types = type?.type === "TSUnionType" ? type.types : [type];
-				if (types.some((t) => t?.type === "TSStringKeyword" || t?.type === "TSBooleanKeyword")) {
-					context.report({
-						node,
-						message:
-							"Use `commandName` to rename a command. Reserve `command` for an imported command contribution.",
-					});
-				}
+				context.report({
+					node,
+					message:
+						"Use `commandName` to rename a command. Install optional commands as separate Extensions.",
+				});
 			},
 		};
 	},

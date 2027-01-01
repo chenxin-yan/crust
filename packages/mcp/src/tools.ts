@@ -60,9 +60,6 @@ export interface McpToolsOptions {
 	readonly include?: ReadonlyArray<ReadonlyArray<string>> | undefined;
 }
 
-/** Name of the command `mcp()` contributes; it sets `mcp: false`, so it is never a tool. */
-export const MCP_COMMAND_NAME = "mcp";
-
 /** MCP specification 2026-07-28, "Tool Names". */
 const TOOL_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/;
 
@@ -123,7 +120,7 @@ function toolOutputSchema(
 /**
  * Enumerate the MCP tools a Command Snapshot exposes.
  *
- * Skips hidden commands and commands with `mcp: false` (including `mcp`),
+ * Skips hidden commands and commands with `mcp: false` (including the server command),
  * along with their subtrees. Commands without a Command Action are not tools.
  * Commands an Extension contributed (`completion`, `schema`, `skills`, …;
  * see `CommandSnapshot.extension`) are skipped too, unless an `include` path

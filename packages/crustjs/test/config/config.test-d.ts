@@ -1,13 +1,10 @@
-import { configCommand, defineConfig } from "../../src/config/index.ts";
+import { configCommand, configFlags, defineConfig } from "../../src/config/index.ts";
 import type { ConfigEntry, SettingKey } from "../../src/config/index.ts";
-import { helpCommand } from "../../src/extensions/index.ts";
-import { defineCommand } from "../../src/index.ts";
+import { defineCommand, run } from "../../src/index.ts";
+import type { RunInput } from "../../src/index.ts";
 import type { Equal, Expect } from "../support/helpers.ts";
 
-// @ts-expect-error -- Help's command cannot manage settings.
-defineConfig({ name: "acme", command: helpCommand });
 const config = defineConfig({
-	command: configCommand,
 	name: "acme",
 	user: {
 		org: { type: "string", env: "ACME_ORG", required: true },
@@ -97,18 +94,63 @@ const deploy = defineCommand("deploy")
 			>
 		>;
 	});
-const app = defineCommand("acme").extend(config.extension).add(deploy);
-type _Commands = Expect<Equal<keyof typeof app._types.tree, "config" | "deploy">>;
-const plain = defineCommand("acme").extend(userOnly.extension).add(deploy);
+const plain = defineCommand("acme").extend(configFlags(config)).add(deploy);
 type _Plain = Expect<Equal<keyof typeof plain._types.tree, "deploy">>;
-declare const maybe: { name: string; command?: typeof configCommand };
-const conditional = defineCommand("acme").extend(defineConfig(maybe).extension);
-type _Conditional = Expect<Equal<keyof typeof conditional._types.tree, never>>;
+type _NotConfig = Expect<
+	Equal<{ name: string } extends Parameters<typeof configFlags>[0] ? true : false, false>
+>;
+type _NoExtension = Expect<Equal<Extract<"extension", keyof typeof config>, never>>;
+
 // @ts-expect-error -- not a setting
 config.flag("regoin");
 const _key: SettingKey = config.flag("org").config;
 // @ts-expect-error -- only config.flag() writes the config key
 void defineCommand("x").flags({ org: { type: "string", config: "org" } });
+
+const app = plain.extend(configCommand(config));
+void run(app, ["config", "list"]);
+void run(app, ["config", "get"], { args: { key: "org" } });
+void run(app, ["config", "set"], { args: { key: "port", value: "80" }, flags: { project: true } });
+void run(app, ["config", "unset"], { args: { key: "region" } });
+void run(app, ["config", "unset"], { args: { key: "region" }, flags: { project: true } });
+type Commands = typeof app._types.tree.config.children;
+type _Subcommands = Expect<Equal<keyof Commands, "list" | "get" | "set" | "unset">>;
+type _Keys = Expect<
+	Equal<RunInput<Commands["get"]>["args"]["key"], Parameters<typeof config.get>[0]>
+>;
+type _Get = Expect<Equal<keyof RunInput<Commands["get"]>, "args">>;
+type _TextValue = Expect<Equal<RunInput<Commands["set"]>["args"]["value"], string>>;
+
+const renamed = defineCommand("app").add(
+	defineCommand("admin").extend(configCommand(userOnly, { commandName: "settings" })),
+);
+void run(renamed, ["admin", "settings", "set"], { args: { key: "pager", value: "less" } });
+// @ts-expect-error -- the default path is not installed alongside a literal rename
+void run(renamed, ["admin", "config", "list"]);
+type UserOnly = typeof renamed._types.tree.admin.children.settings.children;
+type _NoProject = Expect<
+	Equal<[keyof RunInput<UserOnly["set"]>, keyof RunInput<UserOnly["unset"]>], ["args", "args"]>
+>;
+const defaults = defineCommand("app").extend(
+	configCommand(projectOnly, { commandName: undefined }),
+);
+type _Default = Expect<Equal<keyof typeof defaults._types.tree, "config">>;
+type _ProjectOnly = Expect<
+	Equal<keyof RunInput<typeof defaults._types.tree.config.children.set>, "args">
+>;
+
+declare const dynamic: string;
+declare const maybe: { commandName?: "settings" };
+declare const sometimes: { commandName: "settings" } | undefined;
+void run(defineCommand("app").extend(configCommand(config, { commandName: dynamic })), [
+	"anything",
+]);
+const optionalName = defineCommand("app").extend(configCommand(config, maybe));
+const optionalOptions = defineCommand("app").extend(configCommand(config, sometimes));
+void run(optionalName, ["config", "list"]);
+void run(optionalName, ["settings", "list"]);
+void run(optionalOptions, ["config", "list"]);
+void run(optionalOptions, ["settings", "list"]);
 
 // Definitions: a setting is a string, number, integer or boolean flag definition, and nothing else.
 defineConfig({

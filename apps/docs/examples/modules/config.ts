@@ -1,9 +1,8 @@
 //#region quick-example
 import { execute, defineCommand } from "crustjs";
-import { configCommand, defineConfig } from "crustjs/config";
+import { configCommand, configFlags, defineConfig } from "crustjs/config";
 
 export const config = defineConfig({
-	command: configCommand,
 	name: "acme",
 	// Each setting is a flag definition, as in a command's .flags({...}). Its group says which
 	// file may hold it. `both`: the user's own file and a repository's acme.config.json.
@@ -31,7 +30,9 @@ const deploy = defineCommand("deploy", { description: "Deploy the app" })
 		stdout(`deploying ${flags.org} to ${where}`);
 	});
 
-export const app = defineCommand("acme", { version: "1.0.0" }).extend(config.extension).add(deploy);
+export const app = defineCommand("acme", { version: "1.0.0" })
+	.extend(configFlags(config), configCommand(config))
+	.add(deploy);
 
 await execute(app);
 //#endregion
@@ -96,6 +97,6 @@ const api = defineApi({
 
 export const fullApp = api.command(
 	defineCommand("acme", { version: "1.0.0" })
-		.extend(help(), version(), chdir, config.extension, configSchema)
+		.extend(help(), version(), chdir, configFlags(config), configCommand(config), configSchema)
 		.add(deploy, serve, use, pager),
 );

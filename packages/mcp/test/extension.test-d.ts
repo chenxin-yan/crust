@@ -46,6 +46,22 @@ function _typecheckKeepsHostCommandTreePrecise() {
 	void run(app, ["mcp", "config"], { flags: { other: true } });
 }
 
+function _typecheckCommandName(dynamic: string, optional: { commandName?: "serve-mcp" }) {
+	const app = defineCommand("cli").extend(mcp({ commandName: "serve-mcp" }));
+	type Shape = (typeof app)["_types"]["shape"];
+	type _onlyRenamed = Expect<Equal<keyof Shape["children"], "serve-mcp">>;
+	type _configResult = Expect<
+		Equal<CommandShapeAt<Shape, readonly ["serve-mcp", "config"]>["result"], string>
+	>;
+	void run(app, ["serve-mcp"]);
+	void run(app, ["serve-mcp", "config"], { flags: { client: "cursor" } });
+
+	const defaulted = defineCommand("cli").extend(mcp({ include: [] }));
+	type _default = Expect<Equal<keyof (typeof defaulted)["_types"]["shape"]["children"], "mcp">>;
+	void run(defineCommand("cli").extend(mcp({ commandName: dynamic })), ["anything"]);
+	void run(defineCommand("cli").extend(mcp(optional)), ["anything"]);
+}
+
 // `mcp` on command metadata takes `false` or the MCP specification's annotation names.
 function _typecheckMcpKey() {
 	defineCommand("status", { mcp: { readOnlyHint: true, title: "Status" } }).action(() => {});
