@@ -60,7 +60,7 @@ Each step renders as shell-quoted argv (flags first, then positionals in declara
 
 ### Skipped steps
 
-Each definition is looked up in `nextSteps()`'s attached subtree by identity (`commandPathOf`) and printed as an absolute command line: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once in that subtree prints its shallowest path. Any definition outside that subtree, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result.
+Each definition is looked up in `nextSteps()`'s attached subtree by identity (`commandPathOf`) and printed as an absolute command line: a [`.as()`](/docs/api/crust#definecommandname-meta) copy is a different definition, and one added more than once in that subtree prints its shallowest path. Any definition outside that subtree, unrepresentable input, or throwing `onError` is skipped with a `nextSteps():` note on stderr without affecting the invocation's exit code or result. If writing a note fails, `run()` still captures the valid steps in `outcome.diagnostics`.
 
 ## Limitations
 

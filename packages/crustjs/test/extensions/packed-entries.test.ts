@@ -45,6 +45,15 @@ console.log(JSON.stringify(await run(app, [], { flags: { strict: true, json: tru
 const REJECTIONS = `import { defineCommand, defineDiagnostic, defineExtension, run } from "crustjs";
 
 const ready = defineDiagnostic("READY", () => ({ level: "notice", message: "Ready" }));
+const direct = defineCommand("direct").action(({ stdout, report }) => {
+  stdout("result");
+  report(ready());
+});
+const captured = await run(direct, [], {}, {
+  async stdout() { throw new Error("stdout closed"); },
+  async stderr() { throw new Error("stderr closed"); },
+});
+console.log(captured.status, captured.exitCode, captured.diagnostics.length);
 for (const fallback of [false, true]) {
   const view = defineExtension("view", { scope: "root" }).renderer(() => ({
     text() {},
@@ -125,14 +134,14 @@ it("lets an external Extension decide status without taking over JSON", () => {
 	});
 });
 
-it("keeps a host alive when a diagnostic renderer or its fallback rejects", () => {
+it("keeps a host alive when a live observer, diagnostic renderer or fallback rejects", () => {
 	const result = spawnSync(process.execPath, ["--unhandled-rejections=strict", "rejections.ts"], {
 		cwd: fixtureDir,
 		timeout: 30_000,
 		encoding: "utf8",
 	});
 	expect(result.status, result.stderr).toBe(0);
-	expect(result.stdout).toBe("completed 0 1\ncompleted 0 1\n");
+	expect(result.stdout).toBe("completed 0 1\n".repeat(3));
 });
 
 it("accepts a `prompt` key once crustjs/extensions/prompts is imported", () => {

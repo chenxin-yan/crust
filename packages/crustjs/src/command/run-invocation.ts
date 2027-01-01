@@ -16,7 +16,7 @@ import { failureStatus } from "./failure-status.ts";
 import type { FailureStatus } from "./failure-status.ts";
 import { applicationOf, prepareInvocation } from "./invocation.ts";
 import type { RootBuilder } from "./invocation.ts";
-import { inputStream, outputStream } from "./io.ts";
+import { ignoreRejection, inputStream, outputStream } from "./io.ts";
 import type { CommandNode } from "./node.ts";
 import type {
 	CheckedRunInput,
@@ -244,12 +244,12 @@ async function runInvocation(
 			stdout: outputStream(
 				{ write: (chunk) => void stdout.push(Buffer.from(chunk)) },
 				undefined,
-				(chunk) => live.stdout?.(chunk),
+				(chunk) => ignoreRejection(live.stdout?.(chunk)),
 			),
 			stderr: outputStream(
 				{ write: (chunk) => void stderr.push(Buffer.from(chunk)) },
 				undefined,
-				(chunk) => live.stderr?.(chunk),
+				(chunk) => ignoreRejection(live.stderr?.(chunk)),
 			),
 		};
 		const outcome = await withAmbientTerminalIO(

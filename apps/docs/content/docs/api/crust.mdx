@@ -386,7 +386,7 @@ Editors complete command names, argument and flag names, and the action's result
 - **Diagnostics:** `outcome.diagnostics` contains the immutable records sent to [`report`](#definediagnosticcode-make), in order, even on failure. It excludes raw writes and events.
 - **Captured streams:** `outcome.stdout` and `outcome.stderr` hold everything written, decoded as UTF-8 (`stdout("a")` then `stdout("b")` captures `"a\nb\n"`). Streams are captured separately, so relative order is not preserved. Neither is a terminal (`isTTY` is `false`, `columns` is `undefined`).
 - **Scope of capture:** Default `@crustjs/prompts` and `@crustjs/progress` output goes into `stderr`. Direct `console` or `process` writes, subprocesses, and file writes are not captured.
-- **Live callbacks:** `options.stdout` and `options.stderr` receive writes live, including newlines and `Uint8Array` chunks. `options.onEvent` receives each typed event, and the action waits for the callback to finish before resuming.
+- **Live callbacks:** `options.stdout` and `options.stderr` receive writes live, including newlines and `Uint8Array` chunks. Keep these callbacks synchronous: `run()` does not await returned promises and ignores their rejections. `options.onEvent` receives each typed event, and the action waits for the callback to finish before resuming.
 
 ### Supply stdin, cancellation, and test doubles
 

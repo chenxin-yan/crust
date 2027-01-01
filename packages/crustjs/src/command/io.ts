@@ -227,9 +227,9 @@ export interface InvocationOutput {
 
 type Streams = Omit<InvocationIO, "report">;
 
-// TypeScript allows async callbacks in void slots. Reporting is synchronous, but
-// a rejected return value must not become an unhandled rejection in the host.
-function ignoreRejection(result: unknown): void {
+// TypeScript allows async callbacks in void slots. Synchronous writes cannot
+// await them, but a rejection must not become an unhandled rejection in the host.
+export function ignoreRejection(result: unknown): void {
 	if (result !== undefined) {
 		void Promise.resolve(result).catch(() => {});
 	}
