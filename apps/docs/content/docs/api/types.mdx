@@ -632,7 +632,7 @@ Hints from every active Extension on the path are kept, in inner-to-outer (then 
 
 A root-only Extension can select a [renderer](/docs/guide/extensions#renderers) for action and Context output. Crust buffers their writes until selection finishes. Extension writes bypass it.
 
-Reports from Extension hooks still go through the renderer. Crust queues reports, including command-line deprecations, alongside buffered writes. Implement `diagnostic(record)` to present structured advice. If omitted or if it throws, Crust tries `diag` with the message and a newline. Neither failure changes the invocation's status.
+Reports from Extension hooks still go through the renderer. Crust queues reports, including command-line deprecations, alongside buffered writes. Implement `diagnostic(record)` to present structured advice. If omitted or if it throws synchronously, Crust tries `diag` with the message and a newline. Keep both callbacks synchronous: Crust does not await or retry rejected promises. A failure to present advice does not change the invocation’s status.
 
 A renderer's `error` takes precedence over `onError` printers, including for routing and syntax failures. [Cancellation](/docs/api/errors#cancellation) skips both. Omitted methods use Core defaults. Exit codes do not change.
 

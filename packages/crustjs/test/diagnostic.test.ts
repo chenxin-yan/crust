@@ -9,6 +9,7 @@ import {
 	defineExtension,
 	run,
 } from "../src/index.ts";
+import { executeInProcess } from "../src/testing/capture.ts";
 import { captureExecute } from "../src/testing/index.ts";
 
 const notice = defineDiagnostic("NOTICE", (message: string) => ({ level: "notice", message }));
@@ -223,6 +224,62 @@ it("preserves a generator's one terminal error and reports explicit recovery ste
 		code: "NEXT_STEPS",
 		details: { steps: [{ command: "app login", description: "Retry" }] },
 	});
+});
+
+it("still presents queued advice once if a buffered text write fails", async () => {
+	const session = defineContext("session").setup(({ stdout, report }) => {
+		report(notice("before"));
+		stdout("initial output");
+		report(notice("after"));
+		return true;
+	});
+	const app = defineCommand("app")
+		.provide(session())
+		.extend(
+			defineExtension("view", { scope: "root" })
+				.use(session)
+				.setup(async ({ ctx }) => {
+					await ctx.session;
+				})
+				.renderer(({ stderr }) => ({
+					text() {
+						throw new Error("write failed");
+					},
+					diag: stderr.write,
+					diagnostic: ({ message }) => stderr(message),
+				})),
+		)
+		.action(() => "unreachable");
+	expect(await captureExecute(app, [])).toEqual({
+		exitCode: 1,
+		stdout: "",
+		stderr: "before\nafter\nError: write failed\n",
+	});
+});
+
+it("frames the next JSON error after a rejected newline write", async () => {
+	const app = defineCommand("app")
+		.extend(json())
+		.action(({ stderr }) => {
+			stderr.write("prefix");
+			stderr("lost");
+		});
+	let output = "";
+	const exit = await executeInProcess(app, {
+		argv: ["--json"],
+		io: {
+			stderr: {
+				write(chunk) {
+					if (chunk === "lost\n") {
+						throw new Error("write failed");
+					}
+					output += String(chunk);
+				},
+			},
+		},
+	});
+	expect(exit).toBe(1);
+	expect(output).toBe('prefix\n{"message":"write failed"}\n');
 });
 
 it("falls back when the selector or diagnostic renderer throws and isolates simultaneous runs", async () => {

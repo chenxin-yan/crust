@@ -96,10 +96,10 @@ export function outputStream(
 		sink,
 		lineEnded: true,
 		write(chunk) {
+			write(chunk);
 			if (chunk.length) {
 				state.lineEnded = typeof chunk === "string" ? chunk.endsWith("\n") : chunk.at(-1) === 10;
 			}
-			write(chunk);
 		},
 	};
 	const stream = (text: string) => state.write(`${text}\n`);
@@ -224,17 +224,25 @@ export interface InvocationOutput {
 
 type Streams = Omit<InvocationIO, "report">;
 
+// TypeScript allows async callbacks in void slots. Reporting is synchronous, but
+// a rejected return value must not become an unhandled rejection in the host.
+function ignoreRejection(result: unknown): void {
+	if (result !== undefined) {
+		void Promise.resolve(result).catch(() => {});
+	}
+}
+
 function renderDiagnostic(renderer: Renderer, record: Diagnostic): void {
 	try {
 		if (renderer.diagnostic) {
-			renderer.diagnostic(record);
+			ignoreRejection(renderer.diagnostic(record));
 			return;
 		}
 	} catch {
 		// A broken diagnostic renderer must not turn a successful action into a failure.
 	}
 	try {
-		renderer.diag(`${record.message}\n`);
+		ignoreRejection(renderer.diag(`${record.message}\n`));
 	} catch {
 		// Advice is best effort, even if the writer itself fails.
 	}
@@ -299,14 +307,23 @@ export function routedOutput(streams: Streams, capture?: Array<Diagnostic>): Inv
 			}
 			const chosen = selected ?? { text: streams.stdout.write, diag: streams.stderr.write };
 			output.renderer = chosen;
+			// Stop ordinary writes on the first failure, but finish delivering advice.
+			let failure: { error: unknown } | undefined;
 			for (const [kind, chunk] of waiting) {
 				if (kind === "diagnostic") {
 					renderDiagnostic(chosen, chunk);
-				} else {
-					chosen[kind](chunk);
+				} else if (!failure) {
+					try {
+						chosen[kind](chunk);
+					} catch (error) {
+						failure = { error };
+					}
 				}
 			}
 			waiting.length = 0;
+			if (failure) {
+				throw failure.error;
+			}
 		},
 	};
 	return output;

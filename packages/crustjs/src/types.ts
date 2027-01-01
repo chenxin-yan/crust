@@ -30,7 +30,7 @@ export interface OutputStream {
 	(text: string): void;
 	/** Write text or bytes as they are, adding no newline. */
 	readonly write: (chunk: string | Uint8Array) => void;
-	/** True before the first write or when the last nonempty write to this stream ended in LF. */
+	/** True before the first successful write or when the last successful nonempty write ended in LF. */
 	readonly lineEnded: boolean;
 	/** Whether the stream is a terminal. */
 	readonly isTTY: boolean;

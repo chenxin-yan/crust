@@ -42,6 +42,20 @@ const app = defineCommand("check").extend(checks, json()).action(() => "changed"
 console.log(JSON.stringify(await run(app, [], { flags: { strict: true, json: true } })));
 `;
 
+const REJECTIONS = `import { defineCommand, defineDiagnostic, defineExtension, run } from "crustjs";
+
+const ready = defineDiagnostic("READY", () => ({ level: "notice", message: "Ready" }));
+for (const fallback of [false, true]) {
+  const view = defineExtension("view", { scope: "root" }).renderer(() => ({
+    text() {},
+    async diag() { throw new Error("fallback failed"); },
+    ...(fallback ? null : { async diagnostic() { throw new Error("diagnostic failed"); } }),
+  }));
+  const result = await run(defineCommand("app").extend(view).action(({ report }) => report(ready())), []);
+  console.log(result.status, result.exitCode, result.diagnostics.length);
+}
+`;
+
 let fixtureDir: string;
 
 beforeAll(() => {
@@ -70,6 +84,7 @@ beforeAll(() => {
 		"root-only": ROOT_ONLY,
 		prompts: PROMPTS,
 		results: RESULTS,
+		rejections: REJECTIONS,
 	})) {
 		writeFileSync(join(fixtureDir, `${file}.ts`), source);
 		writeFileSync(
@@ -108,6 +123,16 @@ it("lets an external Extension decide status without taking over JSON", () => {
 		stdout: '"changed"\n',
 		stderr: '{"type":"diagnostic","code":"STRICT","level":"notice","message":"Strict checks"}\n',
 	});
+});
+
+it("keeps a host alive when a diagnostic renderer or its fallback rejects", () => {
+	const result = spawnSync(process.execPath, ["--unhandled-rejections=strict", "rejections.ts"], {
+		cwd: fixtureDir,
+		timeout: 30_000,
+		encoding: "utf8",
+	});
+	expect(result.status, result.stderr).toBe(0);
+	expect(result.stdout).toBe("completed 0 1\ncompleted 0 1\n");
 });
 
 it("accepts a `prompt` key once crustjs/extensions/prompts is imported", () => {
