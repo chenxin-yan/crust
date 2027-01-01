@@ -184,6 +184,7 @@ describe("compare", () => {
 		});
 		writeLibrary(head, "crustjs", {
 			...common,
+			"./config": "defineConfig configFlags",
 			".": "defineCommand CrustError defineFlag defineContext execute",
 		});
 

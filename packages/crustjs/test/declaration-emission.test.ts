@@ -13,13 +13,14 @@ const tscBin = join(repoRoot, "node_modules/.bin/tsc");
 
 const CONSUMER_SOURCE = `import { at, execute, snapshot, run, runCommand, bindText, bindInput, bindDefaults, defineCommand, defineContext, defineExtension, defineFlag, type AnyCrust } from "crustjs";
 import type { CommandInputSchema } from "crustjs/tooling";
-import { configCommand } from "crustjs/config";
+import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { helpCommand, json, search } from "crustjs/extensions";
 import { apiCommand, defineApi } from "crustjs/openapi";
 
-// Exporting options must not leak a contribution's private symbol into declarations.
-export const configOptions = { name: "app", command: configCommand };
-export const helpOptions = { command: helpCommand };
+export const settings = defineConfig({ name: "app", user: { region: { type: "string" } } });
+export const bindings = configFlags(settings);
+export const manage = configCommand(settings, { commandName: "settings" });
+export const manual = helpCommand({ commandName: "guide" });
 export const jsonFactory = json;
 export const renderJson = json();
 export const findCommand = search();
@@ -265,7 +266,7 @@ beforeAll(() => {
 afterAll(() => rmSync(fixtureDir, { recursive: true, force: true }));
 
 const LOOSE_SOURCE = `import { defineCommand, defineContext, defineExtension, defineFlag, run } from "crustjs";
-import { configCommand, defineConfig } from "crustjs/config";
+import { configCommand, configFlags, defineConfig } from "crustjs/config";
 import { help, helpCommand } from "crustjs/extensions";
 import { apiCommand, defineApi } from "crustjs/openapi";
 
@@ -278,11 +279,11 @@ const on = defineCommand("cli").extend(service.extension);
 void run(off, ["api", "preview"], { args: { target: ["/users"] } });
 void run(on, ["api", "preview"], { args: { target: ["/users"] } });
 
-const config = defineConfig({ name: "app", command: undefined });
-const app = defineCommand("app").extend(help({ command: undefined }), config.extension);
-// @ts-expect-error -- undefined does not register the help command
+const config = defineConfig({ name: "app", user: { region: { type: "string" } } });
+const app = defineCommand("app").extend(help(), configFlags(config));
+// @ts-expect-error -- help() does not register the help command
 void run(app, ["help"]);
-// @ts-expect-error -- undefined does not register the config command
+// @ts-expect-error -- configFlags() does not register the config command
 void run(app, ["config"]);
 
 const prefix = defineCommand("cli").args({ name: "source", type: "string", required: true });
@@ -293,12 +294,11 @@ prefix.args(optional);
 // @ts-expect-error -- undefined does not make dir required, so a required argument cannot follow it
 prefix.args(optional, { name: "target", type: "string", required: true });
 
-const enabled = defineCommand("app").extend(
-	help({ command: helpCommand }),
-	defineConfig({ name: "app", command: configCommand }).extension,
-);
+const enabled = defineCommand("app").extend(helpCommand(), configCommand(config));
 void run(enabled, ["help"]);
-void run(enabled, ["config"]);
+void run(enabled, ["config", "get"], { args: { key: "region" } });
+// @ts-expect-error -- command paths remain closed without strictNullChecks
+void run(enabled, ["config", "unknown"]);
 
 defineCommand("cli").action(() => 1).print(n => n.toFixed());
 // @ts-expect-error -- a printer still requires an action

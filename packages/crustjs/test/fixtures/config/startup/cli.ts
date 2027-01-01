@@ -1,4 +1,4 @@
-import { defineConfig } from "../../../../src/config/index.ts";
+import { configFlags, defineConfig } from "../../../../src/config/index.ts";
 import { execute, defineCommand } from "../../../../src/index.ts";
 
 const config = defineConfig({
@@ -8,7 +8,7 @@ const config = defineConfig({
 
 await execute(
 	defineCommand("acme")
-		.extend(config.extension)
+		.extend(configFlags(config))
 		.add(
 			defineCommand("ping").action(({ stdout }) => stdout("pong")),
 			defineCommand("show")

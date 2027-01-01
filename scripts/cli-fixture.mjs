@@ -10,26 +10,36 @@ import { readFileSync } from "node:fs";
  * @param {boolean} [direct] Use direct declarations where available, recipes on older checkouts.
  */
 export function cliFixture(source, dir, specifier, direct = false) {
+	/** @param {string} entry @param {string} name */
+	const hasExport = (entry, name) =>
+		specifier === "crustjs" &&
+		new Bun.Transpiler({ loader: "js" })
+			.scan(readFileSync(Bun.resolveSync(entry, dir)))
+			.exports.includes(name);
+	// Both the active workload and the one-setting app bind flags. Older versions
+	// built the binding Extension as part of the config itself.
+	if (source.includes("configFlags(config)") && !hasExport("crustjs/config", "configFlags")) {
+		source = source
+			.replace(/^import \{ configFlags \} from .*;$/m, "")
+			.replace("configFlags, defineConfig", "defineConfig")
+			.replace("configFlags(config)", "config.extension");
+	}
 	if (!source.includes("const app = defineCommand(")) {
 		return source;
 	}
 	// The service API changed after the command builder. Compare all three
 	// revisions with the same generated operations, status command and preview.
-	if (source.includes("await execute(api.command(app));")) {
-		const current =
-			specifier === "crustjs" &&
-			new Bun.Transpiler({ loader: "js" })
-				.scan(readFileSync(Bun.resolveSync("crustjs/openapi", dir)))
-				.exports.includes("apiCommand");
-		if (!current) {
-			source = source
-				.replace("apiCommand, defineApi", "defineApi")
-				.replace("command: apiCommand,", "")
-				.replace(
-					"await execute(api.command(app));",
-					"await execute(app.extend(api.extension).add(...api.commands));",
-				);
-		}
+	if (
+		source.includes("await execute(api.command(app));") &&
+		!hasExport("crustjs/openapi", "apiCommand")
+	) {
+		source = source
+			.replace("apiCommand, defineApi", "defineApi")
+			.replace("command: apiCommand,", "")
+			.replace(
+				"await execute(api.command(app));",
+				"await execute(app.extend(api.extension).add(...api.commands));",
+			);
 	}
 	const entry = Bun.resolveSync(specifier, dir);
 	const { exports } = new Bun.Transpiler({ loader: "js" }).scan(readFileSync(entry));

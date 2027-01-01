@@ -18,7 +18,8 @@ Crust is a CLI framework and a TypeScript terminal ecosystem. Place features by 
 ## Extensions
 
 - Every first-party Extension must be implementable in a separate package using only public Crust APIs. Core owns lifecycle and composition; never give a built-in a private registration path.
-- Accept an imported `command` to opt into a built-in command. Use `commandName` to rename one. When every option is optional, let callers omit the options object.
+- Give independently useful behavior its own Extension. Share resources explicitly, never install a sibling implicitly, and keep unused siblings out of the bundle. Keep a command with the hooks it needs.
+- Use `commandName` to rename a contributed command without changing its Extension id. When every option is optional, let callers omit the options object.
 - Make unrelated Extensions order-independent. Collect independent contributions, resolve overlapping handlers by documented precedence, and reject incompatible definitions before invocation.
 - Prefer returning a decision over mutating invocation state. For `onResult`, return `undefined` to decline; the first decision wins as a whole.
 - Extension `.flags()` declares flags on the attachment command only; use `.globalFlags()` for that command and its descendants. Keep scope off reusable flag definitions.

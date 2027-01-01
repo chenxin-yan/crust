@@ -10,6 +10,8 @@ import { defineCommand } from "../command/crust.ts";
 import type { AnyCommandDefinition, CommandDefinition } from "../command/crust.ts";
 import { formatDescription } from "../command/documentation.ts";
 import { bindDefaults } from "../command/input-binding.ts";
+import type { CommandSnapshot } from "../command/snapshot.ts";
+import type { CommandShape } from "../command/typed-run.ts";
 import { CrustError } from "../errors.ts";
 import { parseValue } from "../parsing/parser.ts";
 import type { FlagDef, FlagsDef, NoKeys, ValidatedInput } from "../types.ts";
@@ -24,7 +26,7 @@ declare module "crustjs" {
 	interface FlagExtras {
 		/**
 		 * The setting whose file value this flag takes when the run gives it none. Written only by
-		 * `config.flag(key)` from `crustjs/config`, and read only by that config's `extension`.
+		 * `config.flag(key)` from `crustjs/config`, and read only by `configFlags(config)`.
 		 */
 		config?: SettingKey | undefined;
 	}
@@ -107,9 +109,6 @@ export type ConfigEntry<S extends ConfigSettings> = {
 	};
 }[keyof S & string];
 
-/** The `config` command that {@link configCommand} adds. */
-export type ConfigCommandDefinition = CommandDefinition<"config">;
-
 /** The names of the files of {@link defineConfig}, without their extension. */
 export interface ConfigFiles {
 	/** The user's own file, in the app's configuration directory. @default "config" */
@@ -126,8 +125,6 @@ export interface ConfigOptions<
 > {
 	/** The app's name: the user's file is in its configuration directory, `configDir(name)`. */
 	readonly name: string;
-	/** Pass {@link configCommand} to add `config get`, `set`, `unset` and `list`. */
-	readonly command?: ConfigCommand | undefined;
 	/**
 	 * Settings only the user's own file may hold: anything a repository must not choose, such as
 	 * what the app runs as a command. Each is the definition of a string, number, integer or
@@ -152,11 +149,10 @@ export interface Config<
 	S extends ConfigSettings,
 	UK extends keyof S & string,
 	PK extends keyof S & string,
-	Commands extends ReadonlyArray<ConfigCommandDefinition>,
-> {
+> extends ConfigHandle {
 	/**
 	 * The flag for a setting, under any flag name: `.flags({ format: config.flag("psFormat") })`.
-	 * When a run gives it no value, from argv, its variable or input, it takes the files' value.
+	 * With `configFlags(config)`, it takes the files' value when argv, its variable and input give none.
 	 */
 	flag<K extends keyof S & string>(key: K): S[K] & { readonly config: SettingKey };
 	/**
@@ -180,17 +176,6 @@ export interface Config<
 		values: [PK] extends [never] ? never : ConfigValues<S, PK>,
 		target: { readonly project: true },
 	): Promise<void>;
-	/** Binds the files' values into the flags `config.flag()` gave: `.extend(config.extension)`. */
-	readonly extension: Extension<
-		NoKeys,
-		[],
-		NoKeys,
-		Commands,
-		never,
-		NoKeys,
-		NoKeys,
-		`crust:config:${string}`
-	>;
 	/**
 	 * The JSON Schema (draft 2020-12) of the user's JSON config file, or with `{ project: true }`
 	 * of the project file: the settings that file may hold.
@@ -407,11 +392,7 @@ function shown(value: unknown, separator: string): string {
 	return Array.isArray(value) ? value.join(separator) : String(value);
 }
 
-// Match explicit undefined first: without strictNullChecks it also matches ConfigCommand.
-type ConfigFactory<
-	Commands extends [] | readonly [ConfigCommandDefinition],
-	Selection = unknown,
-> = <
+type ConfigFactory = <
 	// `| undefined`: a group given as `undefined` is then inferred as that, not as every name.
 	const U extends ConfigSettings | undefined = NoKeys,
 	const P extends ConfigSettings | undefined = NoKeys,
@@ -421,32 +402,34 @@ type ConfigFactory<
 		readonly user?: CheckedSettings<U> | undefined;
 		readonly project?: CheckedSettings<P> | undefined;
 		readonly both?: CheckedSettings<B> | undefined;
-	} & Selection,
+	},
 	// A setting is in one group. Said by the result, not by a brand on `options`: a type there that
 	// names two groups stops TypeScript inferring a group that holds a `parse` function.
 ) => [InTwoGroups<Group<U>, Group<P>, Group<B>>] extends [never]
 	? Config<
 			Group<U> & Group<P> & Group<B>,
 			keyof (Group<U> & Group<B>) & string,
-			keyof (Group<P> & Group<B>) & string,
-			Commands
+			keyof (Group<P> & Group<B>) & string
 		>
 	: { readonly FIX_SETTING_IN_TWO_GROUPS: InTwoGroups<Group<U>, Group<P>, Group<B>> };
 
 /**
- * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files?, command? })`.
+ * A CLI's settings, each defined once: `defineConfig({ name, user?, project?, both?, format?, files? })`.
  * The group says which file may hold a setting: the user's own, the project's, or both. A command
- * takes a setting as a flag with `config.flag(key)`, and `config.extension` binds the files' value
+ * takes a setting as a flag with `config.flag(key)`, and `configFlags(config)` binds the files' value
  * into it when the run gives none, so the action reads the final value from `flags`: argv or
  * input, then the flag's `env`, then the project file, then the user's file, then `default`.
  * `get`, `list` and `set` read and save settings from anywhere.
  */
-export const defineConfig: ConfigFactory<[], { readonly command: undefined }> &
-	ConfigFactory<readonly [ConfigCommandDefinition], { readonly command: ConfigCommand }> &
-	ConfigFactory<[]> = createConfig;
+export const defineConfig: ConfigFactory = (options) => {
+	const { config, runtime } = createConfig(options);
+	configs.set(config, runtime);
+	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The public result computes keys, value types and the duplicate-group diagnostic from the type arguments; the runtime builder operates on erased setting records.
+	return config as never;
+};
 
 function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, ConfigSettings>) {
-	const { name, format, command } = options;
+	const { name, format } = options;
 	// Copied: which file may hold a setting must not change after the definition.
 	const groups: Record<"user" | "project" | "both", ConfigSettings> = {
 		user: { ...options.user },
@@ -529,31 +512,17 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 		);
 	};
 
-	// What a run has warned of: it reads the files more than once (for its flags, then for a
-	// `get()` in its action) and warns once. Kept per run, so two runs at once each warn.
-	type Run = { readonly warned: Set<string>; over: boolean };
-	let runs: AsyncLocalStorage<Run> | undefined;
-	// A file warns only of a setting that only the other file may hold: without one, no run warns.
+	const warnings: { runs?: AsyncLocalStorage<Run> } = {};
+	// A file warns only of a setting that only the other file may hold.
 	const mayWarn =
 		hasUser && hasProject && (userKeys.length < keys.length || projectKeys.length < keys.length);
-	/** Marks the start of a run. Called before a hook first awaits, so the run's later steps see it. */
-	const startRun = (ctx: { defer(cleanup: () => void): void }) => {
-		if (!mayWarn) {
-			return;
-		}
-		runs ??= new (process.getBuiltinModule("node:async_hooks").AsyncLocalStorage)<Run>();
-		const run: Run = { warned: new Set(), over: false };
-		// Not `run()`: a hook cannot wrap the rest of its invocation.
-		runs.enterWith(run);
-		ctx.defer(() => void (run.over = true));
-	};
 	/**
 	 * The files in the order they apply: the project file, then the user's file. A file that cannot
 	 * be read keeps its error for the setting that needs it, so a broken project file does not
 	 * stand in the way of a setting only the user's file holds.
 	 */
 	const readFiles = async (warn: (line: string) => void): Promise<Array<ConfigFile>> => {
-		const run = runs?.getStore();
+		const run = warnings.runs?.getStore();
 		const warned = run === undefined || run.over ? new Set<string>() : run.warned;
 		const read: Array<ConfigFile> = [];
 		/** The file `locate` finds, without the settings only the `other` file may set. */
@@ -668,6 +637,156 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 			(file) => `set "${key}" in ${file}`,
 		);
 
+	const config = {
+		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
+		get: async (key: string) => {
+			const def = settingOf(key);
+			const { value } = await resolve(key, def, filesOnce(toStderr));
+			if (value === undefined && def.required) {
+				const variables = [def.env ?? []].flat();
+				const places = [
+					...(variables.length > 0 ? [`set environment variable ${variables.join(" or ")}`] : []),
+					...(await inFiles(key)),
+				];
+				// As a flag's error lists them, without "also": a setting has no command line to come first.
+				throw new CrustError(
+					"VALIDATION",
+					`Missing setting "${key}" of ${name}. You can${
+						places.length === 1
+							? ` ${places[0]}`
+							: `:\n${places.map((place) => `  - ${place}`).join("\n")}`
+					}`,
+				);
+			}
+			return value;
+		},
+		list: () => listSettings(settings, filesOnce(toStderr)),
+		set: async (
+			values: ConfigValues<ConfigSettings, string>,
+			target?: { readonly project?: true },
+		) => {
+			// Copied and queued before anything is awaited: saves apply in call order, and the values
+			// checked are the values saved. Each key is a setting's, whatever its value, before any
+			// file is looked for.
+			const entries = Object.entries(values).map(
+				([key, value]) =>
+					[
+						key,
+						settingOf(key),
+						Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
+					] as const,
+			);
+			const patch = Object.fromEntries(entries.map(([key, , value]) => [key, value]));
+			const projectPath = target?.project === true ? projectFile() : undefined;
+			await queued(async () => {
+				// A value the setting's rules refuse would fail every command that reads it.
+				for (const [key, def, value] of entries) {
+					if (value === undefined) {
+						continue;
+					}
+					const words = fileWords(key, def, value, "set()");
+					for (const word of typeof words === "string" ? [words] : words) {
+						await convert(def, word, `"${key}"`);
+					}
+				}
+				await saveNow(patch, projectPath);
+			});
+		},
+		jsonSchema: (target?: { readonly project: true }) => {
+			// The keys the config was defined with: the caller's groups may have changed since.
+			const fileKeys = new Set(target?.project === true ? projectKeys : userKeys);
+			return jsonSchema(
+				name,
+				Object.fromEntries(Object.entries(settings).filter(([key]) => fileKeys.has(key))),
+			);
+		},
+	};
+	return {
+		config: Object.freeze(config),
+		runtime: {
+			name,
+			prefix,
+			keys,
+			settings,
+			hasUser,
+			hasProject,
+			userName,
+			projectName,
+			mayWarn,
+			warnings,
+			inUser,
+			inProject,
+			inFiles,
+			findSetting,
+			settingOf,
+			readFiles,
+			filesOnce,
+			save,
+		},
+	};
+}
+
+// Like the runtime identity, the type proof does not survive copying the public methods.
+declare class ConfigHandle {
+	protected readonly config: never;
+}
+
+type Run = { readonly warned: Set<string>; over: boolean };
+
+const configs = /* @__PURE__ */ new WeakMap<object, ReturnType<typeof createConfig>["runtime"]>();
+
+function runtimeOf(config: ConfigHandle) {
+	const runtime = configs.get(config);
+	if (!runtime) {
+		throw new CrustError("DEFINITION", "Expected a config returned by defineConfig()");
+	}
+	return runtime;
+}
+
+/** Bind `config.flag()` defaults from the files and document the settings in this subtree. */
+export function configFlags(
+	config: ConfigHandle,
+): Extension<
+	NoKeys,
+	[],
+	NoKeys,
+	readonly [],
+	never,
+	NoKeys,
+	NoKeys,
+	`crust:config:${string}`,
+	"subtree"
+> {
+	const {
+		name,
+		prefix,
+		settings,
+		keys,
+		hasUser,
+		hasProject,
+		userName,
+		projectName,
+		mayWarn,
+		warnings,
+		inUser,
+		inProject,
+		inFiles,
+		findSetting,
+		readFiles,
+	} = runtimeOf(config);
+
+	// Begin before the first await: flags and subsequent get()/list() calls warn once per run.
+	const startRun = (ctx: { defer(cleanup: () => void): void }) => {
+		if (!mayWarn) {
+			return;
+		}
+		warnings.runs ??= new (process.getBuiltinModule("node:async_hooks").AsyncLocalStorage)<Run>();
+		const run: Run = { warned: new Set(), over: false };
+		// Not `run()`: a hook cannot wrap the rest of its invocation.
+		warnings.runs.enterWith(run);
+		ctx.defer(() => void (run.over = true));
+	};
+
 	/**
 	 * The files' values for the config flags the run left out, as the words core converts, and for
 	 * each flag no file gave, where a file may set it.
@@ -727,146 +846,144 @@ function createConfig(options: ConfigOptions<ConfigSettings, ConfigSettings, Con
 			? ""
 			: ` (${inUser(key) ? userName : projectName} only)`;
 	const width = Math.max(0, ...keys.map((key) => key.length));
-	const extension = defineExtension(`crust:config:${name}`)
-		.owns({ flags: { config: { shared: true } } })
-		.setup(startRun)
-		// Only when the action will run, so `--help` reads no file, and after every setup, so what
-		// `--input` gave and where a `-C` flag went are settled, whatever the `.extend()` order.
-		.defaults(fromFilesFor)
-		.sections(() => [
-			{
-				command: [],
-				title: "Configuration",
-				body: [
-					`A flag for a setting that the run does not give takes its environment variable, then ${where.join(", then ")}, then its default.`,
-					...Object.entries(settings)
-						.filter(([, def]) => !def.hidden)
-						.map(([key, def]) =>
-							`${key.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices, env: def.env })}${only(key)}`.trimEnd(),
-						),
-				].join("\n"),
-			},
-		]);
-
-	const config = {
-		flag: (key: string) => ({ ...settings[key], config: `${prefix}${key}` }),
-		get: async (key: string) => {
-			const def = settingOf(key);
-			const { value } = await resolve(key, def, filesOnce(toStderr));
-			if (value === undefined && def.required) {
-				const variables = [def.env ?? []].flat();
-				const places = [
-					...(variables.length > 0 ? [`set environment variable ${variables.join(" or ")}`] : []),
-					...(await inFiles(key)),
-				];
-				// As a flag's error lists them, without "also": a setting has no command line to come first.
-				throw new CrustError(
-					"VALIDATION",
-					`Missing setting "${key}" of ${name}. You can${
-						places.length === 1
-							? ` ${places[0]}`
-							: `:\n${places.map((place) => `  - ${place}`).join("\n")}`
-					}`,
-				);
-			}
-			return value;
-		},
-		list: () => listSettings(settings, filesOnce(toStderr)),
-		set: async (
-			values: ConfigValues<ConfigSettings, string>,
-			target?: { readonly project?: true },
-		) => {
-			// Copied and queued before anything is awaited: saves apply in call order, and the values
-			// checked are the values saved. Each key is a setting's, whatever its value, before any
-			// file is looked for.
-			const entries = Object.entries(values).map(
-				([key, value]) =>
-					[
-						key,
-						settingOf(key),
-						Array.isArray(value) ? [...(value as ReadonlyArray<unknown>)] : value,
-					] as const,
-			);
-			const patch = Object.fromEntries(entries.map(([key, , value]) => [key, value]));
-			const projectPath = target?.project === true ? projectFile() : undefined;
-			await queued(async () => {
-				// A value the setting's rules refuse would fail every command that reads it.
-				for (const [key, def, value] of entries) {
-					if (value === undefined) {
-						continue;
-					}
-					const words = fileWords(key, def, value, "set()");
-					for (const word of typeof words === "string" ? [words] : words) {
-						await convert(def, word, `"${key}"`);
-					}
-				}
-				await saveNow(patch, projectPath);
-			});
-		},
-		extension: command
-			? extension.add(
-					command[createCommand]({
-						keys,
-						settings,
-						settingOf,
-						hasUser,
-						hasProject,
-						projectName,
-						inUser,
-						filesOnce,
-						width,
-						save,
-					}),
-				)
-			: extension,
-		jsonSchema: (target?: { readonly project: true }) => {
-			// The keys the config was defined with: the caller's groups may have changed since.
-			const fileKeys = new Set(target?.project === true ? projectKeys : userKeys);
-			return jsonSchema(
-				name,
-				Object.fromEntries(Object.entries(settings).filter(([key]) => fileKeys.has(key))),
-			);
-		},
-	};
-	// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The public result computes keys, value types, command presence and the duplicate-group diagnostic from the type arguments; the runtime builder operates on erased setting records.
-	return Object.freeze(config) as never;
+	return (
+		defineExtension(`crust:config:${name}`)
+			.owns({ flags: { config: { shared: true } } })
+			.setup(startRun)
+			// Only when the action will run, so `--help` reads no file, and after every setup, so what
+			// `--input` gave and where a `-C` flag went are settled, whatever the `.extend()` order.
+			.defaults(fromFilesFor)
+			.sections(() => [
+				{
+					command: [],
+					title: "Configuration",
+					body: [
+						`A flag for a setting that the run does not give takes its environment variable, then ${where.join(", then ")}, then its default.`,
+						...Object.entries(settings)
+							.filter(([, def]) => !def.hidden)
+							.map(([key, def]) =>
+								`${key.padEnd(width)}  ${formatDescription({ description: def.description, default: def.default, choices: def.choices, env: def.env })}${only(key)}`.trimEnd(),
+							),
+					].join("\n"),
+				},
+			])
+	);
 }
 
-const createCommand: unique symbol = /* @__PURE__ */ Symbol("crust.configCommand");
-
-/** The built-in command contribution accepted by {@link defineConfig}. */
-export interface ConfigCommand {
-	readonly [createCommand]: typeof createConfigCommand;
+export interface ConfigCommandOptions {
+	/** The management command's name in this subtree. @default "config" */
+	readonly commandName?: string | undefined;
 }
 
-/** Pass as `command` to {@link defineConfig} to let users inspect and change settings. */
-export const configCommand: ConfigCommand = /* @__PURE__ */ (() => ({
-	[createCommand]: createConfigCommand,
-}))();
+type KeyArg<Key extends string> = {
+	readonly name: "key";
+	readonly type: "string";
+	readonly choices: Array<Key>;
+	readonly required: true;
+	readonly description: "A setting";
+};
 
-function createConfigCommand({
-	keys,
-	settings,
-	settingOf,
-	hasUser,
-	hasProject,
-	projectName,
-	inUser,
-	filesOnce,
-	width,
-	save,
-}: {
-	keys: Array<string>;
-	settings: ConfigSettings;
-	settingOf: (key: string) => ConfigSetting;
-	hasUser: boolean;
-	hasProject: boolean;
-	projectName: string;
-	inUser: (key: string) => boolean;
-	filesOnce: (warn: (line: string) => void) => () => Promise<Array<ConfigFile>>;
-	width: number;
-	save: (values: FileValues, toProject: boolean) => Promise<string>;
-}): AnyCommandDefinition & { readonly name: "config" } {
+type ConfigCommandDefinition<
+	Name extends string,
+	Key extends string,
+	F extends FlagsDef,
+> = CommandDefinition<
+	Name,
+	readonly [],
+	CommandShape<
+		[],
+		NoKeys,
+		{
+			list: CommandShape<[], NoKeys, NoKeys, void, NoKeys, undefined>;
+			get: CommandShape<readonly [KeyArg<Key>], NoKeys, NoKeys, void, NoKeys, undefined>;
+			set: CommandShape<
+				readonly [
+					KeyArg<Key>,
+					{
+						readonly name: "value";
+						readonly type: "string";
+						readonly required: true;
+						readonly description: "Its value";
+					},
+				],
+				F,
+				NoKeys,
+				void,
+				NoKeys,
+				undefined
+			>;
+			unset: CommandShape<readonly [KeyArg<Key>], F, NoKeys, void, NoKeys, undefined>;
+		},
+		void,
+		NoKeys,
+		undefined
+	>
+>;
+
+type Management<
+	Commands extends ReadonlyArray<AnyCommandDefinition> = ReadonlyArray<AnyCommandDefinition>,
+> = Extension<
+	NoKeys,
+	[],
+	NoKeys,
+	Commands,
+	never,
+	NoKeys,
+	NoKeys,
+	`crust:config-command:${string}`,
+	"subtree"
+>;
+
+type NamedManagement<Name extends string, S, UK, PK> = Management<
+	readonly [
+		ConfigCommandDefinition<
+			Name,
+			keyof S & string,
+			[UK] extends [never] ? NoKeys : [PK] extends [never] ? NoKeys : Required<ProjectFlag>
+		>,
+	]
+>;
+
+/** Add list, get, set and unset under `config` (or `commandName`) in this subtree. */
+export function configCommand<
+	S extends ConfigSettings,
+	UK extends keyof S & string,
+	PK extends keyof S & string,
+>(
+	config: Config<S, UK, PK>,
+	options?: { readonly commandName?: undefined },
+): NamedManagement<"config", S, UK, PK>;
+export function configCommand<
+	S extends ConfigSettings,
+	UK extends keyof S & string,
+	PK extends keyof S & string,
+	const Name extends string,
+>(
+	config: Config<S, UK, PK>,
+	options: { readonly commandName: Name },
+): string extends Name ? Management : NamedManagement<Name, S, UK, PK>;
+// A possibly missing name proves neither the default nor the supplied path.
+export function configCommand(config: ConfigHandle, options?: ConfigCommandOptions): Management;
+export function configCommand(
+	config: ConfigHandle,
+	options: ConfigCommandOptions = {},
+): Management {
+	const {
+		name,
+		keys,
+		settings,
+		settingOf,
+		hasUser,
+		hasProject,
+		projectName,
+		inUser,
+		filesOnce,
+		save,
+	} = runtimeOf(config);
+	const commandName = options.commandName ?? "config";
+	const width = Math.max(0, ...keys.map((key) => key.length));
+	// Actions receive the routed snapshot, but only hooks know its canonical path.
+	const paths = new WeakMap<CommandSnapshot, string>();
 	const key = {
 		name: "key",
 		type: "string",
@@ -893,7 +1010,9 @@ function createConfigCommand({
 		}
 		return project;
 	};
-	return defineCommand("config", { description: "Read and change settings" })
+	const command: ConfigCommandDefinition<string, string, ProjectFlag> = defineCommand(commandName, {
+		description: "Read and change settings",
+	})
 		.add(
 			defineCommand("list", { description: "Show every setting, its value and its source" }).action(
 				async ({ stdout, stderr }) => {
@@ -931,14 +1050,15 @@ function createConfigCommand({
 			defineCommand("set", { description: "Save a setting" })
 				.args(key, { name: "value", type: "string", required: true, description: "Its value" })
 				.flags(inProjectFlag)
-				.action(async ({ args, flags, stdout }) => {
+				.action(async (ctx) => {
+					const { args, flags, stdout } = ctx;
 					const def = settingOf(args.key);
 					const value = await convert(def, args.value, `"${args.key}"`);
 					// Saving `undefined` would remove the setting: "" for a boolean, or only delimiters.
 					if (value === undefined) {
 						throw new CrustError(
 							"PARSE",
-							`No value for "${args.key}" in "${args.value}"; to remove it, run config unset ${flags.project === true ? "--project " : ""}${args.key}`,
+							`No value for "${args.key}" in "${args.value}"; to remove it, run ${paths.get(ctx.command) ?? commandName} unset ${flags.project === true ? "--project " : ""}${args.key}`,
 						);
 					}
 					// A `parse` setting keeps what the user typed, as a file holds it: a `multiple` one as
@@ -964,6 +1084,13 @@ function createConfigCommand({
 					stdout(`Removed ${args.key} from ${path}`);
 				}),
 		);
+	return defineExtension(`crust:config-command:${name}`)
+		.add(command)
+		.preRun((ctx) => {
+			if (ctx.commandPath.at(-1) === "set" && ctx.commandPath.at(-2) === commandName) {
+				paths.set(ctx.command, ctx.commandPath.slice(1, -1).join(" "));
+			}
+		});
 }
 
 /** What a user writes in a file for one setting: the text type for `parse`, never the parsed value. */

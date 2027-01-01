@@ -18,7 +18,7 @@ import { isJsonObject, parseJsonText } from "@crustjs/utils/json";
 import type { JsonObject } from "@crustjs/utils/json";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { configCommand, defineConfig } from "../../src/config/config.ts";
+import { configCommand, configFlags, defineConfig } from "../../src/config/config.ts";
 import type { ConfigOptions } from "../../src/config/config.ts";
 import { help, jsonInput } from "../../src/extensions/index.ts";
 import { prompts } from "../../src/extensions/prompts.ts";
@@ -58,7 +58,6 @@ function write(path: string, content: unknown) {
 
 function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "format"> = {}) {
 	const config = defineConfig({
-		command: configCommand,
 		name: "acme",
 		both: {
 			region: { type: "string", choices: ["us", "eu"], default: "us", env: "ACME_REGION" },
@@ -73,7 +72,7 @@ function acme(options: Pick<ConfigOptions<NoKeys, NoKeys, NoKeys>, "files" | "fo
 		...options,
 	});
 	const app = defineCommand("acme")
-		.extend(help(), config.extension)
+		.extend(help(), configFlags(config), configCommand(config))
 		.add(
 			defineCommand("deploy")
 				.flags({
@@ -173,7 +172,7 @@ describe("flags take the files' values", () => {
 			user: { tag: { type: "string" }, tags: { type: "string", multiple: true } },
 		});
 		const app = defineCommand("acme")
-			.extend(config.extension)
+			.extend(configFlags(config))
 			.add(
 				defineCommand("c")
 					.flags({
@@ -194,7 +193,7 @@ describe("flags take the files' values", () => {
 		write(join(root, "xdg", "aaa", "config.json"), { region: "from-a" });
 		write(join(root, "xdg", "bbb", "config.json"), { region: "from-b" });
 		const app = defineCommand("x")
-			.extend(a.extension, b.extension)
+			.extend(configFlags(a), configFlags(b))
 			.add(
 				defineCommand("c")
 					.flags({ ra: a.flag("region"), rb: b.flag("region") })
@@ -222,13 +221,15 @@ describe("flags take the files' values", () => {
 		});
 	});
 
-	it("needs the Extension: a config flag without it is an unowned key", async () => {
+	it("needs configFlags even when configCommand is installed", async () => {
 		const { config } = acme();
-		const app = defineCommand("acme").add(
-			defineCommand("ps")
-				.flags({ format: config.flag("psFormat") })
-				.action(() => {}),
-		);
+		const app = defineCommand("acme")
+			.extend(configCommand(config))
+			.add(
+				defineCommand("ps")
+					.flags({ format: config.flag("psFormat") })
+					.action(() => {}),
+			);
 		const { exitCode, stderr } = await captureExecute(app, ["ps"]);
 		expect(exitCode).toBe(1);
 		expect(stderr).toContain("which no installed Extension owns");
@@ -239,7 +240,7 @@ it("composes with prompts(): a value found in a file is not asked for", async ()
 	const { config } = acme();
 	// Listed after prompts(): the files are read before anything is asked, whatever the order.
 	const app = defineCommand("acme")
-		.extend(prompts(), config.extension)
+		.extend(prompts(), configFlags(config))
 		.add(
 			defineCommand("deploy")
 				.flags({
@@ -260,8 +261,8 @@ it("does not fail on a file for a flag --input gave, wherever jsonInput() is lis
 	write(userFile(), "{ broken");
 	const { config } = acme();
 	for (const extensions of [
-		[jsonInput(), config.extension],
-		[config.extension, jsonInput()],
+		[jsonInput(), configFlags(config)],
+		[configFlags(config), jsonInput()],
 	] as const) {
 		const app = defineCommand("acme")
 			.extend(...extensions)
@@ -314,7 +315,7 @@ describe("the project file", () => {
 		write(projectFile(), { pager: "less" });
 		const { config } = acme();
 		const app = defineCommand("acme")
-			.extend(config.extension)
+			.extend(configFlags(config))
 			.add(
 				defineCommand("show")
 					.flags({ region: config.flag("region") })
@@ -346,13 +347,12 @@ describe("the project file", () => {
 
 const tool = () => {
 	const config = defineConfig({
-		command: configCommand,
 		name: "acme",
 		user: { pager: { type: "string" } },
 		project: { entry: { type: "string" } },
 		both: { region: { type: "string" } },
 	});
-	return { config, app: defineCommand("acme").extend(config.extension) };
+	return { config, app: defineCommand("acme").extend(configCommand(config)) };
 };
 
 describe("a setting only the project file may hold", () => {
@@ -464,11 +464,10 @@ describe("a setting only the project file may hold", () => {
 
 	it("makes a config with no other kind: the user's file is never read, and saves need no flag", async () => {
 		const config = defineConfig({
-			command: configCommand,
 			name: "acme",
 			project: { entry: { type: "string" } },
 		});
-		const app = defineCommand("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(configCommand(config));
 		write(userFile(), "{ broken");
 		expect(await captureExecute(app, ["config", "set", "entry", "src/main.ts"])).toMatchObject({
 			exitCode: 0,
@@ -670,7 +669,7 @@ describe("get, list and set", () => {
 		] as const) {
 			// Under another flag name: the hint names the setting, as a file holds it.
 			const app = defineCommand("acme")
-				.extend(config.extension)
+				.extend(configFlags(config))
 				.flags({ value: config.flag(key) })
 				.action(() => {});
 			expect(await captureExecute(app, [])).toEqual({
@@ -858,6 +857,75 @@ describe("get, list and set", () => {
 const runConfig = (argv: ReadonlyArray<string>) => captureExecute(acme().app, ["config", ...argv]);
 
 describe("configCommand", () => {
+	it("shares settings across CLIs without installing the other Extension", async () => {
+		const { config } = acme();
+		const manage = defineCommand("manage").extend(help(), configCommand(config));
+		const consumer = defineCommand("deploy")
+			.extend(help(), configFlags(config))
+			.flags({ where: config.flag("region") })
+			.action(({ flags, stdout }) => stdout(flags.where));
+		expect((await captureExecute(manage, ["--help"])).stdout).not.toContain("Configuration:");
+		expect((await captureExecute(consumer, ["config", "list"])).exitCode).toBe(2);
+		expect(
+			await runApp(manage, ["config", "set"], { args: { key: "region", value: "eu" } }),
+		).toMatchObject({ status: "completed" });
+		expect((await captureExecute(consumer, [])).stdout).toBe("eu\n");
+	});
+
+	it("scopes both Extensions in either order and uses the canonical path in recovery hints", async () => {
+		const { config } = acme();
+		const manage = configCommand(config, { commandName: "settings" });
+		const bind = configFlags(config);
+		write(projectFile(), { region: "eu", pager: "ignored" });
+		for (const extensions of [
+			[manage, bind],
+			[bind, manage],
+		] as const) {
+			// The management command also reads the file for a global flag.
+			const global = defineExtension("common").globalFlags({ location: config.flag("region") });
+			const admin = defineCommand("admin", { aliases: ["a"] })
+				.extend(global, ...extensions)
+				.add(
+					defineCommand("show")
+						.flags({ where: config.flag("region") })
+						.action(({ flags, stdout }) => stdout(flags.where)),
+				);
+			const app = defineCommand("app").extend(help()).add(admin);
+			expect((await captureExecute(app, ["--help"])).stdout).not.toContain("Configuration:");
+			expect((await captureExecute(app, ["admin", "--help"])).stdout).toContain("Configuration:");
+			expect((await captureExecute(app, ["admin", "show"])).stdout).toBe("eu\n");
+			expect((await captureExecute(app, ["settings", "list"])).exitCode).toBe(2);
+			expect((await captureExecute(app, ["admin", "config", "list"])).exitCode).toBe(2);
+			expect(await captureExecute(app, ["admin", "settings", "get", "region"])).toMatchObject({
+				stdout: "eu\n",
+				stderr: `Warning: ${projectFile()} sets "pager", which only ${userFile()} may set; ignored.\n`,
+			});
+			const refused = await captureExecute(app, [
+				"a",
+				"settings",
+				"set",
+				"--project",
+				"tags",
+				",,",
+			]);
+			expect(refused.stderr).toContain("run admin settings unset --project tags");
+		}
+	});
+
+	it("identifies management by config, not by command name", async () => {
+		const { config } = acme();
+		const other = defineConfig({
+			name: "other",
+			user: { region: { type: "string", default: "us" } },
+		});
+		const manage = configCommand(config);
+		const app = defineCommand("app").extend(manage, configCommand(other, { commandName: "prefs" }));
+		expect((await captureExecute(app, ["prefs", "get", "region"])).stdout).toBe("us\n");
+		expect(() => app.extend(configCommand(config, { commandName: "settings" }))).toThrow(
+			`Extension id "${manage.id}" is already registered`,
+		);
+	});
+
 	it("sets, gets and unsets a setting, converted as its text", async () => {
 		expect(await runConfig(["set", "replicas", "3"])).toMatchObject({
 			exitCode: 0,
@@ -881,14 +949,13 @@ describe("configCommand", () => {
 
 	it("refuses a text that converts to no value, and keeps the saved one", async () => {
 		const config = defineConfig({
-			command: configCommand,
 			name: "acme",
 			user: {
 				verbose: { type: "boolean" },
 				tags: { type: "string", multiple: true, delimiter: "," },
 			},
 		});
-		const app = defineCommand("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(configCommand(config));
 		write(userFile(), { verbose: true, tags: ["a"] });
 		for (const [key, text] of [
 			["verbose", ""],
@@ -918,7 +985,6 @@ describe("configCommand", () => {
 
 	it("saves a list of texts for a multiple setting with parse, as its schema states", async () => {
 		const config = defineConfig({
-			command: configCommand,
 			name: "acme",
 			user: {
 				hosts: {
@@ -929,7 +995,7 @@ describe("configCommand", () => {
 				},
 			},
 		});
-		const app = defineCommand("acme").extend(config.extension);
+		const app = defineCommand("acme").extend(configCommand(config));
 		expect((await captureExecute(app, ["config", "set", "hosts", "a,,b"])).exitCode).toBe(0);
 		expect(JSON.parse(readFileSync(userFile(), "utf8"))).toEqual({ hosts: ["a", "b"] });
 		expect(config.jsonSchema().properties).toMatchObject({
@@ -989,7 +1055,7 @@ it("reads config after a -C Extension listed later changes the working directory
 			}
 		});
 	const app = defineCommand("acme")
-		.extend(config.extension, chdir)
+		.extend(configFlags(config), chdir)
 		.add(
 			defineCommand("deploy")
 				.flags({ replicas: config.flag("replicas") })

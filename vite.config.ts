@@ -125,7 +125,10 @@ export default defineConfig({
 				},
 			},
 			{
-				files: ["packages/crustjs/src/{extensions,config,completion,skills}/**"],
+				files: [
+					"packages/crustjs/src/{extensions,config,completion,skills}/**",
+					"packages/mcp/src/**",
+				],
 				rules: { "crust/command-options": "error" },
 			},
 			{

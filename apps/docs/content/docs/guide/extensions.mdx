@@ -197,7 +197,7 @@ Only Extensions attached along the routed command's path run hooks; Extensions o
 
 - **Setup failure:** if an outer Extension's `setup` throws, descendant scopes are never entered—`onError` and `postRun` run only for scopes at or above the failing setup, and `defer()` cleanups unwind in LIFO order.
 - **Routing or argv failure:** `onError` runs outer-to-inner for Extensions on the matched command prefix without running `setup` or acquiring Contexts.
-- **Extension commands:** `preRun` runs for Extension-contributed commands too (such as `help deploy`). Check `command.extension` against the Extension's `id` to let one through a gate:
+- **Extension commands:** `preRun` runs for Extension-contributed commands too (such as `help deploy`). Check `command.extension` against the contributing Extension's `id` to let one through a gate. For example, `helpCommand.id` identifies the help command even when renamed; the `--help` flag from `help()` skips `preRun` entirely:
 
 <include lang="ts" meta='title="require-login.ts"'>
   ../../../examples/guide/extensions-gate.ts

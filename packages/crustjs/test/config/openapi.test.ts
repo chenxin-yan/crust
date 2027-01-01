@@ -70,7 +70,7 @@ const api = defineApi({
 	baseUrl: "https://api.acme.example/v1",
 }).each(() => ({ bind: { account_id: () => config.get("account") } }));
 
-const app = api.command(defineCommand("acme").extend(config.extension));
+const app = api.command(defineCommand("acme"));
 
 /** The shell's environment without the setting's variable, so only the file or flag can give it. */
 const withoutAccount = () => ({ env: { ...process.env, ACME_ACCOUNT: undefined } });

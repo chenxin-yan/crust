@@ -4,14 +4,33 @@ import { it } from "vite-plus/test";
 
 import { bundleBudget } from "../../../crust/test/support/perf-budget.ts";
 
-// The shipped artifact: config keeps its files whole with `@crustjs/store/file`, and core
-// converts each setting, so a CLI with a config and no store of its own must not carry the
-// store's field engine (the transform check) or the typed store's mutations (`readPersisted`).
-it("bundles defineConfig without the config command, store field engine or typed mutations", () => {
+const entry = JSON.stringify(resolve(import.meta.dirname, "../../dist/config/index.js"));
+const setup = `import { defineConfig, configCommand, configFlags } from ${entry};
+const config = defineConfig({ name: "acme", user: { region: { type: "string" } } });`;
+const binding = "A flag for a setting that the run does not give";
+const management = "Read and change settings";
+
+// Config uses @crustjs/store/file, not the store's field engine or typed mutations.
+it("bundles defineConfig without either Extension, store field engine or typed mutations", () => {
 	bundleBudget({
 		name: "defineConfig",
-		source: `import { defineConfig } from ${JSON.stringify(resolve(import.meta.dirname, "../../dist/config/index.js"))};\nconsole.log(defineConfig({ name: "acme", user: { region: { type: "string" } } }));\n`,
+		source: `${setup}\nconsole.log(config);`,
 		target: "bun",
-		absent: ["Read and change settings", "read-unstable transform", "readPersisted"],
+		absent: [binding, management, "node:async_hooks", "read-unstable transform", "readPersisted"],
 	});
+});
+
+it("bundles each Config Extension independently", () => {
+	for (const [name, present, absent] of [
+		["configFlags", binding, management],
+		["configCommand", management, binding],
+	] as const) {
+		bundleBudget({
+			name,
+			source: `${setup}\nconsole.log(${name}(config));`,
+			target: "bun",
+			present: [present],
+			absent: [absent],
+		});
+	}
 });

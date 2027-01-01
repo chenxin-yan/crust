@@ -18,12 +18,18 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` binds settings to flags. To add the [`config` command](#the-config-command), import `configCommand` from `crustjs/config` and pass `command: configCommand`. `defineConfig()` takes `{ name, user?, project?, both?, format?, files?, command? }` and returns:
+`defineConfig({ name, user?, project?, both?, format?, files? })` defines settings without installing CLI behavior. It returns:
 
 - `flag(key)`: the flag definition for a setting, to put in a command's `.flags({...})`.
-- `extension`: binds the files' values into those flags (`.extend(config.extension)`).
 - `get(key)`, `list()` and `set(values)`: read and save settings from anywhere.
 - `jsonSchema()`: the JSON Schema of a JSON config file.
+
+To use settings in a CLI, attach either Extension or both to the root or a subcommand:
+
+- `configFlags(config)` supplies file values for flags declared with `config.flag(key)` in that subtree and adds a [help section](#help).
+- `configCommand(config)` adds the [`config` command](#the-config-command) where you attach it.
+
+You can use the same settings in two CLIs and expose the management command in only one. Direct reads and writes need neither Extension.
 
 ## Where a value comes from
 
@@ -51,7 +57,7 @@ Each setting resolves independently. [`--input`](/docs/modules/extensions/json-i
 
 - Files supply [stored defaults](/docs/guide/extensions#supply-stored-values) before [`prompts()`](/docs/modules/extensions/prompts) asks, regardless of `.extend()` order.
 - If a required setting is still missing, the [error](#errors) lists its variable and files.
-- The Extension reads files only for actions with unset config flags. `--help` reads none.
+- `configFlags(config)` reads files only for actions with unset config flags. `--help` reads none.
 
 ## Settings
 
@@ -65,7 +71,7 @@ The flag name can differ from the setting key:
 
 - The flag's value is typed from the setting, as for any flag: `required` and `default` remove `undefined`, `choices` give a union, and `parse` gives its return type.
 - To change one command's flag, spread it: `{ ...config.flag("region"), prompt: "Region" }` keeps the setting's key.
-- A command that uses a flag from `config.flag()` needs `config.extension` active on its path (attached on the command or an ancestor). Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
+- A command that uses a flag from `config.flag()` needs `configFlags(config)` active on its path (attached on the command or an ancestor). Without it, the `config` key is a `DEFINITION` error (`unowned-key`), from source and in `crust build`.
 - A setting no command takes as a flag is still read by `get()`, `list()` and the `config` command.
 
 ## The groups
@@ -161,7 +167,7 @@ Files are read only for unset config flags a command takes. A broken file only f
 
 ## The `config` command
 
-With `command: configCommand`, `.extend(config.extension)` adds `config get`, `set`, `unset` and `list`:
+Use `.extend(configCommand(config))` to add `config get`, `set`, `unset` and `list`:
 
 ```sh
 $ acme config set org acme-corp
@@ -190,8 +196,8 @@ Removed org from /home/me/.config/acme/config.json
 - `--project`, on `set` and `unset` when the config has both files, writes the project file, and refuses a `user` setting. Without it, a `project` setting is refused with a message naming the flag. A config with one file saves in it and has no such flag.
 - `list` shows the `both` settings first, then `user`, then `project`.
 - `get` prints nothing for a setting with no value, and a list one item per line.
-- Typed `run()` does not know the subcommands of `config`: run them through argv, as with `captureExecute(app, ["config", "list"])`.
-- Without `command: configCommand`, the built-in command stays out of the bundle. Write your own commands with `get()`, `list()` and `set()`.
+- With the default name, `await run(app, ["config", "get"], { args: { key: "region" } })` reads the region. Rename the command with `configCommand(config, { commandName: "settings" })`. Use a literal name to keep [`run()`](/docs/api/crust#runapp-path-input-options) paths type-checked.
+- Omit `configCommand(config)` to keep the command out of the bundle. You can write your own commands with `get()`, `list()` and `set()`.
 
 ## Run in another folder
 
@@ -220,7 +226,7 @@ A [`bind`](/docs/modules/openapi#overrides) reads a setting with `config.get()`:
 
 ## Help
 
-`.extend(config.extension)` adds a "Configuration" section to the attachment command's help, `--llms` output and man page, listing the files and every setting that is not `hidden`:
+`.extend(configFlags(config))` adds a "Configuration" section to the attachment command's help, `--llms` output and man page, listing the files and every setting that is not `hidden`:
 
 ```text
 Configuration:
