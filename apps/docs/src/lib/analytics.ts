@@ -9,7 +9,7 @@ const destinations = new Map<string, "github" | "discord" | "npm">([
 	["www.npmjs.com", "npm"],
 ]);
 
-export function canTrack() {
+function canTrack() {
 	return (
 		location.origin === "https://crustjs.com" &&
 		navigator.doNotTrack !== "1" &&

@@ -31,12 +31,6 @@ const docs = z.union([
 				!placement || (path === "/" && destination === "github"),
 		),
 	z.strictObject({ event: z.literal("code_copy"), page }),
-	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
-	z.strictObject({
-		event: z.literal("feedback_reason"),
-		page,
-		reason: z.enum(["unclear", "missing", "incorrect", "outdated"]),
-	}),
 	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
 	z.strictObject({
 		event: z.literal("ai_open"),
