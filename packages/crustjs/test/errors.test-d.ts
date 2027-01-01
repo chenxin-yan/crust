@@ -6,6 +6,17 @@ import type { errorDetails } from "../src/index.ts";
 import type { Equal, Expect } from "./support/helpers.ts";
 
 async function _applicationError() {
+	const Failed = defineError("FAILED", (cause: unknown) => ({ message: "Failed", cause }));
+	type _cause = Expect<Equal<ConstructorParameters<typeof Failed>, [cause: unknown]>>;
+	new Failed(new Error("offline"));
+	const Options = defineError("OPTIONS", ({ name = "config" }: { name?: string } = {}) => ({
+		message: name,
+		details: { name },
+	}));
+	new Options();
+	new Options({ name: "user" });
+	// @ts-expect-error -- the options argument defaults to an object with a string name
+	new Options({ name: 1 });
 	const Config = defineError("CONFIG", (name = "config") => ({
 		message: "Missing configuration",
 		details: { name },
