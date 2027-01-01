@@ -34,7 +34,8 @@
 	}
 	h1,
 	h2,
-	h3 {
+	h3,
+	#faq summary {
 		font-family: var(--font-heading);
 		font-weight: 700;
 		line-height: 1.1;
@@ -61,7 +62,8 @@
 		margin-inline: auto;
 	}
 	.landing-section {
-		padding-block: clamp(60px, 7vw, 108px);
+		--section-padding: clamp(60px, 7vw, 108px);
+		padding-block: var(--section-padding);
 	}
 	.landing-alt {
 		background: var(--wash);
@@ -862,22 +864,18 @@
 		height: 38px;
 		flex: none;
 	}
-	.questions {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 32px 6%;
-		margin-top: 34px;
-	}
 	article h3,
-	.questions h3 {
+	#faq summary {
 		font-size: clamp(20px, 1.7vw, 26px);
 		line-height: 1.4;
 	}
 	article p,
-	.questions p {
+	#faq p {
 		color: var(--muted);
-		margin-top: 8px;
 		line-height: 1.6;
+	}
+	article p {
+		margin-top: 8px;
 	}
 	article small {
 		display: inline-block;
@@ -925,17 +923,63 @@
 		font-size: 14px;
 		gap: 8px;
 	}
-	#benchmarks {
+	#benchmarks,
+	#faq {
 		scroll-margin-top: var(--nav-height);
 		display: grid;
 		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 		gap: clamp(32px, 6vw, 84px);
-		align-items: center;
-		border-bottom: 1px solid var(--line);
 
 		@media (max-width: 800px) {
 			grid-template-columns: minmax(0, 1fr);
 		}
+
+		h2 {
+			text-wrap: balance;
+		}
+	}
+	#faq {
+		align-items: baseline;
+		row-gap: 12px;
+
+		h2 {
+			margin-bottom: 14px;
+		}
+		details + details {
+			border-top: 1px solid var(--line);
+		}
+		summary {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 16px;
+			padding-block: 18px;
+			cursor: pointer;
+			list-style: none;
+		}
+		summary::-webkit-details-marker {
+			display: none;
+		}
+		summary:hover,
+		summary svg {
+			color: var(--link);
+		}
+		summary svg {
+			flex: none;
+		}
+		details[open] svg {
+			rotate: 180deg;
+		}
+		p {
+			padding-bottom: 20px;
+		}
+		code {
+			white-space: nowrap;
+		}
+	}
+	#benchmarks {
+		align-items: center;
+		padding-bottom: calc(var(--section-padding) * 0.4);
 
 		.bench-heading {
 			display: flex;
@@ -945,9 +989,6 @@
 			font-size: 14px;
 			font-weight: 700;
 			color: var(--link);
-		}
-		h2 {
-			text-wrap: balance;
 		}
 		.bench-heading svg {
 			width: 40px;
@@ -1428,7 +1469,6 @@
 			height: calc(100% + clamp(34px, 9.4vw, 46px));
 		}
 		.workbench,
-		.questions,
 		.formats {
 			grid-template-columns: minmax(0, 1fr);
 		}
