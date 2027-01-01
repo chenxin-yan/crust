@@ -74,7 +74,10 @@ function _metadataRequirements() {
 		.onError((_error, ctx) => {
 			const _value: string = ctx.rootCommand.meta.version;
 		})
-		.build(({ snapshot }) => {
+		.build(({ snapshot, stderr }) => {
+			stderr(snapshot.meta.version);
+			// @ts-expect-error -- build notes are messages, not a byte stream
+			stderr.write("partial");
 			const _value: string = snapshot.meta.version;
 			return [];
 		})

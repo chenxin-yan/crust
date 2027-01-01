@@ -80,12 +80,18 @@ function* buildHooks(
 export async function writeSnapshotProtocol(
 	definition: AnyCommandDefinition,
 	snapshotPath: string,
+	stderr: (message: string) => void,
 ): Promise<void> {
 	const { mkdir, writeFile } = process.getBuiltinModule("node:fs/promises");
 	const pathModule = process.getBuiltinModule("node:path");
 	const { rootNode } = buildExtensionTree(definition);
 	// Every build hook sees this one snapshot, so no section may read a file a build hook writes.
 	const snapshot = snapshotCommand(rootNode);
+	// On failure the parent uses all of this subprocess's stderr as the error message.
+	const notes: Array<string> = [];
+	const buildStderr = (message: string) => {
+		notes.push(message);
+	};
 	const buildOutDir = process.env[BUILD_OUT_DIR_ENV];
 	if (buildOutDir) {
 		const extensions: Array<BuildReport["extensions"][number]> = [];
@@ -104,7 +110,7 @@ export async function writeSnapshotProtocol(
 				continue;
 			}
 			try {
-				const artifacts = await extension.build({ snapshot, scope });
+				const artifacts = await extension.build({ snapshot, scope, stderr: buildStderr });
 				// Every path is checked before any file is written, so a rejected hook leaves nothing behind.
 				const files = artifacts
 					.map((file) => {
@@ -171,4 +177,7 @@ export async function writeSnapshotProtocol(
 	}
 	await writeFile(snapshotPath, json);
 	await writeCommandSources(rootNode, pathModule.dirname(snapshotPath));
+	for (const note of notes) {
+		stderr(note);
+	}
 }

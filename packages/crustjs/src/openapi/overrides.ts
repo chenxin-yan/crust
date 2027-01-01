@@ -53,7 +53,7 @@ export type OverrideEntry<Deps extends ContextMap = NoKeys, Op = unknown> = Oper
 	Deps,
 	Op
 > & {
-	/** Checked by `crust build`: an operation that moved fails it (`override-stale`). */
+	/** Fails `crust build` if the route moved (`override-stale`), unless the operation is excluded or skipped. */
 	readonly expect?: { readonly method: string; readonly path: string } | undefined;
 };
 

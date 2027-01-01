@@ -204,7 +204,42 @@ describe("crust build checks the handle", () => {
 			"users-list-users": { name: "list-b" },
 		});
 
-		expect(await build(settled)).toEqual({ files: new Map() });
+		expect(await build(settled)).toEqual({
+			files: new Map(),
+			stderr: expect.stringContaining("2 generated, 0 excluded by policy, 0 deprecated, 1 skipped"),
+		});
+	});
+
+	it("counts each route once and gives one example and fix per skip reason", async () => {
+		const service = defineApi({
+			baseUrl: "https://api.example.com",
+			spec: {
+				openapi: "3.1.0",
+				paths: {
+					...spec.paths,
+					"/old": { get: { deprecated: true }, post: { operationId: "old", deprecated: true } },
+					"/anonymous": { get: {}, post: {} },
+					"/duplicate": { get: { operationId: "shared" }, put: { operationId: "shared" } },
+				},
+			},
+		})
+			.each(({ id }) => ({ exclude: id === "getUser" ? true : undefined }))
+			.override({ deleteUser: { exclude: false } });
+		const app = defineCommand("suite").add(service.command("acme"));
+
+		expect(await runBuildHooks(app)).toEqual({
+			files: new Map(),
+			stderr: [
+				"OpenAPI · suite acme: 1 generated, 1 excluded by policy, 2 deprecated, 4 skipped",
+				"  missing-operation-id (2): GET /anonymous has no operationId, so it gets no command",
+				"    fix: Add a unique operationId to the operation in the spec",
+				'  duplicate-operation-id (2): GET /duplicate shares the operationId "shared" with PUT /duplicate',
+				"    fix: Give each operation a unique operationId in the spec",
+				"  no-success-response (2): GET /duplicate has no 2xx response",
+				"    fix: Add a 2xx response to the operation in the spec, or set `exclude: true` in its override",
+				"",
+			].join("\n"),
+		});
 	});
 
 	it("checks nothing for an app that never takes the commands, also with its own command at a generated path", async () => {
@@ -288,7 +323,10 @@ describe("crust build checks the handle", () => {
 			baseUrl: "https://api.example.com",
 		});
 
-		expect(await runBuildHooks(app)).toEqual({ files: new Map() });
+		expect(await runBuildHooks(app)).toEqual({
+			files: new Map(),
+			stderr: expect.stringContaining("unsupported-body-type (1): POST /upload"),
+		});
 		expect(Object.keys((await snapshot(app)).subCommands)).toEqual(["api"]);
 		expect((await captureExecute(app, ["api", "--list"])).stdout).toBe(
 			"POST /upload upload Upload [unavailable: unsupported-body-type]\n",

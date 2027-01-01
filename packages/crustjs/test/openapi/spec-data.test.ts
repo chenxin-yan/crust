@@ -846,7 +846,9 @@ describe("spec data files", () => {
 
 		expect(await runBuildHooks(app)).toEqual({
 			files: new Map(),
-			error: expect.stringContaining("openapi/spec.json"),
+			error: expect.stringMatching(
+				/^Extension "crust:openapi" build failed: .*openapi\/spec\.json/,
+			),
 		});
 	});
 
@@ -862,7 +864,10 @@ describe("spec data files", () => {
 			"list-users",
 		);
 		expect(Object.keys((await snapshotApp(none)).subCommands)).toEqual([]);
-		expect((await runBuildHooks(none)).error).toBeUndefined();
+		// Even the duplicate IDs are intentional omissions, not skipped commands.
+		expect((await runBuildHooks(none)).stderr).toBe(
+			"OpenAPI · acme: 0 generated, 8 excluded by policy, 0 deprecated, 0 skipped\n",
+		);
 		expect((await runBuildHooks(renamed)).error).toBeUndefined();
 		expect((await runBuildHooks(first)).error).toBeUndefined();
 	});

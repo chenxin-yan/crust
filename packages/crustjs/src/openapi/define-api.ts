@@ -34,7 +34,7 @@ import { commandClientContext } from "./client.ts";
 import type { ApiAuth, ApiClient } from "./client.ts";
 import { generateCommands } from "./commands.ts";
 import type { AddedCommands, ConfirmResult, GeneratedDefinition } from "./commands.ts";
-import { buildProblems, planCommands } from "./lint.ts";
+import { buildCoverage, buildProblems, planCommands } from "./lint.ts";
 import type { CommandPlan } from "./lint.ts";
 import { operationLabel } from "./operations.ts";
 import type { Operation } from "./operations.ts";
@@ -687,12 +687,14 @@ function apiExtension(
 	const extension = raw ? root.add(raw.command).preRun(raw.preRun) : root;
 	// `crust build` runs build hooks from source. A built bundle can drop spec slicing.
 	if (typeof __CRUST_BUILT__ === "undefined") {
-		return extension.build(() => {
+		return extension.build(({ scope, stderr }) => {
 			if (generated !== undefined) {
-				const problem = buildProblems(generated.plan().diagnostics);
+				const plan = generated.plan();
+				const problem = buildProblems(plan.diagnostics);
 				if (problem !== undefined) {
 					throw new Error(problem);
 				}
+				stderr(`OpenAPI · ${scope.path.join(" ")}: ${buildCoverage(base.document(), plan)}`);
 			}
 			if (!base.isUrl) {
 				return [];

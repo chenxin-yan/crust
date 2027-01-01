@@ -9,7 +9,7 @@ import type { OperationOverride, OverrideEntry } from "./overrides.ts";
 import { isSuccess } from "./request.ts";
 import { givenSchema, isArraySchema, publishedSchema, schemaFields, valueKind } from "./schema.ts";
 import type { JsonSchema, SchemaField } from "./schema.ts";
-import { list, record } from "./spec-traversal.ts";
+import { list, rawOperations, record } from "./spec-traversal.ts";
 
 export interface LintInput {
 	readonly spec: SpecDocument;
@@ -113,6 +113,53 @@ interface Plan {
 	commands: Array<CommandPlan>;
 }
 
+/** Summarize a successful plan without running the caller's `.each()` rule a second time. */
+export function buildCoverage(spec: SpecDocument, plan: Plan): string {
+	// Count by route, not ID: an ID can be missing or shared. Only missing IDs skip the planner;
+	// ignore duplicate-ID diagnostics on routes the caller chose not to generate.
+	const planned = new Set(plan.commands.map(({ op }) => operationLabel(op.method, op.path)));
+	const skipped = new Set<string>();
+	const reasons = new Map<Diagnostic["code"], { routes: Set<string>; example: Diagnostic }>();
+	for (const diagnostic of plan.diagnostics) {
+		const { code, method, path } = diagnostic;
+		if (method === undefined || path === undefined || PROBLEM_KINDS[code] !== "skip") {
+			continue;
+		}
+		const label = operationLabel(method, path);
+		if (code !== "missing-operation-id" && !planned.has(label)) {
+			continue;
+		}
+		skipped.add(label);
+		const reason = reasons.get(code) ?? { routes: new Set<string>(), example: diagnostic };
+		reason.routes.add(label);
+		reasons.set(code, reason);
+	}
+
+	let generated = 0;
+	let deprecated = 0;
+	let excluded = 0;
+	for (const { method, path, operation } of rawOperations(spec)) {
+		const label = operationLabel(method, path);
+		if (skipped.has(label)) {
+			continue;
+		}
+		if (planned.has(label)) {
+			generated++;
+		} else if (operation.deprecated === true) {
+			deprecated++;
+		} else {
+			excluded++;
+		}
+	}
+	const lines = [
+		`${generated} generated, ${excluded} excluded by policy, ${deprecated} deprecated, ${skipped.size} skipped`,
+	];
+	for (const [code, { routes, example }] of reasons) {
+		lines.push(`  ${code} (${routes.size}): ${example.message}`, `    fix: ${example.fix}`);
+	}
+	return lines.join("\n");
+}
+
 /** Plan the whole spec with diagnostics, or just the IDs already checked at build time. */
 export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>): Plan {
 	const { spec, override = {}, added = {} } = input;
@@ -187,7 +234,7 @@ export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>)
 		// Parameters an input cannot carry; cookie parameters are never sent.
 		const unmapped = new Set<Param>();
 		for (const param of op.params) {
-			const problem = paramProblem(spec, param, op.path);
+			const problem = paramProblem(spec, param);
 			if (problem === undefined) {
 				continue;
 			}
@@ -196,8 +243,12 @@ export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>)
 			if (!param.required) {
 				continue;
 			}
-			const [code, tail, fix] = problem;
-			report(code, `${label}: the ${param.in} parameter "${param.name}" ${tail}`, fix);
+			const [code, tail] = problem;
+			report(
+				code,
+				`${label}: the ${param.in} parameter "${param.name}" ${tail}`,
+				UNSUPPORTED_INPUT_FIX,
+			);
 		}
 
 		// Inputs, as generated commands map them: positional parameters become arguments, other
@@ -299,7 +350,7 @@ export function planCommands(input: LintInput, indexedIds?: ReadonlySet<string>)
 				report(
 					"unsupported-body-type",
 					`${label}: the request body is ${body.contentType}; only JSON bodies are generated`,
-					`Call the operation with \`api ${op.path} --body\`, or set \`exclude: true\` in its override`,
+					UNSUPPORTED_INPUT_FIX,
 				);
 			}
 		}
@@ -551,28 +602,21 @@ function addGroup(groups: Set<string>, group: string): void {
 	}
 }
 
+const UNSUPPORTED_INPUT_FIX =
+	"Set `exclude: true` in its override, or write a command with the API client's `fetch()`";
+
 /**
- * Why a parameter gets no input, as `[code, message tail, fix]`, or `undefined`. It is a problem
+ * Why a parameter gets no input, as `[code, message tail]`, or `undefined`. It is a problem
  * only for a required parameter, which the operation cannot be called without.
  */
-function paramProblem(
-	spec: SpecDocument,
-	param: Param,
-	path: string,
-): [Diagnostic["code"], string, string] | undefined {
-	const fix = `Call the operation with \`api ${path}\`, or set \`exclude: true\` in its override`;
+function paramProblem(spec: SpecDocument, param: Param): [Diagnostic["code"], string] | undefined {
 	if (param.in === "cookie") {
-		return [
-			"required-cookie-param",
-			"is required, and generated commands send no cookies",
-			`Call the operation with \`api ${path}\` and a \`Cookie\` header, or set \`exclude: true\` in its override`,
-		];
+		return ["required-cookie-param", "is required, and generated commands send no cookies"];
 	}
 	if (param.contentType !== undefined) {
 		return [
 			"content-param",
 			`is described by \`content\` (${param.contentType}), which maps to no flag`,
-			fix,
 		];
 	}
 	// Path parameters are single scalar arguments; query (`form`) and header (`simple`) parameters
@@ -584,7 +628,7 @@ function paramProblem(
 		return undefined;
 	}
 	const shape = param.in === "path" ? "a scalar" : "a scalar or an array of scalars";
-	return ["unsupported-param-style", `is not ${shape} in style ${expected}`, fix];
+	return ["unsupported-param-style", `is not ${shape} in style ${expected}`];
 }
 
 /** Keywords that constrain one list as a whole, which joined pages need not meet. */

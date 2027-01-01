@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { definingOf } from "../src/api/context-keys.ts";
 import { defineExtension } from "../src/api/extension.ts";
 import { defineCommand } from "../src/command/crust.ts";
 import { snapshot as snapshotApp } from "../src/command/invocation.ts";
 import { normalizeSection, sectionsFor, visibleSectionsFor } from "../src/sections.ts";
+import { runBuildHooks } from "./support/build-hooks.ts";
 
 const agentDocs = "agent-docs";
 const terminal = "terminal";
@@ -107,14 +107,11 @@ describe("visibleSectionsFor", () => {
 				{ title: "Terminal", body: "Help only", except: [webDocs] },
 			],
 		}).action(() => {});
-		const snapshot = await snapshotApp(defineCommand("my-cli").add(deploy).extend(webDocs));
+		const app = defineCommand("my-cli").add(deploy).extend(webDocs);
 
-		expect(
-			await definingOf(webDocs).build?.({
-				snapshot,
-				scope: { command: snapshot, path: [snapshot.meta.name] },
-			}),
-		).toEqual([{ path: "deploy/docs.md", content: "Safety\nScreenshots" }]);
+		expect(await runBuildHooks(app)).toEqual({
+			files: new Map([["deploy/docs.md", "Safety\nScreenshots"]]),
+		});
 	});
 });
 
