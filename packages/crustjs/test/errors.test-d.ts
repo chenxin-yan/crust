@@ -82,6 +82,12 @@ async function _applicationError() {
 	defineError("BAD", () => ({ message: "bad", details: [1] }));
 	// @ts-expect-error -- details cannot contain BigInt
 	defineError("BAD", () => ({ message: "bad", details: { ids: [1n] } }));
+	const internal = Symbol("internal");
+	const entry = { id: 1, [internal]: true };
+	// @ts-expect-error -- JSON objects cannot publish symbol keys
+	defineError("BAD", () => ({ message: "bad", details: entry }));
+	// @ts-expect-error -- the same restriction applies inside arrays
+	defineError("BAD", () => ({ message: "bad", details: { rows: [entry] } }));
 	// @ts-expect-error -- exitCode is numeric
 	defineError("BAD", () => ({ message: "bad", exitCode: "1" }));
 	// @ts-expect-error -- misspelled field
