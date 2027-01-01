@@ -4,6 +4,15 @@ import type { errorDetails } from "../src/index.ts";
 import type { Equal, Expect } from "./support/helpers.ts";
 
 async function _applicationError() {
+	const Config = defineError("CONFIG", (name = "config") => ({
+		message: "Missing configuration",
+		details: { name },
+	}));
+	type _name = Expect<Equal<InstanceType<typeof Config>["details"]["name"], string>>;
+	new Config();
+	new Config("user");
+	// @ts-expect-error -- defaulted parameters retain their inferred types
+	new Config(42);
 	const MissingError = defineError("MISSING", (id: string, cause?: unknown) => ({
 		message: "Missing",
 		details: { id, retry: false },
@@ -33,6 +42,11 @@ async function _applicationError() {
 	const forwardedId = forwarded.details?.id;
 	type _forwardedId = Expect<Equal<typeof forwardedId, string | undefined>>;
 	const dynamic: string = "DENIED";
+	const choice = Math.random() > 0.5 ? "DENIED" : "OTHER";
+	// @ts-expect-error -- a single definition needs a single code
+	defineError(choice, () => ({ message: "Denied" }));
+	// @ts-expect-error -- an open template isn't one stable code
+	defineError(`ERR_${dynamic}`, () => ({ message: "Denied" }));
 	// @ts-expect-error -- a definition needs a stable literal code
 	defineError(dynamic, () => ({ message: "Denied" }));
 	const outcome = await run(

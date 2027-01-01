@@ -11,6 +11,8 @@ import {
 } from "../src/index.ts";
 import { captureExecute } from "../src/testing/index.ts";
 
+const badFields = () => ({ message: "bad" });
+
 describe("defineError", () => {
 	it("preserves the original Error and distinguishes definitions with the same code", async () => {
 		const Missing = defineError("app.not-found", (id: string) => ({
@@ -64,13 +66,13 @@ describe("defineError", () => {
 		});
 	});
 
-	it.each([
-		"",
-		"0bad",
-		"BAD CODE",
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-	] as const)("rejects invalid code %j at definition", (code) => {
-		expect(() => defineError(code, () => ({ message: "bad" }))).toThrow(TypeError);
+	it("rejects invalid codes at definition", () => {
+		expect(() => defineError("", badFields)).toThrow(TypeError);
+		expect(() => defineError("0bad", badFields)).toThrow(TypeError);
+		expect(() => defineError("BAD CODE", badFields)).toThrow(TypeError);
+		expect(() =>
+			defineError("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", badFields),
+		).toThrow(TypeError);
 	});
 
 	it("accepts only failure exit codes at construction", () => {

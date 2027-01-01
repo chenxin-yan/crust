@@ -1,8 +1,9 @@
 import { errorDetails, isErrorCode, isJsonObject, stringifyJsonValue } from "@crustjs/utils/json";
-import type { JsonCompatible, JsonObject } from "@crustjs/utils/json";
+import type { JsonObject } from "@crustjs/utils/json";
 
 import { isExitCode } from "../command/failure-status.ts";
 import type { UnknownKeysBrand } from "../validation/shared.ts";
+import type { DetailsOf, MessageCode, PublicDetails } from "./message.ts";
 
 interface ErrorFields {
 	readonly message: string;
@@ -11,19 +12,11 @@ interface ErrorFields {
 	readonly cause?: unknown;
 }
 
-type DetailsOf<Fields> = Fields extends unknown
-	? "details" extends keyof Fields
-		? Fields["details"]
-		: undefined
-	: never;
-
 type ExitCodeOf<Fields> = Fields extends unknown
 	? "exitCode" extends keyof Fields
 		? Exclude<Fields["exitCode"], undefined> | (undefined extends Fields["exitCode"] ? 1 : never)
 		: 1
 	: never;
-
-type PublicDetails<T> = T extends ReadonlyArray<unknown> ? never : JsonCompatible<T>;
 
 /** An instance of a constructor returned by {@link defineError}. */
 export interface ApplicationError<
@@ -45,16 +38,17 @@ export interface ApplicationError<
  */
 export function defineError<
 	Code extends string,
-	Args extends ReadonlyArray<unknown>,
+	Make extends (...args: Array<never>) => ErrorFields,
 	const Fields extends ErrorFields,
 >(
-	code: string extends Code ? never : Code,
-	make: (...args: Args) => Fields &
-		UnknownKeysBrand<Fields, ErrorFields> & {
-			readonly details?: PublicDetails<DetailsOf<Fields>> | undefined;
-			readonly exitCode?: Exclude<ExitCodeOf<Fields>, 0> | undefined;
-		},
-): new (...args: Args) => ApplicationError<Code, DetailsOf<Fields>, ExitCodeOf<Fields>>;
+	code: MessageCode<Code>,
+	make: Make &
+		((...args: Array<never>) => Fields &
+			UnknownKeysBrand<Fields, ErrorFields> & {
+				readonly details?: PublicDetails<DetailsOf<Fields>> | undefined;
+				readonly exitCode?: Exclude<ExitCodeOf<Fields>, 0> | undefined;
+			}),
+): new (...args: Parameters<Make>) => ApplicationError<Code, DetailsOf<Fields>, ExitCodeOf<Fields>>;
 export function defineError<Args extends ReadonlyArray<unknown>>(
 	code: string,
 	make: (...args: Args) => ErrorFields,

@@ -36,7 +36,7 @@ export type JsonCompatible<T> = T extends JsonValue
 export const errorDetails: unique symbol = /* @__PURE__ */ Symbol.for("crustjs.error.details");
 
 /** Whether a value is a publishable error code: 1–64 ASCII word, dot or dash characters, starting with a letter. */
-export function isErrorCode(value: unknown): value is string {
+export function isErrorCode(value: unknown): boolean {
 	return typeof value === "string" && /^[A-Za-z][\w.-]{0,63}$/.test(value);
 }
 
@@ -49,7 +49,7 @@ export function isErrorCode(value: unknown): value is string {
 export function errorCode(error: Error): string | undefined {
 	try {
 		const { code } = error as Error & { readonly code?: unknown };
-		return isErrorCode(code) ? code : undefined;
+		return typeof code === "string" && isErrorCode(code) ? code : undefined;
 	} catch {
 		return undefined;
 	}
