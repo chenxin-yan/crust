@@ -28,7 +28,7 @@ export interface ReportArea {
 }
 
 const number = new Intl.NumberFormat("en-US");
-const kb = (bytes: number) => `${(bytes / 1024).toFixed(2)} KB`;
+const kb = (bytes: number) => `${(bytes / 1024).toFixed(2)} KiB`;
 const mib = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(2)} MiB`;
 
 const time = {
@@ -55,7 +55,7 @@ const units: Record<
 	bytes: {
 		words: ["larger", "smaller"],
 		show: kb,
-		// Below 0.01 KB in bytes, not a misleading "0.00 KB".
+		// Below 0.01 KiB in bytes, not a misleading "0.00 KiB".
 		difference: (size) => (size < 5.12 ? `${size} B` : kb(size)),
 		least: (base) => Math.max(100, base * 0.01),
 	},
@@ -85,8 +85,18 @@ const units: Record<
 };
 
 interface TableRow {
-	cells: ReadonlyArray<string>;
+	cells: readonly [name: string, base: string, pr: string, delta: string];
 	spread?: string | undefined;
+}
+
+interface Change extends TableRow {
+	worse: boolean;
+	share: number;
+	direction: string;
+}
+
+function priority(a: Change, b: Change) {
+	return Number(b.worse) - Number(a.worse) || b.share - a.share;
 }
 
 interface Row extends TableRow {
@@ -94,13 +104,13 @@ interface Row extends TableRow {
 	/** Whether both have the measurement, or which one lacks it. */
 	compared: true | "new" | "removed";
 	/** Set when the measurement changed noticeably. */
-	change?: TableRow & { worse: boolean; share: number };
+	change?: Change;
 }
 
 function row({ name, group, unit, base, pr, timing }: Measurement): Row {
 	const { words, show, difference, least } = units[unit];
 	if (pr === undefined) {
-		const cells = [name, base === undefined ? "n/a" : show(base), "removed", ""];
+		const cells: TableRow["cells"] = [name, base === undefined ? "n/a" : show(base), "removed", ""];
 		return { cells, group, compared: "removed" };
 	}
 	const spread = timing && `${timing.baseIqr?.toFixed(1) ?? "n/a"} / ${timing.prIqr.toFixed(1)} ms`;
@@ -122,33 +132,37 @@ function row({ name, group, unit, base, pr, timing }: Measurement): Row {
 		((unit !== "ms" && unit !== "duration") ||
 			(timing !== undefined && timing.agreed === timing.rounds)) &&
 		(unit !== "ratio" || by > 0);
+	const evidence =
+		timing?.agreed !== undefined && delta !== "±0"
+			? `${spread} · ${timing.agreed}/${timing.rounds}`
+			: spread;
+	const direction = words[by > 0 ? 0 : 1];
 	return {
 		cells: [name, show(base), show(pr), delta],
-		spread:
-			timing?.agreed !== undefined && delta !== "±0"
-				? `${spread} · ${timing.agreed}/${timing.rounds}`
-				: spread,
+		spread: evidence,
 		group,
 		compared: true,
 		...(changed && {
 			change: {
 				worse: by > 0,
 				share,
+				direction: unit === "count" ? (by > 0 ? "increased" : "decreased") : direction,
+				spread: evidence,
 				cells: [
-					`${by > 0 ? "🔴" : "🟢"} ${name}`,
+					unit === "ms" ? `${name} · overhead` : unit === "duration" ? `${name} · wall time` : name,
 					show(base),
 					show(pr),
-					`**${delta}** ${words[by > 0 ? 0 : 1]}`,
+					`**${delta}** ${direction}`,
 				],
 			},
 		}),
 	};
 }
 
-function table(rows: ReadonlyArray<TableRow>) {
+function table(rows: ReadonlyArray<TableRow>, label = "Metric") {
 	const timing = rows.some((entry) => entry.spread !== undefined);
 	return [
-		`| Metric | Base | PR | Change |${timing ? " IQR · rounds |" : ""}`,
+		`| ${label} | Base | PR | Change |${timing ? " IQR · rounds |" : ""}`,
 		`| --- | ---: | ---: | --- |${timing ? " ---: |" : ""}`,
 		...rows.map(
 			({ cells, spread }) => `| ${cells.join(" | ")} |${timing ? ` ${spread ?? ""} |` : ""}`,
@@ -157,6 +171,80 @@ function table(rows: ReadonlyArray<TableRow>) {
 }
 
 const counted = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+// The same code can affect many bundles. Show what callers pay alongside
+// the whole export, even when only one of the three crossed a threshold.
+const references = new Map([
+	["`crustjs` cli fixture", "`crustjs` CLI fixture · Bun"],
+	["`crust build` · gzip", "Benchmark CLI · Node.js"],
+	["`crustjs`", "Full `crustjs` entry"],
+]);
+
+function highlights(
+	sections: ReadonlyArray<{ title: string; rows: ReadonlyArray<Row> }>,
+	complete: boolean,
+) {
+	const summary: Array<string> = [];
+	const flagged: Array<Change> = [];
+	const visible: Array<Change> = [];
+	for (const { title, rows } of sections) {
+		const changes = rows.flatMap(({ change }) => change ?? []).toSorted(priority);
+		if (!changes.length) {
+			continue;
+		}
+		const counts = new Map<string, number>();
+		for (const change of changes) {
+			counts.set(change.direction, (counts.get(change.direction) ?? 0) + 1);
+		}
+		if (
+			complete &&
+			title === "Bundle size" &&
+			changes.length === 1 &&
+			changes[0]?.cells[0] === "`crustjs`"
+		) {
+			summary.push(
+				`**Only the full \`crustjs\` entry crossed the bundle size threshold** (${changes[0].direction}).`,
+			);
+		} else if (title === "Bundle size" && counts.size === 1) {
+			const verb = counts.has("larger") ? "increased" : "decreased";
+			summary.push(`**Bundle size ${verb} in ${counted(changes.length, "measurement")}.**`);
+		} else {
+			summary.push(
+				`**${title}:** ${Array.from(counts, ([direction, n]) => `${n} ${direction}`).join(", ")}`,
+			);
+		}
+		flagged.push(...changes);
+		if (title === "Bundle size") {
+			const anchors: Array<TableRow> = [];
+			for (const [name, label] of references) {
+				const entry = rows.find((r) => r.cells[0] === name);
+				if (!entry) {
+					continue;
+				}
+				const [, base, pr, delta] = entry.cells;
+				anchors.push({ cells: [label, base, pr, entry.change ? `**${delta}**` : delta] });
+			}
+			if (anchors.length) {
+				summary.push(table(anchors, "Bundle · gzip"));
+			}
+		}
+		// One representative per direction when a category has many findings.
+		const seen = new Set<string>();
+		for (const change of changes) {
+			if (changes.length > 3 && seen.has(change.direction)) {
+				continue;
+			}
+			seen.add(change.direction);
+			if (title !== "Bundle size" || !references.has(change.cells[0])) {
+				visible.push(change);
+			}
+		}
+	}
+	if (visible.length) {
+		summary.push(table(visible.toSorted(priority)));
+	}
+	return { summary, flagged: flagged.toSorted(priority) };
+}
 
 export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<string> = []) {
 	const titles = [...new Set(areas.map((area) => area.title))];
@@ -171,20 +259,11 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 	const rows = sections.flatMap((section) => section.rows);
 	const count = (kind: Row["compared"]) => rows.filter((entry) => entry.compared === kind).length;
 	const [compared, lone, gone] = [count(true), count("new"), count("removed")];
-	// Regressions first, each kind from the largest share of its base.
-	const changes = rows
-		.flatMap((entry) => entry.change ?? [])
-		.toSorted((a, b) => Number(b.worse) - Number(a.worse) || b.share - a.share);
-	const worse = changes.filter((change) => change.worse).length;
-	const better = changes.length - worse;
-	const tally = [
-		worse && `🔴 ${counted(worse, "regression")}`,
-		better && `🟢 ${counted(better, "improvement")}`,
-	]
-		.filter(Boolean)
-		.join(" · ");
+	const { summary, flagged } = highlights(sections, !failed.length && !lone && !gone);
 	const headline = [
-		tally ? `**${tally}**` : compared ? "No notable changes" : "No comparable measurements",
+		!summary.length &&
+			!failed.length &&
+			(compared ? "No notable changes" : "No comparable measurements"),
 		compared && `${compared} compared`,
 		lone && `${lone} without a baseline`,
 		gone && `${gone} removed`,
@@ -209,10 +288,19 @@ export function render(areas: ReadonlyArray<ReportArea>, failed: ReadonlyArray<s
 		].join("\n\n");
 	});
 	return [
-		...(failed.length === 0 ? [] : [`❌ **Could not measure: ${failed.join(", ")}**`]),
-		...(rows.length ? [headline] : []),
-		...(changes.length ? [table(changes)] : []),
-		...folded,
+		...(failed.length === 0
+			? []
+			: [`⚠️ **Incomplete report.** Could not measure: ${failed.join(", ")}.`]),
+		...summary,
+		...(headline ? [headline] : []),
+		...(flagged.length > 3
+			? [
+					`<details>\n<summary>All ${flagged.length} flagged measurements</summary>\n\n${table(flagged)}\n\n</details>`,
+				]
+			: []),
+		...(folded.length
+			? [`<details>\n<summary>All measurements (${rows.length})</summary>`, ...folded, "</details>"]
+			: []),
 	].join("\n\n");
 }
 
