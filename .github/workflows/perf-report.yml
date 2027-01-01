@@ -119,6 +119,7 @@ jobs:
         env:
           TITLE: ${{ inputs.pr && 'Performance since last release' || 'Performance' }}
           BASE_SHA: ${{ steps.base.outputs.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SIZE: ${{ steps.size.outcome }}
           TYPES: ${{ steps.types.outcome }}
           STARTUP: ${{ steps.startup.outcome }}
@@ -138,7 +139,11 @@ jobs:
             echo
             repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
             head_sha=$(git rev-parse HEAD)
-            echo "<sub>Base ${BASE_SHA:0:8} · PR ${head_sha:0:8} · [Method & thresholds]($repo/blob/$head_sha/benchmarks/README.md#in-ci) · [Workflow run]($repo/actions/runs/$GITHUB_RUN_ID)</sub>"
+            revision="Head ${head_sha:0:8}"
+            if [ -n "$PR_HEAD" ] && [ "$PR_HEAD" != "$head_sha" ]; then
+              revision="Head ${PR_HEAD:0:8} · merge ${head_sha:0:8}"
+            fi
+            echo "<sub>Base ${BASE_SHA:0:8} · $revision · [Method & thresholds]($repo/blob/$head_sha/benchmarks/README.md#in-ci) · [Workflow run]($repo/actions/runs/$GITHUB_RUN_ID)</sub>"
           } > "$RUNNER_TEMP/comment.md"
           cat "$RUNNER_TEMP/comment.md" >> "$GITHUB_STEP_SUMMARY"
 

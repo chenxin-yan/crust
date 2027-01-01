@@ -29,40 +29,55 @@ describe("render", () => {
 		]);
 		expect(markdown).toMatch(/^No notable changes · 5 compared\n/);
 		expect(markdown).toContain("<summary>Bundle size (2)</summary>");
-		expect(markdown).toContain("| small entry | 0.98 KB | 1.03 KB | +0.05 KB (+5.0%) |");
+		expect(markdown).toContain("| small entry | 0.98 KiB | 1.03 KiB | +0.05 KiB (+5.0%) |");
 		expect(markdown).toContain("| greet | +3.0 ms | +4.5 ms | +1.5 ms (+50.0%) |");
 	});
 
-	it("lists what changed first, regressions before improvements and the largest share first", () => {
+	it("shows the cost to consumers when only the full entry grows", () => {
 		const markdown = render([
 			area(
 				"Bundle size",
-				{ name: "entry", unit: "bytes", base: 20_000, pr: 20_300 },
-				{ name: "unchanged", unit: "bytes", base: 20_000, pr: 20_000 },
+				{ name: "`crustjs`", unit: "bytes", base: 30_586, pr: 30_924 },
+				{ name: "`crustjs` cli fixture", unit: "bytes", base: 15_884, pr: 15_885 },
+				{ name: "`crust build` · gzip", unit: "bytes", base: 25_980, pr: 25_984 },
+			),
+		]);
+		const summary = markdown.split("<details>")[0];
+		expect(summary).toContain("Only the full `crustjs` entry crossed the bundle size threshold");
+		expect(summary).toContain("| `crustjs` CLI fixture · Bun | 15.51 KiB | 15.51 KiB | +1 B");
+		expect(summary).toContain("| Benchmark CLI · Node.js |");
+		expect(summary).toContain("| Full `crustjs` entry | 29.87 KiB | 30.20 KiB | **+0.33 KiB");
+		expect(markdown).not.toContain("flagged measurements");
+	});
+
+	it("summarizes each direction and preserves all flagged rows and all measurements", () => {
+		const markdown = render([
+			area(
+				"Bundle size",
+				...[1200, 1500, 1300, 800, 1000].map((pr, i) => ({
+					name: "app " + i,
+					unit: "bytes" as const,
+					base: 1000,
+					pr,
+				})),
 			),
 			area("Type checking", { name: "instantiations", unit: "count", base: 10_000, pr: 9000 }),
-			area(
-				"Type checking",
-				{ name: "scaling", unit: "ratio", base: 2.3, pr: 3.1 },
-				{ name: "from nothing", unit: "count", base: 0, pr: 100 },
-			),
-			area("Startup time", { name: "greet", unit: "ms", base: 3, pr: 4.5, timing: timing(10) }),
+			area("Type checking", { name: "scaling", unit: "ratio", base: 2.3, pr: 3.1 }),
 		]);
-		expect(markdown.split("\n\n").slice(0, 2).join("\n")).toBe(
-			[
-				"**🔴 4 regressions · 🟢 1 improvement** · 6 compared",
-				"| Metric | Base | PR | Change |",
-				"| --- | ---: | ---: | --- |",
-				"| 🔴 from nothing | 0 | 100 | **+100** more |",
-				"| 🔴 greet | +3.0 ms | +4.5 ms | **+1.5 ms (+50.0%)** slower |",
-				"| 🔴 scaling | 2.30× | 3.10× | **+0.80× (+34.8%)** steeper |",
-				"| 🔴 entry | 19.53 KB | 19.82 KB | **+0.29 KB (+1.5%)** larger |",
-				"| 🟢 instantiations | 10,000 | 9,000 | **−1,000 (−10.0%)** fewer |",
-			].join("\n"),
-		);
-		// Areas of one title are one section.
-		expect(markdown).toContain("<summary>Type checking (3)</summary>");
-		expect(markdown).toContain("| unchanged | 19.53 KB | 19.53 KB | ±0 |");
+		const [summary, flagged] = markdown.split("<details>");
+		expect(summary).toContain("**Bundle size:** 3 larger, 1 smaller");
+		expect(summary).toContain("**Type checking:** 1 steeper, 1 decreased");
+		expect(summary).toContain("app 1");
+		expect(summary).toContain("app 3");
+		expect(summary).not.toContain("app 0");
+		expect(flagged).toContain("All 6 flagged measurements");
+		expect(flagged).toContain("app 0");
+		// An improvement in an earlier area must not bury a regression in a later one.
+		expect(summary).toMatch(/scaling .*app 3 /s);
+		expect(flagged).toMatch(/scaling .*app 3 /s);
+		expect(markdown).toContain("<summary>All measurements (7)</summary>");
+		expect(markdown).toContain("<summary>Type checking (2)</summary>");
+		expect(markdown).toContain("| app 4 | 0.98 KiB | 0.98 KiB | ±0 |");
 	});
 
 	it("compares peak RSS in MiB without flagging even a large difference", () => {
@@ -82,13 +97,13 @@ describe("render", () => {
 			),
 		]);
 		expect(markdown).toContain(
-			"| 🟢 validated | 200.0 ms | 150.0 ms | **−50.0 ms (−25.0%)** faster |",
+			"| validated · wall time | 200.0 ms | 150.0 ms | **−50.0 ms (−25.0%)** faster |",
 		);
-		expect(markdown).not.toContain("🔴");
+		expect(markdown).toContain("**Build time:** 1 faster");
 		expect(markdown).toContain("| bundle | 100.0 ms | 130.0 ms | +30.0 ms (+30.0%) |");
 	});
 
-	it("shows timing spread and agreement only in the folded table", () => {
+	it("shows timing spread and agreement for flagged timings above the fold", () => {
 		const markdown = render([
 			area(
 				"Startup time",
@@ -98,9 +113,10 @@ describe("render", () => {
 				{ name: "new", unit: "ms", pr: 3, timing: { prIqr: 0.51, rounds: 10 } },
 			),
 		]);
-		const [summary, details] = markdown.split("<details>");
-		expect(summary).toContain("🔴 steady");
-		expect(summary).not.toMatch(/IQR|noisy|10\/10/);
+		const [summary, details] = markdown.split("<summary>All measurements");
+		expect(summary).toContain("steady · overhead");
+		expect(summary).toContain("0.4 / 0.5 ms · 10/10");
+		expect(summary).not.toContain("noisy");
 		expect(details).toContain("| IQR · rounds |");
 		expect(details).toContain("0.4 / 0.5 ms · 8/10");
 		expect(details).toContain("±0 | 0.4 / 0.5 ms |");
@@ -118,7 +134,7 @@ describe("render", () => {
 		]);
 		expect(some).toMatch(/^No notable changes · 1 compared · 1 without a baseline\n/);
 		expect(some).toContain("How it was measured.\n\n| Metric | Base | PR | Change |");
-		expect(some).toContain("| new entry | n/a | 2.00 KB |  |");
+		expect(some).toContain("| new entry | n/a | 2.00 KiB |  |");
 		expect(render([area("Bundle size", alone)])).toMatch(
 			/^No comparable measurements · 1 without a baseline\n/,
 		);
@@ -133,7 +149,7 @@ describe("render", () => {
 			),
 		]);
 		expect(markdown).toMatch(/^No notable changes · 1 compared · 1 removed\n/);
-		expect(markdown).toContain("| removed entry | 2.00 KB | removed |  |");
+		expect(markdown).toContain("| removed entry | 2.00 KiB | removed |  |");
 		expect(render([area("Bundle size", { name: "gone", unit: "bytes", base: 2048 })])).toMatch(
 			/^No comparable measurements · 1 removed\n/,
 		);
@@ -145,8 +161,18 @@ describe("render", () => {
 			["Type checking"],
 		);
 		expect(markdown).toMatch(
-			/^❌ \*\*Could not measure: Type checking\*\*\n\nNo notable changes · 1 compared/,
+			/^⚠️ \*\*Incomplete report\.\*\* Could not measure: Type checking\.\n\n1 compared/,
 		);
+	});
+
+	it("does not claim an export is the only change when CLI measurements failed", () => {
+		const partial = render(
+			[area("Bundle size", { name: "`crustjs`", unit: "bytes", base: 10_000, pr: 10_500 })],
+			["benchmark CLI"],
+		);
+		expect(partial).toContain("Incomplete report");
+		expect(partial).toContain("Bundle size increased in 1 measurement");
+		expect(partial).not.toContain("Only the full");
 	});
 
 	it("lists an area's rows under their group headings", () => {
