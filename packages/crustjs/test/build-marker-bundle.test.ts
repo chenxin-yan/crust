@@ -100,7 +100,7 @@ describe("finished Bun/Node bundle with the build marker", () => {
 				"omit the key instead",
 				"must return the group builder it received",
 				// Defining an application error is opt-in.
-				"Expected an error exitCode",
+				"expected an error exitCode",
 				...EXTENSION_TEXTS,
 			],
 		});
