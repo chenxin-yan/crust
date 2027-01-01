@@ -51,12 +51,6 @@ const docs = z.union([
 				!placement || (path === "/" && destination === "github"),
 		),
 	z.strictObject({ event: z.literal("code_copy"), page }),
-	z.strictObject({ event: z.literal("docs_feedback"), page, helpful: z.boolean() }),
-	z.strictObject({
-		event: z.literal("feedback_reason"),
-		page,
-		reason: z.enum(["unclear", "missing", "incorrect", "outdated"]),
-	}),
 	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
 	z.strictObject({
 		event: z.literal("ai_open"),
@@ -206,7 +200,8 @@ const commandFinished = z
 const payload = z.union([
 	z.strictObject({ locale, action: docs }),
 	z.strictObject({ event: z.literal("project_created"), version, ci: z.boolean() }),
-	z.strictObject({ event: z.literal("monthly_active_installation") }),
+	// Unversioned reports from older clients can also come from create-crust.
+	z.strictObject({ event: z.literal("monthly_active_installation"), version: version.optional() }),
 	commandFinished,
 ]);
 

@@ -11,7 +11,7 @@ import { collect } from "../src/collector";
 
 const origin = "https://crustjs.com";
 const catalogs = [new Set(["/docs"])];
-const feedback = { locale: "ja", action: { event: "docs_feedback", helpful: true, page: "/docs" } };
+const codeCopy = { locale: "ja", action: { event: "code_copy", page: "/docs" } };
 const command = {
 	event: "command_finished",
 	ci: false,
@@ -93,7 +93,7 @@ it("only accepts POST requests to the telemetry endpoint", async () => {
 it("sends one new, unlinked US event per accepted request without browser metadata", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
-	await receive(feedback);
+	await receive(codeCopy);
 	await receive({ ...command, ...mode });
 	expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
 	for (const [url, init] of send.mock.calls) {
@@ -107,8 +107,8 @@ it("sends one new, unlinked US event per accepted request without browser metada
 		{
 			api_key: "test",
 			distinct_id: expect.any(String),
-			event: "docs_feedback",
-			properties: { ...privacy, helpful: true, locale: "ja", page: "/docs" },
+			event: "code_copy",
+			properties: { ...privacy, locale: "ja", page: "/docs" },
 		},
 		{
 			api_key: "test",
@@ -179,7 +179,7 @@ it("accepts live and incoming pages without combining their search results", asy
 	const sites = [new Set(["/docs", "/docs/new"]), published];
 	const post = (action: unknown) => receive({ locale: "en", action }, "test", true, {}, sites);
 	for (const page of ["/docs/old", "/docs/removed", "/docs/new"]) {
-		expect((await post({ ...feedback.action, page })).status).toBe(204);
+		expect((await post({ ...codeCopy.action, page })).status).toBe(204);
 	}
 	expect((await post({ ...selection, result_count: 3, selected_page: "/docs/old" })).status).toBe(
 		204,
@@ -188,7 +188,7 @@ it("accepts live and incoming pages without combining their search results", asy
 		400,
 	);
 	expect((await post({ ...selection, result_count: 4 })).status).toBe(400);
-	expect((await post({ ...feedback.action, page: "/docs/private" })).status).toBe(400);
+	expect((await post({ ...codeCopy.action, page: "/docs/private" })).status).toBe(400);
 	expect(send).toHaveBeenCalledTimes(4);
 });
 
@@ -288,11 +288,10 @@ it("fits the largest build target set, publish metadata and single search outcom
 	expect(send).toHaveBeenCalledTimes(7);
 });
 
-it("accepts known failure stages and predefined feedback, never diagnostics or free text", async () => {
+it("accepts known failure stages but not diagnostic messages", async () => {
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	const failure = { ...command, outcome: "failed", failure_stage: "plan" };
-	const action = { event: "feedback_reason", page: "/docs", reason: "unclear" };
 	const stages = {
 		command: "build",
 		plan: "build",
@@ -309,7 +308,6 @@ it("accepts known failure stages and predefined feedback, never diagnostics or f
 		const result = await receive({ ...failure, command: name, failure_stage: stage });
 		expect(result.status).toBe(204);
 	}
-	expect((await receive({ locale: "en", action })).status).toBe(204);
 	for (const data of [
 		{ ...command, outcome: "failed" },
 		{ ...failure, failure_category: "configuration" },
@@ -319,11 +317,10 @@ it("accepts known failure stages and predefined feedback, never diagnostics or f
 		{ ...failure, message: "private exception" },
 		{ ...failure, ...mode, code_cache_applied: undefined, output_size_bytes: 45 },
 		{ ...command, ...mode, compile_duration_ms: -1 },
-		{ locale: "en", action: { ...action, reason: "my notes" } },
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
-	expect(send).toHaveBeenCalledTimes(Object.keys(stages).length + 1);
+	expect(send).toHaveBeenCalledTimes(Object.keys(stages).length);
 });
 
 it("drops unknown fields, private paths, oversized bodies and disabled or throttled events", async () => {
@@ -368,18 +365,19 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		},
 		{ ...command, version: "0.1.2-private" },
 		{ ...command, command: "telemetry" },
-		{ ...feedback, action: { ...feedback.action, event: "unknown" } },
-		{ ...feedback, action: { ...feedback.action, page: "/docs?token=secret" } },
+		{ locale: "en", action: { event: "docs_feedback", page: "/docs", helpful: true } },
+		{ locale: "en", action: { event: "feedback_reason", page: "/docs", reason: "unclear" } },
+		{ ...codeCopy, action: { ...codeCopy.action, page: "/docs?token=secret" } },
 		{
-			...feedback,
+			...codeCopy,
 			action: { event: "search_completed", result_count: 0, selected: false, query: "secret" },
 		},
-		JSON.stringify(feedback) + " ".repeat(1024),
+		JSON.stringify(codeCopy) + " ".repeat(1024),
 	]) {
 		expect((await receive(data)).status).toBe(400);
 	}
 	expect((await receive(command, "")).status).toBe(204);
-	expect((await receive(feedback, "test", false)).status).toBe(429);
+	expect((await receive(codeCopy, "test", false)).status).toBe(429);
 	expect(send).not.toHaveBeenCalled();
 });
 
@@ -388,8 +386,8 @@ it.each(["Sec-GPC", "DNT"])(
 	async (header) => {
 		const send = vi.fn();
 		vi.stubGlobal("fetch", send);
-		expect((await receive(feedback, "test", false, { [header]: "1" })).status).toBe(204);
-		expect((await receive(feedback, "test", false, { [header]: "0" })).status).toBe(429);
+		expect((await receive(codeCopy, "test", false, { [header]: "1" })).status).toBe(204);
+		expect((await receive(codeCopy, "test", false, { [header]: "0" })).status).toBe(429);
 		expect(send).not.toHaveBeenCalled();
 	},
 );
@@ -511,10 +509,13 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 	const send = vi.fn<typeof fetch>().mockResolvedValue(new Response());
 	vi.stubGlobal("fetch", send);
 	const active = { event: "monthly_active_installation" };
+	const versioned = { ...active, version: "0.16.0" };
 	const created = { event: "project_created", version: "0.15.1", ci: true };
 	for (const invalid of [
 		{ ...active, month: "2026-01" },
-		{ ...active, id: "private" },
+		{ ...versioned, id: "private" },
+		{ ...versioned, tool: "crust" },
+		{ ...versioned, version: "0.16.0-private" },
 		{ ...created, name: "private" },
 		{ ...created, ci: undefined },
 		{ ...command, ci: "GitHub" },
@@ -522,11 +523,13 @@ it("keeps adoption counts unlinked and rejects identifying fields", async () => 
 		expect((await receive(invalid)).status).toBe(400);
 	}
 	expect((await receive(active)).status).toBe(204);
+	expect((await receive(versioned)).status).toBe(204);
 	expect((await receive(created)).status).toBe(204);
-	expect(send).toHaveBeenCalledTimes(2);
+	expect(send).toHaveBeenCalledTimes(3);
 	const events = send.mock.calls.map(forwardedEvent);
 	const privacy = { $geoip_disable: true, $process_person_profile: false };
 	expect(events[0]?.properties).toEqual(privacy);
-	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
-	expect(events[0]?.distinct_id).not.toBe(events[1]?.distinct_id);
+	expect(events[1]?.properties).toEqual({ ...privacy, version: "0.16.0" });
+	expect(events[2]?.properties).toEqual({ ...privacy, version: "0.15.1", ci: true });
+	expect(new Set(events.map((event) => event.distinct_id)).size).toBe(3);
 });

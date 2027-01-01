@@ -35,8 +35,7 @@ function Privacy() {
 				<p>
 					<T>
 						We measure traffic, referral sources and page performance to improve this site. We also
-						measure how readers use the docs, including search results, link clicks, copy actions
-						and feedback.
+						measure docs interactions, including search results, link clicks and copy actions.
 					</T>
 				</p>
 				<p className="mt-4">

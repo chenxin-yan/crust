@@ -110,7 +110,7 @@ async function sendUsage(event: TelemetryEvent, version: string, ctx: TelemetryS
 	ctx.signal.throwIfAborted();
 	const body = {
 		exception,
-		event: "command_finished",
+		event: "command_finished" as const,
 		ci: event.ci,
 		command,
 		version,

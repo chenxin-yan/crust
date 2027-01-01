@@ -21,7 +21,6 @@ import { Suspense, use } from "react";
 import { z } from "zod";
 
 import { CommunityLinks } from "@/components/community-links";
-import { Feedback } from "@/components/feedback";
 import { RecipeBook, Toast } from "@/components/toast";
 import { track, trackAIAction, usePageAnalytics } from "@/lib/analytics";
 import { docs } from "@/lib/collections";
@@ -181,8 +180,7 @@ function Content({
 					}}
 				/>
 			</DocsBody>
-			<footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-5 text-sm">
-				<Feedback key={url} page={canonicalPage} />
+			<footer className="border-t pt-5 text-sm">
 				<span className="text-fd-muted-foreground underline underline-offset-4 hover:text-fd-foreground">
 					<WebsitePrivacyLink />
 				</span>

@@ -351,7 +351,7 @@ Run `npx @crustjs/cli telemetry` to check your setting. Use `enable` instead of 
 
 - **Build, combine and publish:** command, version, platform, runtime, CI status, build settings, performance, output size and outcome. Failures include the stage. For unexpected errors in Crust itself, we can also report a diagnostic code, error type and location in Crust’s code.
 - **Project creation:** successful scaffolds, with only the tool version and CI status.
-- **Monthly activity:** outside CI, both tools share a local month marker to count active installations once per UTC month without sending an installation ID.
+- **Monthly activity:** outside CI, the first `crust build`, `crust combine` or `crust publish` to report activity each UTC month sends the CLI version without an installation ID. A local marker prevents repeat reports. `create-crust` doesn’t count as CLI activity.
 
 Crust reports an internal exception only when the first stack frame points to a recognized function in the installed CLI. Reports cover `TypeError`, `ReferenceError` and `RangeError` on Node.js and Bun. An ordinary build failure, such as a failed type check, isn’t an internal exception.
 
