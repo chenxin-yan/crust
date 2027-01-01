@@ -39,9 +39,14 @@ function _recursiveArray({ report }: InvocationIO) {
 	report(record);
 	const { value } = note([["abc"]]).details;
 	if (typeof value !== "string") {
-		const _nested: string | ReadonlyArray<unknown> | undefined = value[0];
-		// @ts-expect-error -- the nested array remains readonly
+		// @ts-expect-error -- the outer array is readonly
 		value.push("changed");
+		const nested = value[0];
+		if (nested !== undefined && typeof nested !== "string") {
+			type _recursive = Expect<Equal<typeof nested, typeof value>>;
+			// @ts-expect-error -- the nested array is also readonly
+			nested.push("changed");
+		}
 	}
 }
 
