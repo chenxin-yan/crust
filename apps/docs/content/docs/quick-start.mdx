@@ -117,7 +117,12 @@ Before publishing, follow [Build and distribution](/docs/guide/build-and-distrib
 
 ## Manual setup
 
-Work in your project directory. Merge these settings into existing files.
+Work in your project directory. The `tsconfig.json` examples below match the defaults from `create-crust`. If you already have a project, merge the settings for your runtime into your existing files.
+
+Type checking requires [TypeScript 5.9 or later](/docs/guide/runtime-support). We recommend two optional settings:
+
+- `"strict": true` enables [`strictNullChecks`](https://www.typescriptlang.org/tsconfig/strictNullChecks.html) unless you override it. For an optional string flag without a default, TypeScript infers `string | undefined` and reports an error if you call `.trim()` without checking for a value.
+- `"noUncheckedIndexedAccess": true` treats array elements and dictionary entries as possibly missing. For example, if `files` is a `string[]`, `files[0]` has type `string | undefined`.
 
 <Steps>
 <Step>
@@ -138,16 +143,19 @@ npm install -D typescript @types/bun
 ```json title="tsconfig.json"
 {
   "compilerOptions": {
-    "target": "ESNext",
     "lib": ["ESNext"],
     "types": ["bun"],
+    "target": "ESNext",
     "module": "Preserve",
     "moduleResolution": "bundler",
+    "moduleDetection": "force",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true
   },
   "include": ["src"]
 }
@@ -166,17 +174,20 @@ npm install -D typescript @types/node@24
 ```json title="tsconfig.json"
 {
   "compilerOptions": {
-    "target": "ESNext",
     "lib": ["ESNext"],
     "types": ["node"],
+    "target": "ESNext",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
+    "erasableSyntaxOnly": true,
+    "moduleDetection": "force",
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
-    "erasableSyntaxOnly": true,
     "noEmit": true,
     "strict": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true
   },
   "include": ["src"]
 }
