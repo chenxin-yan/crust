@@ -340,10 +340,7 @@ async function dispatchIn(
 				get rootCommand() {
 					return snapshots.rootCommand();
 				},
-				stdin: output.routed.stdin,
-				stdout: output.routed.stdout,
-				stderr: output.routed.stderr,
-				report: output.routed.report,
+				...output.routed,
 				exitCode: (code: number) => {
 					actionExitCode = checkedExitCode(code, "action");
 				},
@@ -681,10 +678,7 @@ export function createHookContexts(
 			let ctx = cache.get(owner);
 			if (!ctx) {
 				ctx = create(owner, {
-					stdin: output.io.stdin,
-					stdout: output.io.stdout,
-					stderr: output.io.stderr,
-					report: output.io.report,
+					...output.io,
 					defer(cleanup: () => void | PromiseLike<void>) {
 						if (!contexts.defer) {
 							throw new CrustError(

@@ -266,12 +266,23 @@ function reporter(
 
 /** The output of an application without a Renderer: nothing waits. */
 export function directOutput(streams: Streams, capture?: Array<Diagnostic>): InvocationOutput {
-	const renderer = { text: streams.stdout.write, diag: streams.stderr.write };
+	// No selector: keep Renderer callbacks and rejection handling out of plain CLIs.
 	const io = {
 		...streams,
-		report: reporter(capture, (record) => renderDiagnostic(renderer, record)),
+		report: reporter(capture, (record) => {
+			try {
+				streams.stderr(record.message);
+			} catch {
+				// Advisory output cannot fail the command.
+			}
+		}),
 	};
-	return { io, routed: io, renderer, choose() {} };
+	return {
+		io,
+		routed: io,
+		renderer: { text: io.stdout.write, diag: io.stderr.write },
+		choose() {},
+	};
 }
 
 /** The output of an application whose Extension selects a Renderer. */

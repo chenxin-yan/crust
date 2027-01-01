@@ -77,6 +77,30 @@ describe("defineDiagnostic", () => {
 	});
 });
 
+it("captures plain advice even when the output sink fails", async () => {
+	const app = defineCommand("app").action(({ report }) => {
+		report(notice("offline"));
+		return 42;
+	});
+	const outcome = await run(
+		app,
+		[],
+		{},
+		{
+			stderr() {
+				throw new Error("closed");
+			},
+		},
+	);
+	expect(outcome).toMatchObject({
+		status: "completed",
+		result: 42,
+		exitCode: 0,
+		stderr: "offline\n",
+		diagnostics: [{ message: "offline" }],
+	});
+});
+
 it("does not crash a late reporter or change a settled run", async () => {
 	const app = defineCommand("app").action(({ report }) => {
 		report(notice("during"));

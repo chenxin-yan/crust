@@ -209,10 +209,7 @@ function createFullContextResolver(
 				try {
 					const ownedFlags = Object.fromEntries(keys.map((flag) => [flag, validatedFlags?.[flag]]));
 					const value = await context.setup({
-						stdin: io.stdin,
-						stdout: io.stdout,
-						stderr: io.stderr,
-						report: io.report,
+						...io,
 						signal,
 						flags: ownedFlags,
 						ctx: makeBag(context.use, current),

@@ -6,7 +6,7 @@ import type { AnyCommandDefinition } from "./crust.ts";
 import { extensionHooks } from "./dispatch.ts";
 import { applyExtensionSections } from "./extensions-install.ts";
 import { renderFailure } from "./failure.ts";
-import { directOutput, routedOutput } from "./io.ts";
+import { routedOutput } from "./io.ts";
 import { commandDefinitionInternal, registerFlag } from "./node.ts";
 import type { ChildEntry, CommandNode } from "./node.ts";
 
@@ -57,7 +57,7 @@ export interface ExtensionPlan {
 	readonly postRun: ReadonlyArray<WithHook<"postRun">>;
 	readonly onError: ReadonlyArray<WithHook<"onError">>;
 	readonly hookContexts: ExtensionData["use"];
-	readonly createOutput: typeof directOutput;
+	readonly createOutput: typeof routedOutput | undefined;
 	readonly hooks: typeof extensionHooks;
 	readonly renderFailure: typeof renderFailure;
 }
@@ -257,7 +257,7 @@ export const applyExtensions: ExtensionRuntime = (node, local, parent, depth) =>
 			postRun: postRun.toReversed(),
 			onError,
 			hookContexts,
-			createOutput: renderer ? routedOutput : directOutput,
+			createOutput: renderer ? routedOutput : undefined,
 			hooks: extensionHooks,
 			renderFailure,
 		},
