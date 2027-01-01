@@ -26,7 +26,7 @@ import { buildPageMeta, siteConfig } from "@/lib/seo";
 // A head link, unlike a side-effect import, keeps the landing theme off docs pages.
 import homeCss from "@/components/landing/home.css?url";
 
-const agentPrompt = `Help me build a TypeScript CLI with Crust.
+export const AGENT_PROMPT = `Help me build a TypeScript CLI with Crust.
 
 Inspect this workspace first. Add Crust to the existing CLI while preserving its behavior, or scaffold a new project. Ask if my intent is unclear.
 
@@ -101,10 +101,10 @@ function Hero({ guide }: { guide: React.RefObject<HTMLDivElement | null> }) {
 					<T>Build CLIs agents can use.</T>
 				</h1>
 				<p>{homeMessages[locale].description}</p>
-				<CopyButton text="npm create crust@latest" placement="hero" />
-				<a className="agent-jump" href="#agent-prompt">
-					<T>Set up with an agent</T> ↓
-				</a>
+				<div className="hero-actions" id="agent-prompt">
+					<CopyButton text="npm create crust@latest" placement="hero" />
+					<CopyButton text={AGENT_PROMPT} placement="prompt" />
+				</div>
 			</div>
 			<div className="beacon-scene">
 				<Sky />
@@ -212,28 +212,6 @@ function Home() {
 								</TabsContent>
 							))}
 						</Tabs>
-					</div>
-				</section>
-				<section id="agent-prompt" className="landing-section landing-frame">
-					<div>
-						<h2>
-							<T>Set up with an agent</T>
-						</h2>
-						<p>
-							<T>
-								Paste this prompt into your coding agent to start a new CLI or add Crust to an
-								existing project.
-							</T>
-						</p>
-						<a href={docs("agent-setup")}>
-							<T>Agent setup guide</T> →
-						</a>
-					</div>
-					<div className="prompt-card">
-						<blockquote lang="en" dir="ltr">
-							{agentPrompt}
-						</blockquote>
-						<CopyButton text={agentPrompt} placement="prompt" />
 					</div>
 				</section>
 				<section id="faq" className="landing-section landing-frame">

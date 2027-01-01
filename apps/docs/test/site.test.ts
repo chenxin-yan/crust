@@ -74,7 +74,7 @@ vi.mock("../src/lib/collections", () => ({
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
-const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
+const { AGENT_PROMPT, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl, buildPageMeta } = await import("../src/lib/seo");
 
@@ -200,6 +200,17 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 		...source.getPages().map((page) => absoluteUrl(page.url)),
 	]);
 	expect(new Set(locations).size).toBe(locations.length);
+});
+
+it("points the setup prompt at published Markdown pages and the English index", async () => {
+	const index = absoluteUrl("/llms.txt?lang=en");
+	const text = await (await serveDocsText(new Request(index))).text();
+	const urls = AGENT_PROMPT.match(/https?:\/\/\S+/g) ?? [];
+	expect(urls).toContain(index);
+	expect(new Set(urls).size).toBe(4);
+	for (const url of urls.filter((href) => href !== index)) {
+		expect(text).toContain(`](${url})`);
+	}
 });
 
 it("links only the individual Markdown routes from /llms.txt", async () => {

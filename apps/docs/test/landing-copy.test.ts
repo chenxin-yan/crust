@@ -23,7 +23,13 @@ it("reports only successful copies and keeps the prompt out of telemetry", async
 		expect(container.querySelector("button")?.getAttribute("aria-label")).toBe("Copy prompt");
 		const click = async () => container.querySelector("button")?.click();
 		await act(click);
-		expect(container.textContent).toBe("Copy failed");
+		const dialog = container.querySelector("dialog");
+		expect(dialog?.open).toBe(true);
+		const field = dialog?.querySelector("textarea");
+		expect(field?.value).toBe(text);
+		expect(field?.readOnly).toBe(true);
+		expect(field?.selectionEnd).toBe(text.length);
+		await act(async () => dialog?.close());
 		expect(track).not.toHaveBeenCalled();
 		await act(click);
 		expect(write).toHaveBeenLastCalledWith(text);

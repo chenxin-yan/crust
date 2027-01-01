@@ -17,16 +17,12 @@ it.each(i18n.languages)("prerenders the %s search index", (locale) => {
 	expect(file.isFile() && file.size > 0, path).toBe(true);
 });
 
-it("points the setup prompt at published Markdown pages and the English index", () => {
+it("offers one-click agent setup next to the install command in the hero", () => {
 	const html = readFileSync(join(root, "index.html"), "utf8");
 	const doc = new DOMParser().parseFromString(html, "text/html");
-	const prompt = doc.querySelector("#agent-prompt blockquote")?.textContent ?? "";
-	const urls = prompt.match(/https?:\/\/\S+/g) ?? [];
-	expect(urls).toContain(absoluteUrl("/llms.txt?lang=en"));
-	const resources = new Set(docsPages().map((path) => absoluteUrl(`${path}.md`)));
-	resources.add(absoluteUrl("/llms.txt?lang=en"));
-	expect(new Set(urls).size).toBe(4);
-	expect(urls.filter((url) => !resources.has(url))).toEqual([]);
+	expect(doc.querySelector(".beacon button.prompt-copy")?.getAttribute("aria-label")).toBe(
+		"Copy prompt",
+	);
 });
 
 it("matches the collector allowlist and resolves links against the rendered heading IDs", () => {
