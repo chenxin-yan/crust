@@ -16,6 +16,18 @@ export const app = defineCommand("my-cli", { description: "Manage deployments", 
 	);
 //#endregion
 
+//#region renamed
+import { run } from "crustjs";
+
+const renamed = defineCommand("my-cli")
+	.extend(mcp({ commandName: "serve-mcp" }))
+	.add(deploy);
+
+export async function vscodeConfig() {
+	return run(renamed, ["serve-mcp", "config"], { flags: { client: "vscode" } });
+}
+//#endregion
+
 //#region key
 export const status = defineCommand("status", {
 	description: "Show deployment status",

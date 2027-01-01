@@ -40,6 +40,12 @@ The stdio server speaks MCP protocol revision 2026-07-28. A client that opens wi
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
+If your CLI already has an `mcp` command, set `commandName` to rename the server and move its `config` subcommand with it:
+
+<include lang="ts">../../../examples/modules/mcp.ts#renamed</include>
+
+Here, `my-cli serve-mcp config` generates a launch for `my-cli serve-mcp`. The metadata key stays `mcp`. A literal name keeps [`run()`](/docs/api/crust#runapp-path-input-options) paths type-checked. A dynamic `string` or a name typed as optional leaves the command tree open.
+
 ### Client configuration
 
 `mcp config` derives the launch command from the running process:
@@ -62,7 +68,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 Nothing is written into client configuration files; paste the snippet or run the one-liner.
 
-- **Override the launch command:** set `launch: { command, args }` (for example, to drop development-only flags such as inspectors or watch mode). `args` must include `mcp`.
+- **Override the launch command:** set `launch: { command, args }` (for example, to drop development-only flags such as inspectors or watch mode). Crust uses `args` as supplied. Include the server command name (`mcp` by default).
 - **Paths and environment:** working directory and environment variables (such as `NODE_OPTIONS`) are not preserved. Use absolute paths and configure environment variables in the client's `env` setting, which flag [`env` fallbacks](#tools) read.
 
 ## Tools
@@ -71,10 +77,10 @@ Nothing is written into client configuration files; paste the snippet or run the
 
 - has a Command Action (so the root is a tool only when it has one)
 - is visible: not `hidden`, nor under a hidden command
-- does not set `mcp: false`, nor sits under a command that does (the `mcp` command sets it)
+- does not set `mcp: false`, nor sits under a command that does (the server command sets it)
 - belongs to the application, including [generated OpenAPI commands](/docs/modules/openapi#generated-commands). Extension commands such as `completion`, `schema`, and `api` require an `include` path selecting them or an ancestor.
 
-Every `include` path must be a canonical command path; hidden commands count. A misspelled path or an alias throws, listing each unknown path. `mcp: false` wins over `include`, so `mcp` is never a tool.
+Every `include` path must be a canonical command path; hidden commands count. A misspelled path or an alias throws, listing each unknown path. `mcp: false` wins over `include`, so the server and its `config` subcommand are never tools, even when renamed.
 
 ### The `mcp` key
 
@@ -171,4 +177,6 @@ The pure manifest, for tests or tooling that ships tool definitions without a se
 
 ## Other exports
 
-Helpers for building [`mcp config`](#client-configuration) output programmatically—`currentLaunch()`, `resolveLaunch()`, `renderClientConfig()`, `renderClaudeAddCommand()`, and `MCP_CLIENTS`—along with all types (`McpClient`, `McpLaunch`, and schema types) are exported from the [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts).
+To build [`mcp config`](#client-configuration) output in code, use `currentLaunch(commandName?)` or `resolveLaunch(execPath, entry, compiled, execArgv?, commandName?)`. Both default to `mcp`. Pass the launch to `renderClientConfig()` or `renderClaudeAddCommand()`.
+
+The [package entry point](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts) also exports `MCP_CLIENTS`, `McpClient`, `McpLaunch`, and the schema types.
