@@ -217,7 +217,8 @@ function Home() {
 							<p>
 								<T>
 									A JavaScript package needs its target runtime. Standalone binaries include the
-									runtime, so users can run them directly. The npm launcher still needs Node.js.
+									runtime, so users can run them directly. If users install a binary through npm,
+									its launcher needs Node.js.
 								</T>
 							</p>
 						</div>
@@ -239,8 +240,9 @@ function Home() {
 							</h3>
 							<p>
 								<T>
-									Yes. Install <code>crustjs</code> and define your first command. No scaffolding
-									required. You can also use Crust’s terminal libraries independently.
+									Yes. Install <code>crustjs</code> in a Node.js 24+ or Bun 1.4+ project and define
+									your first command. No scaffolding required. You can also use Crust’s terminal
+									libraries independently.
 								</T>
 							</p>
 						</div>
