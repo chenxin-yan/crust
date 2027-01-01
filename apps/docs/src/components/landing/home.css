@@ -35,7 +35,7 @@
 	h1,
 	h2,
 	h3,
-	#faq summary {
+	#faq dt {
 		font-family: var(--font-heading);
 		font-weight: 700;
 		line-height: 1.1;
@@ -864,18 +864,14 @@
 		height: 38px;
 		flex: none;
 	}
-	article h3,
-	#faq summary {
+	article h3 {
 		font-size: clamp(20px, 1.7vw, 26px);
 		line-height: 1.4;
 	}
-	article p,
-	#faq p {
-		color: var(--muted);
-		line-height: 1.6;
-	}
 	article p {
+		color: var(--muted);
 		margin-top: 8px;
+		line-height: 1.6;
 	}
 	article small {
 		display: inline-block;
@@ -926,52 +922,41 @@
 	#benchmarks,
 	#faq {
 		scroll-margin-top: var(--nav-height);
+	}
+	#benchmarks,
+	#faq dl > div {
 		display: grid;
 		grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 		gap: clamp(32px, 6vw, 84px);
-
-		@media (max-width: 800px) {
-			grid-template-columns: minmax(0, 1fr);
-		}
-
-		h2 {
-			text-wrap: balance;
-		}
 	}
 	#faq {
-		align-items: baseline;
-		row-gap: 12px;
+		.landing-row {
+			align-items: baseline;
+			flex-wrap: wrap;
+			row-gap: 6px;
+		}
+		dl {
+			display: grid;
+			margin-top: clamp(24px, 4.6vw, 54px);
+			gap: clamp(22px, 3.8vw, 36px);
+		}
+		dl > div {
+			align-items: baseline;
+			row-gap: 6px;
 
-		h2 {
-			margin-bottom: 14px;
+			@media (max-width: 590px) {
+				grid-template-columns: minmax(0, 1fr);
+			}
 		}
-		details + details {
-			border-top: 1px solid var(--line);
+		dt {
+			font-size: clamp(17px, 2.1vw, 22px);
+			line-height: 1.3;
+			text-wrap: balance;
 		}
-		summary {
-			display: flex;
-			align-items: center;
-			justify-content: space-between;
-			gap: 16px;
-			padding-block: 18px;
-			cursor: pointer;
-			list-style: none;
-		}
-		summary::-webkit-details-marker {
-			display: none;
-		}
-		summary:hover,
-		summary svg {
-			color: var(--link);
-		}
-		summary svg {
-			flex: none;
-		}
-		details[open] svg {
-			rotate: 180deg;
-		}
-		p {
-			padding-bottom: 20px;
+		dd {
+			color: var(--muted);
+			line-height: 1.65;
+			text-wrap: pretty;
 		}
 		code {
 			white-space: nowrap;
@@ -981,6 +966,13 @@
 		align-items: center;
 		padding-bottom: calc(var(--section-padding) * 0.4);
 
+		@media (max-width: 800px) {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		h2 {
+			text-wrap: balance;
+		}
 		.bench-heading {
 			display: flex;
 			align-items: center;

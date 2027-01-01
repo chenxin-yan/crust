@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "fumadocs-ui/components/ui/tabs";
 import { HomeLayout } from "fumadocs-ui/layouts/home";
 import { T, useGT } from "gt-tanstack-start";
-import { ChevronDown } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { Benchmarks } from "@/components/landing/Benchmarks";
@@ -196,7 +195,7 @@ function Home() {
 					</div>
 				</section>
 				<section className="landing-section landing-frame" id="faq">
-					<div>
+					<div className="landing-row">
 						<h2>
 							<T>Common questions</T>
 						</h2>
@@ -204,57 +203,52 @@ function Home() {
 							<T>Runtime guide</T> →
 						</a>
 					</div>
-					<div>
-						<details open>
-							<summary>
+					<dl>
+						<div>
+							<dt>
 								<T>Does Crust require Bun?</T>
-								<ChevronDown size={20} aria-hidden="true" />
-							</summary>
-							<p>
+							</dt>
+							<dd>
 								<T>
-									You can run a Crust CLI on Node.js without Bun. The <code>crust build</code>{" "}
-									command still needs Bun on the build machine, even for Node.js targets.
+									Crust runs on Node.js without Bun. The <code>crust build</code> command still
+									needs Bun, even for Node.js targets.
 								</T>
-							</p>
-						</details>
-						<details>
-							<summary>
+							</dd>
+						</div>
+						<div>
+							<dt>
 								<T>What do my users need installed?</T>
-								<ChevronDown size={20} aria-hidden="true" />
-							</summary>
-							<p>
+							</dt>
+							<dd>
 								<T>
-									JavaScript packages need the runtime you target: Node.js or Bun. Standalone
-									binaries include the runtime. If you distribute a binary through npm, its launcher
-									needs Node.js.
+									JavaScript packages need the runtime you target. Standalone binaries include it.
+									If you ship a binary through npm, its launcher needs Node.js.
 								</T>
-							</p>
-						</details>
-						<details>
-							<summary>
+							</dd>
+						</div>
+						<div>
+							<dt>
 								<T>Do I need AI agents or MCP?</T>
-								<ChevronDown size={20} aria-hidden="true" />
-							</summary>
-							<p>
+							</dt>
+							<dd>
 								<T>
-									No. Start with typed commands and add only what you need, from shell completions
-									to agent skills and MCP tools. Unused extensions stay out of your bundle.
+									No. Start with typed commands. Add agent skills or MCP tools when you need them.
+									Unused extensions stay out of your bundle.
 								</T>
-							</p>
-						</details>
-						<details>
-							<summary>
+							</dd>
+						</div>
+						<div>
+							<dt>
 								<T>Can I use Crust in an existing project?</T>
-								<ChevronDown size={20} aria-hidden="true" />
-							</summary>
-							<p>
+							</dt>
+							<dd>
 								<T>
 									Yes. Install <code>crustjs</code> in a Node.js 24+ or Bun 1.4+ project and define
 									your first command. No scaffolding required.
 								</T>
-							</p>
-						</details>
-					</div>
+							</dd>
+						</div>
+					</dl>
 				</section>
 				<footer className="landing-frame">
 					<div className="landing-row">
