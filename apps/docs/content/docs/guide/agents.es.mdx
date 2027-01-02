@@ -3,25 +3,33 @@ title: Crear CLI para agentes
 description: Crea una CLI que los agentes de programación y los scripts puedan manejar sin tener que adivinar.
 ---
 
-Diséñala pensando en un invocador que no puede responder a prompts. Acepta entradas explícitas, devuelve datos estructurados y haz que los errores se distingan por el estado de salida y el código de error.
+Un agente debería poder ejecutar `my-cli deploy staging --json` sin responder a ninguna pregunta. Acepta entradas explícitas, devuelve datos e informa de los errores mediante códigos de salida.
 
-Si quieres ayuda para **escribir** tu CLI con un agente de programación, consulta [Configuración de agentes de IA](/es/docs/agent-setup).
+Si necesitas ayuda para **escribir** tu CLI con un agente de programación, consulta [Configuración de agentes de IA](/es/docs/agent-setup).
 
-Cada uno de los elementos siguientes es una extensión o declaración de comando opcional. Registra en la raíz las extensiones orientadas a agentes, en cualquier orden:
+Registra las extensiones que necesites en la raíz, en cualquier orden:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/agents.ts#app
 </include>
 
-Los comandos que se usan a continuación están en [`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts).
+[Ejemplo ejecutable completo](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)
 
 ## Cómo usan los agentes tu CLI [#how-agents-use-your-cli]
-
-Usa las mismas definiciones de comandos para cada interfaz:
 
 - **Shell:** deja que los agentes [descubran los comandos](#discovery) cuando los necesiten. Úsala para stdin, pipelines o flags de extensión.
 - **[Habilidad](#skills):** da por adelantado a los agentes con shell las instrucciones, incluido cuándo usar la CLI. Aun así, siguen necesitando el ejecutable.
 - **[MCP](#mcp):** expone acciones seleccionadas como herramientas para clientes sin shell. Las llamadas reciben stdin vacío y no pueden pasar flags de extensión.
+
+## Asigna un solo comando a una tarea recurrente [#give-a-recurring-task-one-command]
+
+Empieza por una pregunta que un agente tenga que responder a menudo. Por ejemplo, «¿Se recuperó el último despliegue en producción?» podría requerir listar las versiones, encontrar el despliegue más reciente y, después, revisar sus fallos y su tráfico. Si quienes llaman repiten esa secuencia una y otra vez, plantéate crear un comando de solo lectura como `my-cli rollout-check prod --json`.
+
+- **Resuelve el despliegue una sola vez.** Usa su ID en ambas lecturas para que un despliegue nuevo no cambie la versión que estás comprobando. Combina las lecturas en la acción con un [Context](/es/docs/guide/contexts) compartido o con el [cliente de OpenAPI](/es/docs/modules/openapi#the-api-client). Una sola invocación de la interfaz de línea de comandos puede hacer varias solicitudes.
+- **Devuelve los datos que respaldan la decisión.** Incluye el ID del despliegue, el intervalo de tiempo, el número de solicitudes y el número de fallos. Si no llegó ninguna solicitud, indica `inconclusive` en lugar de `healthy`. Mantén el veredicto en el resultado, aunque también [informes de una limitación](/es/docs/guide/terminal-io#report-advice) en stderr.
+- **Deja la siguiente decisión en manos de quien llama.** [Sugiere un comando](#next-steps) para inspeccionar los fallos. No reviertas un despliegue como efecto secundario de comprobarlo.
+
+Mantén disponibles las operaciones individuales para otras preguntas. Si quienes llaman necesitan combinaciones distintas cada vez, mejora el [descubrimiento](#discovery) en lugar de añadir un comando para cada combinación.
 
 ## Entrada estructurada [#structured-input]
 
@@ -41,7 +49,7 @@ Un valor con estructura propia, como el cuerpo de una solicitud, es un [flag `js
 
 ## Salida JSON [#json-output]
 
-Devuelve los datos en `.action()` y usa [`.print()`](/es/docs/api/crust#printprinter) para la vista legible por personas. [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor de retorno como una sola línea de JSON en stdout (consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso).
+Devuelve los datos en `.action()` y usa [`.print()`](/es/docs/api/crust#printprinter) para la vista legible por personas. [`json()`](/es/docs/modules/extensions/json) añade `--json`, que imprime el valor devuelto como una sola línea de JSON en salida estándar (consulta su [contrato](/es/docs/modules/extensions/json#behavior) para saber qué pasa con el texto impreso).
 
 Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con `stderr()` o un spinner, y permite que quienes invoquen el comando lo omitan con un [flag `--quiet`](/es/docs/guide/error-handling#quiet-output):
 
@@ -49,9 +57,7 @@ Escribe el progreso en tiempo real, como la línea `Deploying` de `deploy`, con 
 $ my-cli deploy staging --json
 Deploying latest to staging                              # stderr
 {"target":"staging","release":"latest","dryRun":false}   # stdout
-Next steps:                                              # stderr, see below
-  Watch the rollout:
-    my-cli status staging
+{"type":"diagnostic","code":"NEXT_STEPS",…}              # stderr, abbreviated
 ```
 
 - Los fallos imprimen [un error en JSON](/es/docs/modules/extensions/json#behavior) en stderr. Asigna a tus errores un `code` estable, como `NOT_FOUND`, para que un agente pueda basar sus decisiones en él en lugar de hacer el análisis sintáctico del mensaje.
@@ -59,7 +65,7 @@ Next steps:                                              # stderr, see below
 - Un comando cancelado no imprime ningún fallo en JSON. Consulta las [limitaciones de `json()`](/es/docs/modules/extensions/json#limitations).
 - Los códigos de salida no cambian, así que un agente los sigue comprobando primero. Haz que los mensajes indiquen qué hacer; consulta [gestión de errores](/es/docs/guide/error-handling).
 
-## Esquemas de salida y tipos de extremo a extremo [#output-schemas-and-end-to-end-types]
+## Schemas de salida y tipos de extremo a extremo [#output-schemas-and-end-to-end-types]
 
 Declara la forma del resultado con [`.result(schema)`](/es/docs/guide/values-and-validation#command-results):
 
@@ -67,19 +73,15 @@ Declara la forma del resultado con [`.result(schema)`](/es/docs/guide/values-and
   ../../../examples/guide/agents.ts#deploy
 </include>
 
-Una sola declaración:
-
-- **Tipa:** TypeScript comprueba el valor que devuelve la action, y [`run()`](/es/docs/api/crust#runapp-path-input-options) tipa `outcome.result` como la salida del esquema.
-- **Valida:** si no coincide en tiempo de ejecución, falla con el código `OUTPUT` en lugar de imprimir una forma incorrecta.
-- **Documenta:** cuando la biblioteca de esquemas puede generar JSON Schema, este llega a `schema`, a MCP y a las skills.
+TypeScript comprueba el valor devuelto de la acción e infiere [`outcome.result`](/es/docs/api/crust#runapp-path-input-options). Si no coincide en tiempo de ejecución, falla con `OUTPUT`. Si la biblioteca puede generar JSON Schema, este llega a `schema`, a MCP y a las skills.
 
 ## Streaming [#streaming]
 
-Comunica el progreso como datos escribiendo la action como un [generador asíncrono](/es/docs/guide/commands#stream-events): cada `yield` es un evento y el valor de `return` es el resultado.
+Comunica el progreso como datos escribiendo la acción como un [generador asíncrono](/es/docs/guide/commands#stream-events): cada `yield` es un evento y el valor de `return` es el resultado.
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-Las personas solo ven lo que escribe la action. Con `--json`, [`json()` emite NDJSON](/es/docs/modules/extensions/json#generator-actions) por stdout, que termina con una única línea de resultado o de error. El texto explícito de `stdout()` se redirige a stderr:
+Con la salida de texto predeterminada, `yield` no muestra nada. La acción usa `stderr()` para quienes siguen el despliegue. Con `--json`, [`json()` emite NDJSON](/es/docs/modules/extensions/json#generator-actions) por salida estándar. El último registro contiene el resultado o un error:
 
 ```sh
 $ my-cli status prod --json
@@ -90,7 +92,7 @@ ship: done                                                # stderr
 {"type":"result","data":{"target":"prod","healthy":true}} # stdout
 ```
 
-Una invocación cancelada termina el stream sin esa última línea ([limitaciones de `json()`](/es/docs/modules/extensions/json#limitations)). Comprueba el estado de salida en lugar de esperarla.
+Comprueba siempre el estado de salida. Un fallo posterior al resultado, como un error de cleanup, se envía a stderr sin alterar el último registro en la salida estándar. La [cancelación](/es/docs/modules/extensions/json#limitations) puede terminar el stream sin un registro final.
 
 Los mismos eventos llegan al callback `onEvent` de `run()`. Con MCP, cada yield envía una [notificación de progreso](/es/docs/modules/mcp#progress) cuando el cliente la solicita: lleva un recuento, y un evento de tipo cadena pasa a ser su mensaje.
 
@@ -150,7 +152,7 @@ Indícale al agente qué ejecutar a continuación. Con [`nextSteps()`](/es/docs/
 - Si todo sale bien, un comando que usa `.use(nextSteps)` espera a `ctx.nextSteps` y llama a `.add(command, input, description)` con una definición de comando, como hace `deploy` más arriba.
 - Si algo falla, `nextSteps({ onError })` devuelve comandos de recuperación para los errores que reconozcas con `instanceof`.
 
-Los pasos se imprimen en stderr como líneas de comando listas para ejecutar:
+Con `--json`, lee `details.steps` del diagnóstico `NEXT_STEPS` en stderr. Sin `--json`, stderr muestra líneas de comando listas para ejecutar:
 
 ```sh
 $ my-cli deploy staging
@@ -207,8 +209,9 @@ Para las ejecuciones no interactivas, configura `env: "ACME_TOKEN"` en [`createA
 
 ## Lista de comprobación [#checklist]
 
-Prueba el [límite de la CLI](/es/docs/guide/testing#capture-terminal-behavior) sin terminal:
+Prueba el [límite de la interfaz de línea de comandos](/es/docs/guide/testing#capture-terminal-behavior) sin terminal:
 
+- Ejecuta una tarea habitual cuya respuesta conozcas. Comprueba que una página vacía con un cursor de continuación no se confunda con el final de la lista y que la falta de pruebas no se dé por un éxito.
 - Analiza la salida estándar y compárala con el schema publicado. Revisa stderr por separado en busca de diagnósticos y secretos.
 - Omite la entrada obligatoria y la confirmación. Verifica que el comando falle sin mostrar ninguna pregunta ni realizar ninguna mutación.
 - Previsualiza una operación destructiva y comprueba que no haya cambiado nada. Cancela una operación larga y verifica que se ejecute el cleanup.

@@ -18,12 +18,18 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` 将设置绑定到 flag 上。如需添加 [`config` 命令](#the-config-command)，请从 `crustjs/config` 导入 `configCommand`，并传入 `command: configCommand`。`defineConfig()` 接收 `{ name, user?, project?, both?, format?, files?, command? }`，并返回：
+`defineConfig({ name, user?, project?, both?, format?, files? })` 用于定义设置，但不会为 CLI 添加任何行为。它返回：
 
-- `flag(key)`：某个设置对应的 flag 定义，可放入命令的 `.flags({...})` 中。
-- `extension`：将文件中的值绑定到这些 flag 上 (`.extend(config.extension)`) 。
+- `flag(key)`：某个配置项对应的标志定义，可放入命令的 `.flags({...})` 中。
 - `get(key)`、`list()` 和 `set(values)`：可在任意位置读取和保存设置。
 - `jsonSchema()`：JSON 配置文件的 JSON Schema。
+
+要在 CLI 中使用这些设置，可将以下任一扩展 (或两者) 挂载到根命令或某个子命令上：
+
+- `configFlags(config)` 会为该子树中通过 `config.flag(key)` 声明的标志提供来自文件的值，并添加一个[帮助章节](#help)。
+- `configCommand(config)` 会在挂载位置添加 [`config` 命令](#the-config-command)。
+
+你可以在两个 CLI 中共用同一套设置，而只在其中一个里提供管理命令。直接读写设置则无需任何扩展。
 
 ## 值的来源 [#where-a-value-comes-from]
 
@@ -31,8 +37,8 @@ npm install crustjs
 
 1. 命令行 (`--region`) ，或 [`--input`](/zh-Hans/docs/modules/extensions/json-input) 中、类型化 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 输入中对应的键；
 2. 对应的环境变量 (`$ACME_ORG`) ；
-3. 项目文件 `acme.config.json` (从工作目录向上查找到的最近一个) ，适用于 `project` 或 `both` 中的设置；
-4. 用户文件，即应用[配置目录](/zh-Hans/docs/modules/store#storage-paths)中的 `config.json` (Linux 和 macOS 上为 `~/.config/acme`，Windows 上为 `%APPDATA%\acme`) ，适用于 `user` 或 `both` 中的设置；
+3. 项目文件 `acme.config.json` (从工作目录向上查找到的最近一个) ，适用于 `project` 或 `both` 中的配置项；
+4. 用户文件，即应用[配置目录](/zh-Hans/docs/modules/store#storage-paths)中的 `config.json` (Linux 和 macOS 上为 `~/.config/acme`，Windows 上为 `%APPDATA%\acme`) ，适用于 `user` 或 `both` 中的配置项；
 5. 它的 `default`。
 
 ```sh
@@ -47,28 +53,30 @@ $ ACME_ORG=env-org acme deploy --region us
 deploying env-org to us
 ```
 
-每项设置都会独立解析。[`--input`](/zh-Hans/docs/modules/extensions/json-input) 和环境变量中的值优先于文件。仅声明了默认值的 标志 仍可以从文件中取值。
+每项配置项都会独立解析。[`--input`](/zh-Hans/docs/modules/extensions/json-input) 和环境变量中的值优先于文件。仅声明了默认值的 标志 仍可以从文件中取值。
 
 - 无论 `.extend()` 的调用顺序如何，文件都会在 [`prompts()`](/zh-Hans/docs/modules/extensions/prompts) 发出询问之前提供[存储的默认值](/zh-Hans/docs/guide/extensions#supply-stored-values)。
-- 如果某项必需的设置仍然缺失，其[错误信息](#errors)会列出相应的变量和文件。
-- 只有当 action 运行时仍有未设置的配置 标志，该扩展才会读取文件。`--help` 不会读取任何文件。
+- 如果某项必需的配置项仍然缺失，其[错误信息](#errors)会列出相应的变量和文件。
+- 只有当 action 运行时仍有未设置的配置 标志，`configFlags(config)` 才会读取文件。`--help` 不会读取任何文件。
 
-## 配置项 [#settings]
+## 设置 [#settings]
 
-使用不含 `schema`、`requires` 或 `config` 的字符串、数字、整数或布尔值 [标志 定义](/zh-Hans/docs/api/types#flagdef)。配置项在各命令之间共享，因此不能依赖某个命令专属的 标志。`"$schema"` 为保留名称。
+使用不含 `schema`、`requires` 或 `config` 的字符串、数字、整数或布尔值 [标志 定义](/zh-Hans/docs/api/types#flagdef)。设置在各命令之间共享，因此不能依赖某个命令专属的 标志。`"$schema"` 为保留名称。
 
-`config.flag(key)` 会返回该定义，并通过其 `config` 属性将其标记为属于当前配置。因此，即使两个配置中有同名配置项，也会各自填充自己的 标志。命令可以为 标志 任意命名，两个命令也可以为两个不同的配置项使用相同的 标志 名称：
+`config.flag(key)` 会为 标志 打上 `name:key` 标记。请避免在配置名称和配置项键中使用 `:`：`alpha` + `beta:pager` 与 `alpha:beta` + `pager` 会生成相同的标记，这样项目配置项就可能为仅限用户的 标志 提供值。
+
+标志 名称可以与配置项的键不同：
 
 <include lang="ts">../../../examples/modules/config.ts#flag-name</include>
 
 - 与其他 标志 一样，标志 值的类型由配置项推导：`required` 和 `default` 会去除 `undefined`，`choices` 会生成联合类型，`parse` 则会得到其返回类型。
 - 如需修改某个命令的 标志，将其展开即可：`{ ...config.flag("region"), prompt: "Region" }` 会保留该配置项的键。
-- 若命令使用了通过 `config.flag()` 获取的 标志，则其路径上必须启用 `config.extension` (挂载在该命令或其某个上级命令上) 。否则，无论是从源码运行还是执行 `crust build`，`config` 键都会引发 `DEFINITION` 错误 (`unowned-key`) 。
+- 对于提供 标志 的**每个配置**，都需在命令或其某个上级命令上挂载 `configFlags(config)`。若 `config` 键没有所属方，无论是从源码运行还是执行 `crust build`，都会报告 `DEFINITION` (`unowned-key`) 。其他配置的绑定虽能通过该检查，但不会加载你的配置所对应的文件。例如，仅有 `configFlags(a)` 和 `configCommand(b)` 时，`b.flag("region")` 将无法获得其文件中的默认值；请添加 `configFlags(b)`。
 - 即使某个配置项未被任何命令用作 标志，`get()`、`list()` 和 `config` 命令仍会读取它。
 
 ## 分组 [#the-groups]
 
-设置所属的分组决定了它可以写在哪个文件中：
+配置项所属的分组决定了它可以写在哪个文件中：
 
 | 分组      | 用户文件 | 项目文件       | 适用于                                       |
 | --------- | -------- | -------------- | -------------------------------------------- |
@@ -76,9 +84,9 @@ deploying env-org to us
 | `user`    | 是       | 否             | 不能由仓库决定的内容，例如应用要运行的命令   |
 | `project` | 否       | 是             | 描述项目本身的内容，例如项目的入口文件或名称 |
 
-- 每个设置只能在一个分组中声明。请使用字面量键，而不是 `Record<string, ConfigSetting>`，这样 TypeScript 才能检查 `flag()`、`get()` 和 `set()` 中的名称和值。
-- 只有被某个分组用到的文件才会存在。只包含 `user` 设置的配置永远不会查找项目文件，只包含 `project` 设置的配置也永远不会读取用户文件。
-- 如果某个设置出现在不允许包含它的文件中，该设置会被忽略，并输出一条警告，注明该键以及两个文件 (每次运行只输出一次) 。
+- 每个配置项只能在一个分组中声明。请使用字面量键，而不是 `Record<string, ConfigSetting>`，这样 TypeScript 才能检查 `flag()`、`get()` 和 `set()` 中的名称和值。
+- 只有被某个分组用到的文件才会存在。只包含 `user` 配置项的配置永远不会查找项目文件，只包含 `project` 配置项的配置也永远不会读取用户文件。
+- 如果某个配置项出现在不允许包含它的文件中，该配置项会被忽略，并输出一条警告，注明该键以及两个文件。
 
 ### 为什么要限制项目文件 [#why-the-project-file-is-limited]
 
@@ -146,20 +154,20 @@ Error: Missing required flag "--org". You can also:
 
 仅当命令所接受的配置 标志 未设置时才会读取文件。损坏的文件也只会导致其中可能包含的设置项读取失败，因此格式错误的项目文件不会影响 `user` 设置。
 
-## 读取和保存设置 [#read-and-save-settings]
+## 读取和保存配置项 [#read-and-save-settings]
 
 <include lang="ts">../../../examples/modules/config.ts#get-set</include>
 
-- `await config.get(key)` 会依次从 `env`、项目文件、用户文件或 `default` 中解析设置；如果键未知，或某个 `required` 设置未赋值，则会抛出 `VALIDATION` 类型的 `CrustError` (并列出同样的来源) 。
-- `await config.list()` 会为每个设置返回 `{ key, value, source }`，其中 `source` 为 `{ kind: "env", name }`、`{ kind: "file", path }`、`{ kind: "default" }` 或 `{ kind: "unset" }`。
-- `await config.set(values)` 会保存到用户文件。`await config.set(values, { project: true })` 会保存到最近的项目文件，若不存在，则在工作目录中新建一个。对于 `parse` 设置，请传入原始字符串；传入 `undefined` 则会移除该设置。
+- `await config.get(key)` 会依次从 `env`、项目文件、用户文件或 `default` 中解析配置项；如果键未知，或某个 `required` 配置项未赋值，则会抛出 `VALIDATION` 类型的 `CrustError` (并列出同样的来源) 。
+- `await config.list()` 会为每个配置项返回 `{ key, value, source }`，其中 `source` 为 `{ kind: "env", name }`、`{ kind: "file", path }`、`{ kind: "default" }` 或 `{ kind: "unset" }`。
+- `await config.set(values)` 会保存到用户文件。`await config.set(values, { project: true })` 会保存到最近的项目文件，若不存在，则在工作目录中新建一个。对于 `parse` 配置项，请传入原始字符串；传入 `undefined` 则会移除该配置项。
 - TypeScript 会按目标文件检查键和值。在运行时，`set()` 会在写入前进行检查：遇到未知键时抛出 `VALIDATION`，遇到无效值时抛出 `PARSE`。
 - 保存时会保留无关的键和文件权限模式，自动创建父目录，将同一配置上的并发调用串行执行，并使用存储锁 (参见[并发](/zh-Hans/docs/modules/store#concurrency)) 。如果用户文件是符号链接，且其目标文件的扩展名相同，则保存后仍为符号链接；而保存到作为符号链接的项目文件会被拒绝。
-- `get()` 和 `list()` 会将文件警告输出到 stderr，除非本次调用已经输出过这些警告。
+- `get()` 和 `list()` 会将文件警告输出到 stderr。启用 `configFlags(config)` 后，每条警告在每次运行中只输出一次；否则，即使安装了 `configCommand(config)`，每次读取都可能输出警告。
 
 ## `config` 命令 [#the-config-command]
 
-使用 `command: configCommand` 时，`.extend(config.extension)` 会添加 `config get`、`set`、`unset` 和 `list` 子命令：
+使用 `.extend(configCommand(config))` 添加 `config get`、`set`、`unset` 和 `list` 子命令：
 
 ```sh
 $ acme config set org acme-corp
@@ -184,12 +192,14 @@ $ acme config unset org
 Removed org from /home/me/.config/acme/config.json
 ```
 
-- `set` 会按照该设置的环境变量的方式转换文本并保存值；对于 `parse` 设置，则保存文本本身 (对于 `multiple` 设置，则以列表形式保存其各项文本) 。转换后没有值的文本会被拒绝，例如布尔值的 `""` 或仅包含分隔符的文本：要移除设置，请使用 `unset`。
-- 当配置同时包含两个文件时，在 `set` 和 `unset` 中使用 `--project` 会写入项目文件，并拒绝 `user` 设置。不使用该参数时，`project` 设置会被拒绝，并显示一条指明该 flag 的消息。只有一个文件的配置会直接保存到该文件中，也没有这个 flag。
-- `list` 先显示 `both` 设置，然后是 `user`，最后是 `project`。
-- 对于没有值的设置，`get` 不输出任何内容；对于列表，则每行输出一项。
-- 类型化的 `run()` 无法识别 `config` 的子命令：请通过 argv 运行它们，例如 `captureExecute(app, ["config", "list"])`。
-- 不使用 `command: configCommand` 时，内置命令不会被打包进打包产物。请用 `get()`、`list()` 和 `set()` 编写你自己的命令。
+- `set` 会按照该配置项的环境变量的方式转换文本并保存值；对于 `parse` 配置项，则保存文本本身 (对于 `multiple` 配置项，则以列表形式保存其各项文本) 。转换后没有值的文本会被拒绝，例如布尔值的 `""` 或仅包含分隔符的文本：要移除配置项，请使用 `unset`。
+- 当配置同时包含两个文件时，在 `set` 和 `unset` 中使用 `--project` 会写入项目文件，并拒绝 `user` 配置项。不使用该参数时，`project` 配置项会被拒绝，并显示一条指明该标志的消息。只有一个文件的配置会直接保存到该文件中，也没有这个标志。
+- `list` 先显示 `both` 配置项，然后是 `user`，最后是 `project`。
+- 对于没有值的配置项，`get` 不输出任何内容；对于列表，则每行输出一项。
+- 使用 `const outcome = await run(app, ["config", "get"], { args: { key: "region" } })` 时，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将输出的文本捕获到 `outcome.stdout` 中，而不是 `outcome.result`。要获取类型化的值，请使用 `await config.get("region")`。
+- 使用 `configCommand(config, { commandName: "settings" })` 即可重命名该命令。请使用字面量名称，以便 `run()` 路径仍能通过类型检查。
+- 对于 [`preRun` 守卫](/zh-Hans/docs/guide/extensions#hooks)，请保留你附加的扩展 (`const manage = configCommand(config)`)，并检查 `command.extension === manage.id`。该 id 取决于配置名称，而不是命令名称。`configFlags(config)` 的 id 与之不同。
+- 省略 `configCommand(config)`，该命令就不会被打包进打包产物。你可以用 `get()`、`list()` 和 `set()` 编写自己的命令。
 
 ## 在其他文件夹中运行 [#run-in-another-folder]
 
@@ -218,7 +228,7 @@ Removed org from /home/me/.config/acme/config.json
 
 ## 帮助 [#help]
 
-`.extend(config.extension)` 会在挂载命令的帮助信息、`--llms` 输出和 man 手册页中添加一个“Configuration”部分，列出相关文件以及所有非 `hidden` 的配置项：
+`.extend(configFlags(config))` 会在挂载命令的帮助信息、`--llms` 输出和 man 手册页中添加一个“Configuration”章节，列出相关文件以及所有非 `hidden` 的配置项：
 
 ```text
 Configuration:

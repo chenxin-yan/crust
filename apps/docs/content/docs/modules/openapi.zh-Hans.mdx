@@ -255,8 +255,10 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 生成的命令通过客户端发送请求，并继承 `baseUrl`、`.auth()`、重定向处理以及 401 重试。发送之前：
 
 1. [`bind`](#overrides) 会针对匹配的输入，每次请求计算一次值 (这些输入不会出现在 CLI 中) 。
-2. 正文字段 标志 会合并并覆盖 `--request-body`，同时对必填或 标志 类型的正文字段进行校验 (不匹配时返回 `VALIDATION` 错误；空的可选正文会被省略) 。
-3. [`confirm`](#confirmation) 在校验之后运行，因此无效请求绝不会触发交互式提示。
+2. 正文标志会覆盖 `--request-body` 中的对应字段。Crust 会检查 `properties` 中声明的必填字段和标志类型字段，并将不匹配的情况报告为 `VALIDATION`。只有当你既未提供正文、也未提供任何字段值时，才会省略可选正文。`--request-body '{}'` 若通过校验，会发送一个空对象。
+3. [`confirm`](#confirmation) 在这些检查完成之后运行。
+
+对于对象类型的正文，请在 `properties` 中声明所有必填字段。生成的命令可能会拒绝以 `null` 传入的可为空对象，或者要求提供列在 `required` 中的 `readOnly` 字段。遇到这些情况，请直接使用客户端。
 
 ### 输出 [#output]
 
@@ -300,11 +302,13 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 ### 冲突与被排除的操作 [#collisions-and-left-out-operations]
 
-如果某个操作与其他操作、`.add()` 命令、`api` 命令/组 (设置了 `command: apiCommand` 时) 或内置 flag (`--request-body`、`--paginate`) 冲突，它会在运行时被忽略 (在 `api --list` 中标记为 `[unavailable: …]`) ，并且在冲突解决之前，`crust build` 会一直失败：
+经过验证的 `crust build` 会拒绝操作、`.add()` 命令、可选的 `api` 命令或组，以及内置标志 (`--request-body`、`--paginate`) 之间的冲突。
+
+请**在从源码运行之前**解决冲突。如果两个操作映射到同一个命令，第一个操作仍可运行。`api --list` 会将被忽略的操作标记为 `[unavailable: …]`。
 
 - 命令路径重复：设置 `group` 或 `name` (如果是有意用 `.add()` 命令替换，则设置 `exclude: true`) 。
-- flag 与 `--request-body` 或 `--paginate` 冲突：通过 `flagName` 重命名 (如果两个参数的规范名称相同，则使用 `bind`) 。
-- 与命令别名或扩展/Context flag (例如 `--yes`) 冲突时，会抛出 Core 的 `DEFINITION` 错误 (可通过 `await snapshot(app)` 验证) 。
+- 标志与 `--request-body` 或 `--paginate` 冲突：通过 `flagName` 重命名 (如果两个参数的规范名称相同，则使用 `bind`) 。
+- 与命令别名或扩展/Context 标志 (例如 `--yes`) 冲突时，会抛出 Core 的 `DEFINITION` 错误 (可通过 `await snapshot(app)` 验证) 。
 
 ## 覆盖配置 [#overrides]
 
@@ -317,13 +321,25 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 
 - **默认值与合并：** 在 `.each()` 中，省略某个字段或返回 `undefined` 都会保留默认值。在 `.override()` 中，`undefined` 会沿用 `.each()` 的值 (若 `.each()` 也省略了该字段，则回退到默认值) ，而有定义的值会整体替换 `.each()` 中的对应字段 (例如，`bind: {}` 会清除规则绑定) 。
 - **校验：** `.each()` 必须是同步的纯函数。`.each()` 的 `flagName`、`bind` 或 `positional` 中的未知参数名会被忽略；而 `.override()` 中的未知名称会导致 `crust build` 失败。
-- **过时的规范：** `.override()` 条目可以设置 `expect: { method, path }`，这样一旦操作发生变动，`crust build` 就会失败。
+- **过时的规范：** 在 `.override()` 条目中设置 `expect: { method, path }`，这样一旦生成的操作发生变动，`crust build` 就会失败。对于已被排除的操作，或 Crust 因无法生成命令而跳过的操作，即使不匹配也不会导致构建失败。
 - **输入位置：** `positional` 只接受参数名 (不接受正文字段) ；必需的位置参数必须位于可选参数之前，列表参数必须放在最后。`flagName` 和 `bind` 接受参数名和顶层正文字段名 (`bind` 可以是异步的，并会接收 `ctx`) 。
 - **包键：** 已安装包提供的额外键 (例如 [`@crustjs/mcp`](/zh-Hans/docs/modules/mcp#the-mcp-key) 的 `mcp`) 会被复制到生成的命令元数据中。请使用 JSON 数据，以便构建出的 CLI 能保留这些键。
 
 ## `crust build` 会检查哪些内容 [#what-crust-build-checks]
 
-当 CLI 包含 `acme.command()` 时，`crust build` 会展开该服务，检查生成的命令和覆盖配置，并将文件规范数据写入 `<id>/` (仅通过 `.extend(acme.extension)` 独立接入的应用会跳过生成命令的检查，但仍会为 `call()` 和 `api` 写入规范数据) ：
+验证通过后，`crust build` 会针对 `acme.command()` 的每个挂载位置，在 stderr 中报告操作数量。例如：
+
+```text
+OpenAPI · acme: 1 generated, 1 excluded by policy, 1 deprecated, 2 skipped
+  missing-operation-id (1): GET /unmapped has no operationId, so it gets no command
+    fix: Add a unique operationId to the operation in the spec
+  unsupported-body-type (1): POST /upload: the request body is multipart/form-data; only JSON bodies are generated
+    fix: Set `exclude: true` in its override, or write a command with the API client's `fetch()`
+```
+
+Crust 对每个方法和路径只计数一次。被省略的已弃用操作会计为已弃用，即使没有 ID 也是如此。其他被 `.each()` 或 `.override()` 排除在外的操作会计为已排除。一个被跳过的操作可能有多个原因。每个原因都会显示受影响的操作数量，并给出一个附带修复方法的示例。这些省略都不会导致构建失败。
+
+独立使用的 `.extend(acme.extension)` 会为 `call()` 和 `api` 写入文件规范数据，但不会生成命令，也不会报告覆盖情况。
 
 - **不受支持的文档** (`unsupported-version`)：请将规范转换为 OpenAPI 3.0 或 3.1。此问题无法通过操作的覆盖配置解决。
 - **构建产物 ID 冲突：** 多次挂载同一服务会复用其 `<id>/` 文件；如果多个基于文件的独立服务共用同一个 `id`，`crust build` 会失败。请在 `defineApi()` 中为它们设置不同的 `id`。
@@ -332,13 +348,13 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
   - 无效的命令、命令组、参数或 标志 名称 (`unusable-name`、`unflaggable-name`) ，或无效的 `positional` 顺序 (`positional-order`)
   - 未知或已过时的 `.override()` 条目/参数 (`override-unknown-operation`、`override-stale`、`override-unknown-param`)
   - 使用了 `confirm` 但未提供 `.onConfirm()` (`confirm-without-handler`) ，或对非数组/元组覆盖配置 `paginate` (`paginate-needs-array`)
-- **自动跳过：** 可将 `snapshot()` 与预期的命令进行对比。使用 `command: apiCommand` 时，`api --list` 会标记出不可用的操作，但仍可通过 `api <path>` 访问这些端点：
+- **自动跳过：** 使用 `command: apiCommand` 时，`api --list` 会标记出不可用的操作，但仍可通过 `api <path>` 访问这些端点：
   - 缺少或重复的 `operationId`，或没有 2xx 响应 (`missing-operation-id`、`duplicate-operation-id`、`no-success-response`)
   - 必需但不受支持的输入：非 JSON 正文、cookie 参数、由 `content` 描述的参数，或不受支持的参数样式/结构 (`unsupported-body-type`、`required-cookie-param`、`content-param`、`unsupported-param-style`)
 
 ## 在测试中检查 CLI 的接口 [#the-clis-surface-in-a-test]
 
-在测试中使用 [`snapshot(app)`](/zh-Hans/docs/api/crust#snapshotapp)，这样每当锁定的规范更新时，都能检查 CLI 发生了哪些变化：
+如需确保特定命令存在，请在 [`snapshot(app)`](/zh-Hans/docs/api/crust#snapshotapp) 中断言它们的路径。覆盖配置的 `expect` 检查的是 HTTP 路由，而不是 Crust 是否生成了该命令。如需在锁定的规范发生变化时审查整个 CLI，请保存一份快照：
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

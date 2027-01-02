@@ -3,13 +3,13 @@ title: ターミナル I/O
 description: テキストやバイトの書き込み、stdin の読み取り、ストリームがターミナルかどうかの判定を行います。
 ---
 
-action、Context のセットアップ、拡張機能のフックは、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、これらはプロセスのストリームではなく、呼び出し側が渡したストリームになります。
+action、コンテキストのセットアップ、拡張機能のフックは、その呼び出しの `stdin`、`stdout`、`stderr` を受け取ります。[`run()`](/ja/docs/api/crust#runapp-path-input-options) での実行時や[テスト](#test-it)では、これらはプロセスのストリームではなく、呼び出し側が渡したストリームになります。
 
 データは 標準出力 に、診断メッセージは stderr に書き込みましょう。そうすれば、パイプにはデータだけが渡ります。パイプにつないだからといって JSON 出力になるわけではありません。JSON が必要な場合は、[JSON 拡張機能](/ja/docs/modules/extensions/json)を使って `app --json | jq` のように実行してください。
 
-出力を直接書き込むには `stdout()` を使います。結果を人とスクリプトの両方が利用する場合は、データを返して [`.print()`](/ja/docs/api/crust#printprinter) で整形しましょう。`--json` を指定すると出力関数はスキップされます。
+出力を直接書き込むには `stdout()` を使います。結果を人とスクリプトの両方が利用する場合は、[データを返して `.print()` で整形しましょう](/ja/docs/guide/results-and-output)。
 
-診断メッセージは `stderr()` または[ロガー](/ja/docs/modules/log)に送りましょう。時間のかかる処理には[進行状況インジケーター](/ja/docs/modules/progress)を使います。
+リアルタイムの状況表示には `stderr()` または[進行状況インジケーター](/ja/docs/modules/progress)を使います。呼び出し側が対処できるアドバイスは[構造化された診断](#report-advice)で伝えましょう。[ロガー](/ja/docs/modules/log)はログレベルと出力先を独自に管理します。Crust がログを診断メッセージにコピーすることはありません。
 
 ## 出力を書き込む [#write-output]
 
@@ -18,6 +18,20 @@ action、Context のセットアップ、拡張機能のフックは、その呼
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
 `stderr(text)` と `stderr.write(chunk)` も同様に動作します。Windows 以外の環境では、stdout の読み取り側が終了すると (`app | head -1` の場合など) 、次の書き込み時に実行が終了コード 141 でキャンセルされます。stdout へのその他の書き込みエラーでは、終了コード 1 で終了します。詳しくは[キャンセル](/ja/docs/guide/error-handling#cancellation)を参照してください。
+
+## アドバイスを報告する [#report-advice]
+
+ページが完全かどうかなど、プログラムが必要とする事実は戻り値として返します。結果を変えずに制限について説明したい場合は `report()` を使います:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#report</include>
+
+`report` は `ctx` 依存関係バッグではなく、`stderr` と同じく外側の action 引数から受け取ります。入出力を持つコンテキストのセットアップや拡張機能のフックでも使えます。デフォルトでは、メッセージは stderr に出力されます。[`--json`](/ja/docs/modules/extensions/json#behavior) を指定すると、stderr には診断レコードが出力されます。どちらの場合も、結果や終了コードは変わりません。
+
+[`run()`](/ja/docs/api/crust#runapp-path-input-options) を使う場合は、レコードを直接読み取ります。定義の `.is()` で詳細の型が絞り込まれるため、`limits` は `2` を含む `number[]` になります:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#inspect</include>
+
+公開するのは安全なメッセージと[詳細](/ja/docs/api/crust#definediagnosticcode-make)だけにしてください。認証情報、生のコマンドライン、エラーの原因は絶対に含めないでください。
 
 ## ターミナルかどうかを確認する [#ask-about-the-terminal]
 

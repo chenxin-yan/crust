@@ -52,7 +52,7 @@ Closed database
 
 ## 定义错误类 [#define-error-classes]
 
-如果同一种错误会在多处抛出，或者测试代码和调用方需要识别它，就为它定义一个类：
+如果调用方需要识别某种错误或读取其详细信息，请使用 [`defineError()`](/zh-Hans/docs/api/errors#defineerrorcode-make)。它会返回一个 `Error` 构造函数。只需定义一次，即可与调用方共享：
 
 <include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
 
@@ -63,8 +63,8 @@ Error: No app.config.json found. Run `app init` to create one.
 ```
 
 - 在 [`run()` 结果](#handle-errors-in-code)、测试和 [`onError` 钩子](#customize-error-output)中，请使用 `instanceof` 识别错误，切勿依据消息文本判断。
-- 将底层错误作为 `{ cause }` 传入，即可保留下来用于[调试](#print-stack-traces)。Crust 只会渲染错误消息。
-- Crust 只检查 `AbortError` ([取消](#cancellation)) 和取值为 `1` 到 `255` 的整数 `exitCode` ([退出状态](#exit-status)) 。使用 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior) 或 MCP 时，请为错误指定一个形如标识符的 `code` (例如 `NOT_FOUND`) ，以便智能体据此执行不同的处理分支。
+- 为 [`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 和 MCP 选定一个稳定的 `code`。`message` 和 `details` 中只放公开数据。将底层错误保留为 `cause`，以便[调试](#print-stack-traces)。
+- 该错误的退出状态码为 1。如需更改，请在返回 `message` 的同时返回 `exitCode`。
 
 ## 退出状态 [#exit-status]
 
@@ -96,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - 要为多个命令统一设置默认退出码，可以从 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)返回 `{ exitCode: n }`。action 显式设置的退出码优先，即使是 `0` 也不例外。
-- 要以自定义状态失败，可以抛出一个带有 `1`–`255` 范围内整数 `exitCode` 的错误，例如 `Object.assign(new Error("Container exited"), { exitCode: 137 })`。如果抛出值上的退出码无效，则会被忽略，以免掩盖原始错误。
+- 表示失败时，请使用 `1`–`255` 范围内的整数 `exitCode`。通过 `defineError()` 定义的错误会在构造时拒绝无效的退出码。对于其他抛出值上的无效退出码，Crust 会直接忽略，以免掩盖原始错误。
 - 在 action 或钩子中设置 `process.exitCode` 不会生效，因为 `execute()` 会覆盖它。`onError` 钩子只会改变失败信息的输出方式，不会改变退出状态。
 - [`run()` 结果](#handle-errors-in-code)和 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 报告的 `exitCode` 是一致的。只要退出码不为 0，[MCP](/zh-Hans/docs/modules/mcp#results) 工具调用就会被视为工具错误 (`isError`) ，即使调用已经完成也是如此。
 
@@ -114,7 +114,7 @@ Crust 默认只打印错误消息。如果调试时需要查看堆栈和 `cause`
 
 ```sh
 $ app --debug
-ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+Error: No app.config.json found. Run `app init` to create one.
     at loadConfig (cli.ts:…)
     …
 Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
@@ -158,7 +158,7 @@ Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
 
 <include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
 
-该结果会保留原始错误；但如果释放过程也失败，则会返回一个同时包含这两个错误的 `SuppressedError`。
+`outcome.error` 的类型为 `unknown`，因为依赖项可能抛出任意值。该结果会保留原始错误；但如果释放过程也失败，则会返回一个同时包含这两个错误的 `SuppressedError`。
 
 如需断言渲染出的消息和退出码，请使用 `crustjs/testing` 中的 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior)。
 

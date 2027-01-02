@@ -1,0 +1,71 @@
+---
+title: Resultados y salida
+description: Devuelve datos, dales formato legible para las personas y envía eventos a otros programas.
+---
+
+Devuelve la respuesta desde `.action()`. Usa [`.print()`](/es/docs/api/crust#printprinter) para mostrársela a los usuarios. Registra [`json()`](/es/docs/modules/extensions/json) una sola vez en la raíz para que los scripts puedan obtener esa misma respuesta en forma de datos.
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/results-and-output.ts
+</include>
+
+```sh
+$ check api
+Checking api...             # stderr
+api: ok                     # stdout
+$ check api --json
+Checking api...             # stderr
+{"target":"api","ok":true}  # stdout
+```
+
+El mensaje de progreso se mantiene en stderr, por lo que nunca forma parte de la respuesta. Redirigir la salida con una tubería no selecciona JSON. Usa `check api --json | jq .ok` para obtener `true`.
+
+## Elige qué produce el comando [#choose-what-the-command-produces]
+
+| Si necesitas…                                            | Usa                                                                                                                      |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Dar la respuesta final a quien llama                     | `return` con un valor. No se imprime por sí solo, aunque sea una cadena.                                                 |
+| Dar formato a esa respuesta para las personas            | `.print()` después de `.action()`. Devuelve una cadena para una sola línea o escribe en el `stdout` del printer.         |
+| Escribir texto o bytes directamente                      | `stdout(text)` añade un salto de línea. `stdout.write(chunk)` no.                                                        |
+| Mostrar el progreso en tiempo real a las personas        | `stderr(text)` o un [indicador de progreso](/es/docs/modules/progress). Escribir en stderr no hace que el comando falle. |
+| Enviar valores intermedios a programas                   | `yield` desde una acción `async function*`. `return` sigue devolviendo la respuesta final.                               |
+| Dar consejos sin cambiar el resultado                    | Define un [diagnóstico](/es/docs/guide/terminal-io#report-advice) y pasa el registro a `report()`.                       |
+| Detenerse porque la comprobación no pudo ejecutarse      | `throw` con un `Error` que indique cómo solucionarlo. No lo imprimas antes.                                              |
+| Devolver un resultado, pero indicar un hallazgo negativo | Llama a `exitCode(1)` y devuelve el resultado. La acción continúa después de `exitCode()`.                               |
+
+Usa escrituras directas cuando el producto sea el propio texto o los bytes. Con `--json`, las escrituras explícitas en la salida estándar desde acciones y Contexts se redirigen a stderr. Si una acción normal solo escribe texto y devuelve `undefined`, no habrá ningún resultado JSON en la salida estándar. Consulta [E/S de terminal](/es/docs/guide/terminal-io).
+
+## Eventos de stream [#stream-events]
+
+Si un programa necesita recibir actualizaciones antes de que termine la comprobación, sustituye la acción por un generador asíncrono. En el modo de texto predeterminado, un `yield` por sí solo no escribe en **ningún** stream. El printer solo recibe el valor devuelto final.
+
+<include lang="ts">../../../examples/guide/results-and-output-stream.ts#action</include>
+
+```sh
+$ check api --json
+Checking api...                                    # stderr
+{"type":"event","data":{"step":"connect"}}         # stdout
+{"type":"result","data":{"target":"api","ok":true}} # stdout
+```
+
+Con `--json`, lee un registro JSON por línea en la salida estándar. Si la acción falla una vez iniciado el streaming, el stream termina con un registro de error en lugar de un resultado. Los fallos posteriores a un resultado, como un error de cleanup, se envían a stderr. Una cancelación puede terminarlo sin un registro final. Comprueba el estado de salida. Consulta [acciones generadoras](/es/docs/modules/extensions/json#generator-actions).
+
+## ¿Quién imprime el resultado? [#who-prints-the-result]
+
+Cuando la acción termina, Crust aplica el [schema de resultado](/es/docs/guide/values-and-validation#command-results), si lo hay. Después consulta a los [hooks `onResult`](/es/docs/guide/extensions#handle-command-results) para obtener la primera decisión aplicable. Crust usa la primera vía disponible para imprimir el valor final:
+
+1. El método `result` del renderizador seleccionado, si existe, como ocurre con `--json`.
+2. Si no, el `.print()` del comando.
+3. Si no, el `print` de respaldo de la decisión, si lo hay.
+
+Si no se aplica ninguna, el resultado no se muestra. Omitir el printer de respaldo no descarta el código de salida de la decisión. Un código de salida explícito de la acción tiene prioridad, incluso si es `0`.
+
+## Leer el resultado desde el código [#read-the-result-in-code]
+
+[`execute()`](/es/docs/api/crust#executeapp-options) ejecuta la interfaz de línea de comandos, muestra los fallos y establece el código de salida del proceso. [`run()`](/es/docs/api/crust#runapp-path-input-options) captura la salida estándar y stderr por separado y devuelve un resultado. Comprueba `outcome.status` antes de leer el valor:
+
+- `completed`: lee `outcome.result`, aunque `outcome.exitCode` sea distinto de cero.
+- `handled`: una extensión tomó el control, por ejemplo, para mostrar la ayuda.
+- `failed`: acota el tipo de `outcome.error` antes de usarlo. `run()` no muestra el fallo.
+
+Ambos puntos de entrada pueden recibir eventos en tiempo real mediante `onEvent`. Además, `run()` conserva los eventos de un generador que llegó a iniciarse, aunque después haya fallado. Usa `execute()` para un stream sin límite. Consulta [pruebas](/es/docs/guide/testing) y [manejo de errores](/es/docs/guide/error-handling#exit-status).

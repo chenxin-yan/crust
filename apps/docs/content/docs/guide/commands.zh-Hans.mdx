@@ -5,7 +5,7 @@ description: 可以在单个文件中定义命令，也可以将其拆分为多�
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-用 `defineCommand(name, meta?)` 和 `.action()` 定义任意命令 (包括根 CLI) ，再把根定义传给 `execute(app)`，即可在终端中运行。
+用 `defineCommand()` 定义命令，再用 `execute()` 运行它。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -24,9 +24,11 @@ Hello!
   I/O](/zh-Hans/docs/guide/terminal-io)。
 </Callout>
 
+如果命令既要给人用，也要供程序调用，请[返回数据并用 `.print()` 格式化](/zh-Hans/docs/guide/results-and-output)，而不是直接输出结果。
+
 ## 在单个文件中扩展 [#grow-in-one-file]
 
-使用 `defineCommand(name, meta?)` 创建子命令，并通过 `.add()` 将其挂载到父命令上。在子命令中链式调用 `.add()`，即可继续嵌套一层。
+使用 `.add()` 挂载子命令。再嵌套一层 `.add()`，即可构建更深的命令树。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -207,7 +209,7 @@ Exit codes:
   ../../../examples/guide/commands-stream.ts
 </include>
 
-在文本模式下，实时消息请使用 `stdout()` 或 `stderr()` 输出，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。即使 action 失败，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也会收集事件。[`--json`](/zh-Hans/docs/modules/extensions/json#generator-actions) 会将事件以 NDJSON 格式流式输出。
+默认情况下，`yield` 不会输出任何内容。`run()` 会捕获 stderr，而示例还会将其实时转发出来。面向用户时，实时更新请使用 `stderr()` 或[进度指示器](/zh-Hans/docs/modules/progress)，最终结果则使用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出。即使 action 失败，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 也会收集事件。[`--json`](/zh-Hans/docs/modules/extensions/json#generator-actions) 会将事件以 NDJSON 格式流式输出。
 
 请直接返回异步生成器，而不是返回解析为生成器的 promise。可将 `signal` 传给两次 yield 之间执行的工作，以便在取消时将其停止。有关投递和清理的详细信息，请参阅 [`.action()`](/zh-Hans/docs/api/crust#actionaction)。
 

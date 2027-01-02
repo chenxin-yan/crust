@@ -1,25 +1,19 @@
 ---
 title: Descripción general
-description: Crea una CLI en TypeScript para personas y agentes con Crust. Define tus comandos una sola vez y ejecútalos en Bun o Node.js.
+description: Crea una interfaz de línea de comandos en TypeScript para Bun o Node.js.
 ---
 
 ## ¿Qué es Crust? [#what-is-crust]
 
-Crust es un framework de TypeScript para crear herramientas de línea de comandos en Bun y Node.js. Define comandos, argumentos y flags directamente en el código. Crust analiza la línea de comandos, la dirige a una acción e infiere los tipos que recibe tu acción.
+Define un comando en TypeScript. Crust analiza sus argumentos y flags y, después, llama a tu acción con valores tipados.
 
 ## ¿Por qué Crust? [#why-crust]
 
-Usa tus definiciones de comandos para generar la ayuda, el autocompletado del shell y las páginas de manual. Devuelve datos desde una acción y dales formato una sola vez para las personas, mientras que los scripts y los agentes leen el resultado como JSON.
-
-Los agentes con acceso al shell pueden ejecutar tu CLI directamente. También puedes generar [skills para agentes](/es/docs/modules/skills) o exponer los mismos comandos como [herramientas MCP](/es/docs/modules/mcp).
-
-Instala `crustjs` una sola vez para las [importaciones del framework](/es/docs/modules#framework-modules), como `crustjs/extensions`. Instala `@crustjs/cli` por separado cuando estés listo para compilar. Las [bibliotecas independientes](/es/docs/modules#standalone-libraries), como las de estilos y prompts, también funcionan sin el framework.
-
-¿Usas un agente de programación? [Configura tu agente](/es/docs/agent-setup) con indicaciones para los paquetes de tu proyecto.
+Devuelve datos desde `.action()` y dales un formato legible para las personas con `.print()`. Registra [`json()`](/es/docs/modules/extensions/json) para que, en su lugar, los scripts puedan obtener los datos con `--json`.
 
 ## Ejemplo rápido [#quick-example]
 
-Guarda este comando como `src/cli.ts`. De forma predeterminada, muestra el tamaño de un archivo como texto. Con [`--json`](/es/docs/modules/extensions/json), Crust muestra en su lugar el valor de retorno. Consulta [Inicio rápido](/es/docs/quick-start) para configurar el proyecto.
+[Instala `crustjs`](/es/docs/quick-start#manual-setup) y guarda esto como `src/cli.ts`:
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../examples/landing/size.ts
@@ -37,24 +31,24 @@ $ bun run src/cli.ts message.txt --json
 
 - [Declara las entradas](/es/docs/guide/arguments-and-flags) y [valida los valores](/es/docs/guide/values-and-validation) antes de que se ejecute la acción.
 - Comparte recursos con [Contexts](/es/docs/guide/contexts) o añade comportamiento a varios comandos con [extensiones](/es/docs/guide/extensions).
+- Genera la ayuda, el autocompletado del shell y las páginas man a partir de las mismas [definiciones de comandos](/es/docs/guide/commands).
+- Proporciona a los agentes [skills](/es/docs/modules/skills) para ejecutar tu interfaz de línea de comandos o expón [herramientas MCP](/es/docs/modules/mcp) sin necesidad de un shell.
 - Elige [bibliotecas de terminal](/es/docs/modules#standalone-libraries) para maquetar texto, prompts, indicadores de progreso y aplicaciones a pantalla completa.
 - [Prueba](/es/docs/guide/testing) resultados tipados, la salida del shell y sesiones interactivas.
-- [Distribuye](/es/docs/guide/build-and-distribution) un paquete para un entorno de ejecución instalado o como binario independiente.
+- [Distribuye](/es/docs/guide/build-and-distribution) un paquete para entorno de ejecución o un binario independiente con `@crustjs/cli`.
 
 ## Próximos pasos [#next-steps]
 
-<Cards>
-  <Card title="Inicio rápido" description="Genera y ejecuta tu primera CLI" href="/es/docs/quick-start" />
+[Configura tu agente de programación](/es/docs/agent-setup) o empieza con una de estas guías:
 
-<Card
-  title="Guía"
-  description="Aprende a definir comandos, argumentos, flags y mucho más"
-  href="/es/docs/guide"
-/>
+<Cards>
+  <Card title="Inicio rápido" description="Genera y ejecuta tu primera interfaz de línea de comandos" href="/es/docs/quick-start" />
+
+<Card title="Guía" description="Añade comandos, argumentos y flags" href="/es/docs/guide" />
 
 <Card
   title="Módulos"
-  description="Explora el ecosistema de módulos componibles"
+  description="Elige extensiones y bibliotecas independientes"
   href="/es/docs/modules"
 />
 

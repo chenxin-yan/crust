@@ -60,15 +60,15 @@ description: イミュータブルなコマンド定義、チェーン、遅延�
 
 TypeScript は推論できる範囲をチェックし、Core は組み立て後の定義をチェックします。
 
-- **TypeScript** は型と構造をチェックします。対象は、未知のキー、リテラルの `default`/`choices`、引数の順序と `variadic` の配置、スキーマの入力型、同期的な `parse`、Context の依存関係、必須のルートメタデータ、既知のルート専用拡張の配置、`env` バインディング、`multiple` と併用する `delimiter`、セクションのオーディエンススコープです。[`crust build`](/ja/docs/guide/build-and-distribution#build) は最初に `tsc --noEmit` を実行します。TypeScript をすり抜けた未知のキーは、ランタイムに `unowned-key` として検出されます。
-- **Core** は名前、表記、衝突(フラグ、エイリアス、兄弟コマンド/拡張 コマンド、セクション、重複した `renderer`/`noAction`)、ルートより下にアタッチされたルート専用拡張(`root-only-extension`)、同名の Context フラグの不一致、祖先コマンドとサブコマンド間でのフラグ値の形状の不一致、所有者のない定義キーをチェックし、問題があれば [`DEFINITION`](/ja/docs/api/errors) エラーをスローします。
+- **TypeScript** は型と構造をチェックします。対象は、未知のキー、静的に判定できる、所有者が欠落した定義キー、リテラルの `default`/`choices`、引数の順序と `variadic` の配置、スキーマの入力型、同期的な `parse`、Context の依存関係、必須のルートメタデータ、既知のルート専用拡張機能の配置、`env` バインディング、`multiple` と併用する `delimiter`、セクションのオーディエンススコープです。[`crust build`](/ja/docs/guide/build-and-distribution#build) は最初に `tsc --noEmit` を実行します。TypeScript をすり抜けた所有者のないキーは、準備時に検出されます(`unowned-key`)。
+- **Core** は名前、表記、衝突(フラグ、エイリアス、兄弟コマンド/拡張機能 コマンド、セクション、重複した `renderer`/`noAction`)、ルートより下にアタッチされたルート専用拡張機能(`root-only-extension`)、同名の Context フラグの不一致、祖先コマンドとサブコマンド間でのフラグ値のシェイプの不一致、所有者のない定義キーをチェックし、問題があれば [`DEFINITION`](/ja/docs/api/errors) エラーをスローします。
 - 定義チェックは、ソースから実行したときと [`crust build`](/ja/docs/modules/crust) の検証時に行われます。`--no-validate` を指定するとスキップされます。ビルド成果物にはこれらのチェックが含まれないため、定義は静的に保ち、ランタイムに導出する名前やフラグはご自身で検証してください。
 
-| チェック                                                                                                                    | タイミング                                     |
-| --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| ビルダーへの直接の入力、兄弟の名前とエイリアス、重複した 拡張 id                                                            | ビルダー呼び出し時                             |
-| 遅延された宣言本体、フラグの衝突、再利用されたフラグ表記、遅延コマンドの Context 要件、所有者のない定義キー                 | 遅延コマンドの初回使用時                       |
-| 拡張 のフラグとコマンドの衝突、ルート専用配置の違反、コマンドまたは拡張 の `.use()` や `.provide()` に必要な Context の欠落 | アプリの準備時(初回実行、`snapshot()`、`at()`) |
+| チェック                                                                                                                            | タイミング                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| ビルダーへの直接の入力、兄弟の名前とエイリアス、重複した 拡張機能 id                                                                | ビルダー呼び出し時                             |
+| 遅延された宣言本体、フラグの衝突、再利用されたフラグ表記、遅延コマンドの Context 要件、所有者のない定義キー                         | 遅延コマンドの初回使用時                       |
+| 拡張機能 のフラグとコマンドの衝突、ルート専用配置の違反、コマンドまたは拡張機能 の `.use()` や `.provide()` に必要な Context の欠落 | アプリの準備時(初回実行、`snapshot()`、`at()`) |
 
 Command Action を実行せずにツリー全体(すべての [`.defer()`](#defercallback) ブランチを含む)を検証するには、`await snapshot(app)` を使用します。
 
@@ -200,7 +200,7 @@ const app = defineCommand("my-cli")
 
 ## `.extend(...extensions)` [#extendextensions]
 
-`defineExtension()` で作成した1つ以上の[拡張](/ja/docs/guide/extensions)を、このコマンドとそのサブツリーに登録順に登録します。
+`defineExtension()` で作成した1つ以上の[拡張機能](/ja/docs/guide/extensions)を、このコマンドとそのサブツリーに登録順に登録します。
 
 ```ts
 import { defineCommand } from "crustjs";
@@ -209,14 +209,14 @@ import { help, version } from "crustjs/extensions";
 const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- **サブツリーとルート専用:** 拡張のデフォルトは `{ scope: "subtree" }` で、このコマンドとその子孫にアタッチされます。兄弟や祖先にアタッチされることはありません。`{ scope: "root" }` で作成された拡張、または `.renderer()` を定義する拡張はルート専用です。既知の違反は [`.add()`](#adddefinitions) の時点で TypeScript がエラーにします。動的なケースは準備段階で `DEFINITION` (`root-only-extension`) として検出されます。
-- **パス上で一意な id:** 各拡張の id は、同じコマンド上、または祖先から子孫へのどのパス上でも 1 回までしか登録できません (`duplicate-id`) 。互いに重ならない兄弟サブツリーでは同じ id を再利用できます。同じコマンド上で既知のリテラル id が重複している場合は TypeScript がエラーにします (条件付きタプルスプレッドの後続するすべての分岐で共有される id も追跡されます) 。
-- **呼び出し順序と適用範囲:** action が拡張のフラグの型を認識できるよう、拡張は `.action()` より前に登録してください。コントリビューションは、`.extend()` の前後どちらで追加されたかにかかわらず、準備段階でこのコマンドとすべての子孫に適用されます。拡張のコマンドは、遅延コマンドと同様に初回使用時に実体化されます。
-- **動的なコマンド名:** 拡張が追加したコマンドのうち、TypeScript が名前を把握していないものは、型付きの `run()` 呼び出しで結果が `unknown` になります。既に登録済みのコマンドの結果の型は変わりません。
-- **Context の優先順位:** 拡張が提供する Context は、サブツリーのデフォルト値として機能します。このコマンドまたは祖先で明示的に `.provide()` した場合は、拡張が提供する同名の Context より優先されます。
+- **サブツリーとルート専用:** 拡張機能のデフォルトは `{ scope: "subtree" }` で、このコマンドとその子孫にアタッチされます。兄弟や祖先にアタッチされることはありません。ルートへの配置が必要で、かつ `.renderer()` を定義できるのは、`{ scope: "root" }` で作成された拡張機能のみです。既知の違反は [`.add()`](#adddefinitions) の時点で TypeScript がエラーにします。動的なケースは準備段階で `DEFINITION` (`root-only-extension`) として検出されます。
+- **パス上で一意な id:** 各拡張機能の id は、同じコマンド上、または祖先から子孫へのどのパス上でも 1 回までしか登録できません (`duplicate-id`) 。互いに重ならない兄弟サブツリーでは同じ id を再利用できます。同じコマンド上で既知のリテラル id が重複している場合は TypeScript がエラーにします (条件付きタプルスプレッドの後続するすべての分岐で共有される id も追跡されます) 。
+- **呼び出し順序と適用範囲:** action が拡張機能のフラグの型を認識できるよう、拡張機能は `.action()` より前に登録してください。コントリビューションは、`.extend()` の前後どちらで追加されたかにかかわらず、準備段階でこのコマンドとすべての子孫に適用されます。拡張機能のコマンドは、遅延コマンドと同様に初回使用時に実体化されます。
+- **動的なコマンド名:** 拡張機能が追加したコマンドのうち、TypeScript が名前を把握していないものは、型付きの `run()` 呼び出しで結果が `unknown` になります。既に登録済みのコマンドの結果の型は変わりません。
+- **Context の優先順位:** 拡張機能が提供する Context は、サブツリーのデフォルト値として機能します。このコマンドまたは祖先で明示的に `.provide()` した場合は、拡張機能が提供する同名の Context より優先されます。
 - **Context のフラグ:** Crust はこれらをコマンド自身のフラグの後に登録します。どのコマンドがこれらを受け付けるかについては、[依存性注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。
-- **拡張のフラグとコマンド:** `.flags()` と `.add()` はアタッチ先のコマンドにのみ適用されます。`.globalFlags()` はアタッチ先のコマンドとそのサブツリー内のすべての子孫に適用されます。子孫はグローバルフラグをオーバーライドできません。
-- **シングルトン:** `.renderer()` を定義できる拡張はアプリケーション全体で 1 つまで (`duplicate-renderer`) 、`.noAction()` を定義できる拡張は各コマンドパス上で 1 つまでです (`duplicate-no-action`) 。
+- **拡張機能のフラグとコマンド:** `.flags()` と `.add()` はアタッチ先のコマンドにのみ適用されます。`.globalFlags()` はアタッチ先のコマンドとそのサブツリー内のすべての子孫に適用されます。子孫はグローバルフラグをオーバーライドできません。
+- **シングルトン:** `.renderer()` を定義できる拡張機能はアプリケーション全体で 1 つまで (`duplicate-renderer`) 、`.noAction()` を定義できる拡張機能は各コマンドパス上で 1 つまでです (`duplicate-no-action`) 。
 
 ## `.result(schema)` [#resultschema]
 
@@ -267,6 +267,14 @@ const greet = defineCommand("greet")
 - **ネストした呼び出し:** `crustjs` から [`runCommand`](/ja/docs/api/types#runcommandcontext-path-input-options) をインポートし、元の action のコンテキストを渡します。デフォルトで共有されるのはキャンセルのみで、Context のインスタンスは共有されません。
 - **キャンセル:** `signal` を `fetch`、タイマー、子プロセスに渡してください。中断されるタイミングや終了経路の決まり方については、[キャンセル](/ja/docs/api/errors#cancellation)を参照してください。
 
+## `defineDiagnostic(code, make)` [#definediagnosticcode-make]
+
+`crustjs` からインポートします。`make` と同じ引数を受け取る `DiagnosticFactory` を返します。このファクトリーは、details が再帰的な場合も含め、型注釈なしでエクスポートできます。ファクトリーが作成したレコードは、文字列やオブジェクトリテラルではなく、そのまま [`report(record)`](/ja/docs/guide/terminal-io#report-advice) に渡してください。
+
+- **コード:** 1～64 文字の文字列リテラル 1 つを指定します。先頭は ASCII 英字とし、ASCII 英字、数字、アンダースコア、ドット、ハイフンのみを使用してください。無効な識別子を指定すると、定義時に `TypeError` がスローされます。
+- **メーカー:** 必須パラメーターと分割代入のデフォルト値には型注釈を付けてください (例: `({ limit = 1 }: { limit?: number } = {})`) 。`(limit = 1)` のようなスカラーのデフォルト値は型が推論されます。戻り値には `level` (`"notice"` または `"warning"`) 、公開用の `message` 文字列、必要に応じて [JSON データ](/ja/docs/modules/extensions/json#what-can-i-return)を含む `details` オブジェクトを指定します。ファクトリーは details をコピーして凍結します。無効なデータがあると作成時にエラーがスローされます。引数や追加の戻り値フィールドが自動的に含まれることはありません。
+- **アイデンティティ:** `factory.is(value)` は、[`Diagnostic`](/ja/docs/api/types#invocationio) の型をこの定義のコード、レベル、details に絞り込みます。同じコードをほかの定義で再利用することもできます。コピーや解析済みの JSON は一致しません。レコードの作成と報告には、同一インストールの `crustjs` を使用してください。外部のレコードは別途検証してください。
+
 ## `.print(printer)` [#printprinter]
 
 レンダラーが出力を担当しない場合に、コマンドが返した結果を人が読める形式に整形します。直接出力したい場合は、代わりに `.action()` 内で `stdout()` を使用してください。
@@ -279,7 +287,7 @@ const whoami = defineCommand("whoami")
 ```
 
 - **配置:** `.print()` は `.action()` と [`.result()`](#resultschema)(スキーマは任意)の後に呼び出します。この例では、出力関数はデフォルト値が設定された `role` を受け取り、`1: member` を書き出します。単に返しただけの値は、文字列であっても自動的には出力されません。
-- **シグネチャと出力:** 最終結果(`undefined` を含む)と `{ args, flags, stdout, rootCommand }` を受け取ります。文字列を返すと、改行付きで書き出されます。または `stdout(text)` / `stdout.write(chunk)` を呼び出し、何も返さなくてもかまいません。文字列を返した場合は、明示的な書き込みの後に出力されます。診断情報は action から `stderr` に送ってください。
+- **シグネチャと出力:** 最終結果(`undefined` を含む)と `{ args, flags, stdout, rootCommand }` を受け取ります。文字列を返すと、改行付きで書き出されます。または `stdout(text)` / `stdout.write(chunk)` を呼び出し、何も返さなくてもかまいません。文字列を返した場合は、明示的な書き込みの後に出力されます。action からのリアルタイムのステータスは `stderr` に、アドバイスは [`report`](#definediagnosticcode-make) 経由で送ってください。
 - **タイミングとエラー:** Crust は `postRun` の前に出力関数の完了を待ちます。エラーがスローされるか Promise が reject されると、呼び出しは失敗します。ジェネレーターアクションの場合、出力関数が受け取るのは各イベントではなく、最終的な `return` 値です。action が実行されなかった場合や検証に失敗した場合、出力関数は実行されません。
 - **レンダラーの優先順位:** `result` メソッドを持つ[レンダラー](/ja/docs/api/types#renderer)は出力関数を置き換えます(たとえば [`--json`](/ja/docs/modules/extensions/json) では整形が行われません)。テキスト専用のレンダラーであっても、出力関数の書き込みはインターセプトされます。標準出力をパイプに渡すだけでは、出力形式は変わりません。
 - **プログラムからの実行:** [`run()`](#runapp-path-input-options) は、出力関数の出力を `outcome.stdout` に取り込みます。`outcome.result` は置き換えられません。
@@ -375,9 +383,10 @@ const root = await snapshot(app);
 
 ### 出力とイベントをキャプチャする [#capture-output-and-events]
 
+- **診断情報:** `outcome.diagnostics` には、[`report`](#definediagnosticcode-make) に送られたイミュータブルなレコードが、失敗時であっても送信順に格納されます。生の書き込みやイベントは含まれません。
 - **キャプチャされるストリーム:** `outcome.stdout` と `outcome.stderr` には、書き込まれたすべての内容が UTF-8 でデコードされて格納されます (`stdout("a")` の後に `stdout("b")` を実行すると、`"a\nb\n"` がキャプチャされます) 。各ストリームは別々にキャプチャされるため、ストリーム間の書き込み順序は保持されません。また、どちらもターミナルとしては扱われません (`isTTY` は `false`、`columns` は `undefined`) 。
 - **キャプチャの範囲:** `@crustjs/prompts` と `@crustjs/progress` の出力は、デフォルトで `stderr` に送られます。`console` や `process` への直接の書き込み、サブプロセス、ファイルへの書き込みはキャプチャされません。
-- **ライブコールバック:** `options.stdout` と `options.stderr` は、改行や `Uint8Array` チャンクを含む書き込みをリアルタイムで受け取ります。`options.onEvent` は型付きの各イベントを受け取り、action はコールバックの完了を待ってから処理を再開します。
+- **ライブコールバック:** `options.stdout` と `options.stderr` は、改行や `Uint8Array` チャンクを含む書き込みをリアルタイムで受け取ります。これらのコールバックは同期的に実装してください。`run()` は返された Promise を await せず、reject されても無視します。`options.onEvent` は型付きの各イベントを受け取り、action はコールバックの完了を待ってから処理を再開します。
 
 ### stdin、キャンセル、テストダブルを渡す [#supply-stdin-cancellation-and-test-doubles]
 

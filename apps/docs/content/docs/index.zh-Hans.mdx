@@ -1,25 +1,19 @@
 ---
 title: 概览
-description: 使用 Crust 构建同时面向人类和智能体的 TypeScript CLI。命令只需定义一次，即可在 Bun 或 Node.js 上运行。
+description: 构建适用于 Bun 或 Node.js 的 TypeScript CLI。
 ---
 
-## Crust 是什么？ [#what-is-crust]
+## 什么是 Crust？ [#what-is-crust]
 
-Crust 是一个 TypeScript 框架，用于在 Bun 和 Node.js 上构建命令行工具。你只需在代码中定义命令、参数和 flag，Crust 就会解析命令行，将其路由到对应的 action，并推断出 action 接收的参数类型。
+只需用 TypeScript 定义一个命令，Crust 就会解析它的参数和 flag，再将带类型的值传给你的 action 并调用它。
 
 ## 为什么选择 Crust？ [#why-crust]
 
-用你的命令定义即可生成帮助信息、shell 命令行补全和手册页。在 action 中返回数据，只需格式化一次即可呈现给用户，脚本和智能体则以 JSON 形式读取结果。
-
-具备 shell 访问权限的智能体可以直接运行你的 CLI。你还可以生成[智能体 skills](/zh-Hans/docs/modules/skills)，或将同样的命令以 [MCP 工具](/zh-Hans/docs/modules/mcp)的形式对外提供。
-
-只需安装一次 `crustjs`，即可使用 `crustjs/extensions` 等[框架导入](/zh-Hans/docs/modules#framework-modules)。准备构建时，再单独安装 `@crustjs/cli`。[独立库](/zh-Hans/docs/modules#standalone-libraries) (包括样式设置和交互式提示) 也可以脱离框架单独使用。
-
-正在使用编程智能体？[配置你的智能体](/zh-Hans/docs/agent-setup)，让它了解你项目中所用包的使用指南。
+在 `.action()` 中返回数据，再用 `.print()` 将其格式化为便于阅读的输出。注册 [`json()`](/zh-Hans/docs/modules/extensions/json) 后，脚本就能改用 `--json` 直接获取数据。
 
 ## 快速示例 [#quick-example]
 
-将以下命令保存为 `src/cli.ts`。它默认以文本形式输出文件大小。加上 [`--json`](/zh-Hans/docs/modules/extensions/json) 后，Crust 会改为输出返回值。项目设置请参阅[快速入门](/zh-Hans/docs/quick-start)。
+[安装 `crustjs`](/zh-Hans/docs/quick-start#manual-setup)，然后将以下内容保存为 `src/cli.ts`：
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../examples/landing/size.ts
@@ -37,18 +31,22 @@ $ bun run src/cli.ts message.txt --json
 
 - 在 action 运行之前[声明输入](/zh-Hans/docs/guide/arguments-and-flags)并[校验取值](/zh-Hans/docs/guide/values-and-validation)。
 - 通过 [Context](/zh-Hans/docs/guide/contexts) 共享资源，或通过[扩展](/zh-Hans/docs/guide/extensions)为多个命令统一添加行为。
+- 基于同一套[命令定义](/zh-Hans/docs/guide/commands)生成帮助信息、shell 命令行补全和 man 手册页。
+- 为智能体提供 [skills](/zh-Hans/docs/modules/skills)，让它们运行你的 CLI；也可以暴露 [MCP 工具](/zh-Hans/docs/modules/mcp)，无需借助 shell。
 - 选用[终端库](/zh-Hans/docs/modules#standalone-libraries)，实现文本布局、交互式提示、进度显示和全屏应用。
 - [测试](/zh-Hans/docs/guide/testing)类型化结果、shell 输出和交互式会话。
-- [发布](/zh-Hans/docs/guide/build-and-distribution)面向已安装运行时的软件包，或独立的二进制文件。
+- 使用 `@crustjs/cli` [发布](/zh-Hans/docs/guide/build-and-distribution)运行时包或独立的二进制文件。
 
 ## 下一步 [#next-steps]
+
+[设置你的编程智能体](/zh-Hans/docs/agent-setup)，或从以下任一指南开始：
 
 <Cards>
   <Card title="快速入门" description="搭建并运行你的第一个 CLI" href="/zh-Hans/docs/quick-start" />
 
-<Card title="指南" description="了解如何定义命令、参数、flag等" href="/zh-Hans/docs/guide" />
+<Card title="指南" description="添加命令、参数和 flag" href="/zh-Hans/docs/guide" />
 
-<Card title="模块" description="探索可组合的模块生态" href="/zh-Hans/docs/modules" />
+<Card title="模块" description="选择扩展和独立库" href="/zh-Hans/docs/modules" />
 
   <Card title="API 参考" description="Core 方法、类型与错误" href="/zh-Hans/docs/api" />
 </Cards>

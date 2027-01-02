@@ -18,12 +18,18 @@ npm install crustjs
   ../../../examples/modules/config.ts#quick-example
 </include>
 
-`defineConfig()` は設定をフラグにバインドします。[`config` コマンド](#the-config-command) を追加するには、`crustjs/config` から `configCommand` をインポートし、`command: configCommand` を渡します。`defineConfig()` は `{ name, user?, project?, both?, format?, files?, command? }` を受け取り、次のものを返します。
+`defineConfig({ name, user?, project?, both?, format?, files? })` は、CLI の動作を組み込まずに設定を定義します。戻り値は次のとおりです。
 
 - `flag(key)`: 設定に対応するフラグ定義。コマンドの `.flags({...})` に渡します。
-- `extension`: ファイルの値をそれらのフラグにバインドします (`.extend(config.extension)`) 。
-- `get(key)`、`list()`、`set(values)`: どこからでも設定を読み込んだり保存したりできます。
-- `jsonSchema()`: JSON 設定ファイルの JSON Schema。
+- `get(key)`、`list()`、`set(values)`: どこからでも設定を読み取り・保存できます。
+- `jsonSchema()`: JSON 形式の config ファイルの JSON Schema。
+
+CLI で設定を使うには、いずれかの拡張機能、または両方をルートかサブコマンドに登録します。
+
+- `configFlags(config)` は、そのサブツリー内で `config.flag(key)` により宣言されたフラグにファイルの値を渡し、[ヘルプのセクション](#help)を追加します。
+- `configCommand(config)` は、登録した場所に [`config` コマンド](#the-config-command)を追加します。
+
+同じ設定を 2 つの CLI で共有し、管理コマンドは片方でのみ公開する、といった使い方もできます。設定を直接読み書きするだけなら、どちらの拡張機能も必要ありません。
 
 ## 値の取得元 [#where-a-value-comes-from]
 
@@ -51,19 +57,21 @@ deploying env-org to us
 
 - `.extend()` の順序に関係なく、ファイルの[保存済みのデフォルト値](/ja/docs/guide/extensions#supply-stored-values)は [`prompts()`](/ja/docs/modules/extensions/prompts) による入力の要求より前に適用されます。
 - それでも必須の設定が見つからない場合、その[エラー](#errors)には対応する変数とファイルが一覧表示されます。
-- この拡張機能がファイルを読み込むのは、未設定の config フラグがある action の場合だけです。`--help` では何も読み込まれません。
+- `configFlags(config)` がファイルを読み込むのは、未設定の config フラグがある action の場合だけです。`--help` では何も読み込まれません。
 
 ## 設定 [#settings]
 
 設定には、文字列・数値・整数・真偽値の[フラグ定義](/ja/docs/api/types#flagdef)を、`schema`、`requires`、`config` を含めずに使います。設定は複数のコマンドで共有されるため、コマンド固有のフラグを必須とすることはできません。また、`"$schema"` は予約済みの名前です。
 
-`config.flag(key)` は、その定義の `config` プロパティにこの config を示すタグを付けて返します。そのため、同じ名前の設定を持つ 2 つの config があっても、それぞれが自分のフラグに値を設定します。フラグの名前はコマンド側で自由に付けられ、2 つのコマンドが別々の設定に同じフラグ名を付けることもできます。
+`config.flag(key)` は、フラグに `name:key` というタグを付けます。config 名や設定キーには `:` を使わないでください。`alpha` + `beta:pager` と `alpha:beta` + `pager` は同じタグになるため、ユーザー専用のフラグにプロジェクトの設定から値が入ってしまうおそれがあります。
+
+フラグ名は設定キーと異なっていてもかまいません。
 
 <include lang="ts">../../../examples/modules/config.ts#flag-name</include>
 
 - フラグの値は、ほかのフラグと同様に設定から型付けされます。`required` と `default` を指定すると `undefined` が除かれ、`choices` はユニオン型になり、`parse` はその戻り値の型になります。
 - 特定のコマンドのフラグだけを変更するには、スプレッド構文を使います。`{ ...config.flag("region"), prompt: "Region" }` とすれば、設定のキーはそのまま保持されます。
-- `config.flag()` から得たフラグを使うコマンドでは、そのパス上で `config.extension` が有効になっている (そのコマンドまたは祖先のコマンドに付けられている) 必要があります。これがないと、ソースから実行した場合も `crust build` でも、`config` キーが `DEFINITION` エラー (`unowned-key`) になります。
+- フラグを提供する **config ごとに**、そのコマンドまたは祖先のコマンドに `configFlags(config)` を付けてください。`config` キーの所有者がいない場合、ソースから実行した場合も `crust build` でも `DEFINITION` (`unowned-key`) が報告されます。別の config のバインディングがあればこのチェックは通りますが、その config のファイルは読み込まれません。たとえば、`configFlags(a)` と `configCommand(b)` だけでは、`b.flag("region")` にファイルからのデフォルト値が適用されないため、`configFlags(b)` を追加してください。
 - どのコマンドもフラグとして受け取らない設定でも、`get()`、`list()`、および `config` コマンドからは読み取られます。
 
 ## グループ [#the-groups]
@@ -78,7 +86,7 @@ deploying env-org to us
 
 - 各設定は、必ず1つのグループだけで宣言してください。`Record<string, ConfigSetting>` ではなくリテラルのキーを使えば、TypeScript が `flag()`、`get()`、`set()` の名前と値をチェックできます。
 - ファイルは、いずれかのグループがそのファイルを指定している場合にのみ存在します。`user` の設定しかない config はプロジェクトのファイルを探さず、`project` の設定しかない config はユーザーのファイルを読み込みません。
-- その設定を書くことが許されていないファイルで見つかった設定は無視され、キーと両方のファイル名を示す警告が表示されます (警告は実行ごとに1回) 。
+- その設定を書くことが許されていないファイルで見つかった設定は無視され、キーと両方のファイル名を示す警告が表示されます。
 
 ### プロジェクトファイルが制限されている理由 [#why-the-project-file-is-limited]
 
@@ -155,11 +163,11 @@ Error: Missing required flag "--org". You can also:
 - `await config.set(values)` はユーザーファイルに保存します。`await config.set(values, { project: true })` は最も近いプロジェクトファイルに保存し、見つからない場合は作業ディレクトリに新規作成します。`parse` の設定には生の文字列を渡し、設定を削除するには `undefined` を渡します。
 - キーと値は、TypeScript によって保存先のファイルごとにチェックされます。実行時には、`set()` は書き込み前に、未知のキーを `VALIDATION` で、無効な値を `PARSE` で拒否します。
 - 保存時には、関係のないキーとファイルモードが維持され、親ディレクトリも必要に応じて作成されます。同じ設定に対する同時呼び出しは直列化され、ストアのロックが使用されます ([並行処理](/ja/docs/modules/store#concurrency)を参照) 。ユーザーファイルがシンボリックリンクの場合、リンク先の拡張子が同じであればシンボリックリンクのまま維持されます。一方、シンボリックリンクのプロジェクトファイルへの保存は拒否されます。
-- `get()` と `list()` は、現在の呼び出しでまだ出力していない場合に限り、ファイルに関する警告を stderr に出力します。
+- `get()` と `list()` は、ファイルに関する警告を stderr に出力します。`configFlags(config)` が有効な場合、各警告は1回の実行につき1度だけ出力されます。それ以外の場合は、`configCommand(config)` をインストールしていても、読み込むたびに警告が出力されることがあります。
 
 ## `config` コマンド [#the-config-command]
 
-`command: configCommand` を使う場合、`.extend(config.extension)` を指定すると、`config get`・`set`・`unset`・`list` が追加されます。
+`.extend(configCommand(config))` を使うと、`config get`・`set`・`unset`・`list` が追加されます。
 
 ```sh
 $ acme config set org acme-corp
@@ -188,8 +196,10 @@ Removed org from /home/me/.config/acme/config.json
 - `--project` は、configに両方のファイルがある場合に `set` と `unset` で指定でき、プロジェクトファイルに書き込みます。このとき `user` 設定は受け付けません。このフラグを指定しない場合、`project` 設定は受け付けられず、フラグ名を示すメッセージが表示されます。ファイルが 1 つだけのconfigでは、そのファイルに保存され、このフラグはありません。
 - `list` は、まず `both` 設定を表示し、次に `user`、最後に `project` を表示します。
 - `get` は、値のない設定では何も出力せず、リストの場合は 1 行に 1 項目ずつ出力します。
-- 型付きの `run()` は `config` のサブコマンドを認識しません。`captureExecute(app, ["config", "list"])` のように、argv 経由で実行してください。
-- `command: configCommand` を指定しない場合、組み込みのコマンドはバンドルに含まれません。`get()`、`list()`、`set()` を使って、コマンドを自分で作成してください。
+- `const outcome = await run(app, ["config", "get"], { args: { key: "region" } })` のように実行すると、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は出力されたテキストを `outcome.result` ではなく `outcome.stdout` に格納します。型付きの値が必要な場合は `await config.get("region")` を使ってください。
+- コマンド名を変更するには `configCommand(config, { commandName: "settings" })` を使います。`run()` のパスの型チェックを保つには、名前をリテラルで指定してください。
+- [`preRun` ゲート](/ja/docs/guide/extensions#hooks)を使う場合は、アタッチする拡張機能を変数に保持しておき (`const manage = configCommand(config)`)、`command.extension === manage.id` かどうかを確認します。id はコマンド名ではなく config 名に基づきます。`configFlags(config)` の id は別のものです。
+- `configCommand(config)` を省略すると、コマンドはバンドルに含まれません。`get()`、`list()`、`set()` を使って、コマンドを自分で作成することもできます。
 
 ## 別のフォルダーで実行する [#run-in-another-folder]
 
@@ -218,7 +228,7 @@ config ファイルの `"$schema"` でこのスキーマを指定すると、エ
 
 ## ヘルプ [#help]
 
-`.extend(config.extension)` を使うと、アタッチ先のコマンドのヘルプ、`--llms` の出力、man ページに「Configuration」セクションが追加され、ファイルと `hidden` でないすべての設定が一覧表示されます。
+`.extend(configFlags(config))` を使うと、アタッチ先のコマンドのヘルプ、`--llms` の出力、man ページに「Configuration」セクションが追加され、ファイルと `hidden` でないすべての設定が一覧表示されます。
 
 ```text
 Configuration:

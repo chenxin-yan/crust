@@ -26,7 +26,7 @@ npm install @crustjs/progress
 
 ### `spinner(options)` [#spinneroptions]
 
-`spinner({ task })` 会 resolve 为该任务的结果。任务失败时会打印 `✗ <message>`，然后以该任务的错误 reject。在[非交互式流](#non-interactive-behavior)上，只会显示最后一行。
+`spinner({ task })` 会 resolve 为该任务的结果。任务失败时会打印 `✗ <message>`，然后 reject。[非交互式流](#non-interactive-behavior)只会显示最后一行。请确保自定义的 `theme` 函数和 `output.write()` 不会抛出异常：重绘时出错可能会导致错误逃逸出任务 promise，或掩盖任务本身的错误。
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 

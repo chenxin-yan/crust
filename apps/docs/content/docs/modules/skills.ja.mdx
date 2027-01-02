@@ -39,7 +39,7 @@ my-cli skills uninstall --skill my-cli --scope global
 my-cli skills repair
 ```
 
-`--scope` には `project` または `global` を指定できます。`--all` を指定した場合、スコープは `--scope`、`defaultScope`、`global` の順に決まります。それ以外の場合、どちらの設定も指定されていなければ、対話型の実行時にプロンプトが表示されます。
+`--scope project` または `--scope global` を選択します。`--scope` と `defaultScope` のどちらも設定されていない場合、`--all` はグローバルスコープを使用し、対話型の実行時にはプロンプトが表示されます。ホームディレクトリでは、Crust はプロジェクトスコープをグローバルとして扱います。
 
 ターミナルがない場合や [`--json`](/ja/docs/modules/extensions/json) を指定した場合、回答されていないプロンプトは[失敗します](/ja/docs/modules/prompts#non-interactive-environments)。プロンプトをスキップするには、`--all` を使用するか、次のフラグを指定します。
 
@@ -52,7 +52,7 @@ my-cli skills repair
 ### インストール、アンインストール、修復 [#install-uninstall-and-repair]
 
 - **Install** は共有フォルダーをリンクしてから、選択したエージェントをリンクします。リンクを削除することはありません。
-- **Uninstall** は、選択したスキルの共有リンクと、所有しているすべてのエージェントリンクを削除します。プロンプトにはリンク済みのスキルが一覧表示され、初期状態では何も選択されていません。`--all` または `--skill` を指定すると、このプロンプトを省略できます。
+- **Uninstall** は、選択した各スキルについて、共有リンクと、現在のパスにある所有しているエージェントリンクを削除します。プロンプトにはリンク済みのスキルが一覧表示され、初期状態では何も選択されていません。`--all` または `--skill` を指定すると、このプロンプトを省略できます。
 - **Repair** は共有リンクの参照先をこのコピーに切り替えてから、所有しているエージェントリンクを修復します。プロンプトでスコープを尋ねるのは、`--scope` と `defaultScope` のどちらも設定されていない場合だけです。
 
 対話型のインストールでは、スキルが複数ある場合、どれをインストールするかを尋ねます。[検出されたエージェント](#supported-agents)と、すでにパッケージ済みのスキルを持つエージェントが一覧表示されますが、表示されるのは独自のリンクが必要なものだけです。該当するエージェントがなければ、この質問は省略されます。`--all` を指定すると、対象となるすべてのエージェントが選択されます。
@@ -84,7 +84,7 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 `.agents/skills` 内の共有リンクは、パッケージ化されたスキルを指します。エージェントは、そのフォルダーを直接読み込むか、そこへのリンクを使います。Crust が共有リンクを作成できない場合、そのスキルとスコープのエージェントリンクは作成されません。
 
-`npx skills` と同様に、プロジェクトのリンクは相対パス、グローバルのリンクは絶対パスです。
+プロジェクトのリンクは相対パス、グローバルのリンクは絶対パスです。
 
 [ランタイムパッケージ](/ja/docs/guide/build-and-distribution#choose-an-artifact-to-ship)の場合、そのパッケージが実行中の CLI に解決されるときは、プロジェクトのリンクはアップグレード後も `node_modules/<package>/skills/<name>` をたどります。それ以外の場合、Crust は CLI 自身の成果物のパスを使います。
 
@@ -108,27 +108,16 @@ Crust は、リンク先のテキストが `skills/<name>` で終わるリンク
 
 ## 対応エージェント [#supported-agents]
 
-| 例                    | リンクの動作                                         |
-| --------------------- | ---------------------------------------------------- |
-| `codex`、`pi`         | 両方のスコープで共有ディレクトリを読み込む           |
-| `claude-code`         | 個別のリンクが必要                                   |
-| `cursor`、`goose`     | プロジェクトスコープでのみ共有ディレクトリを使用する |
-| `eve`、`promptscript` | プロジェクト専用。グローバルスコープはエラー         |
+`--agent` の ID とパスは、[アップストリームのスキルレジストリ](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)で確認してください。Crust では、すべてのプラットフォームで POSIX パスのスナップショットを使用しています。インストール済みのバージョンでの正確な ID は、`crustjs/skills` の `AgentTarget` 型で確認できます。
 
-Goose が共有フォルダーを使うようになる前に Goose のプロジェクトスキルをインストールしていた場合、`skills uninstall` を実行しても古いリンクが残ることがあります。プロジェクトのルートで `readlink .goose/skills/my-cli` を実行して確認してください。リンク先が `../../.agents/skills/my-cli` の場合は、`unlink .goose/skills/my-cli` で古いリンクだけを削除します。`my-cli` はスキル名に置き換えてください。他のターゲットや実体のディレクトリには手を加えないでください。
+グローバルなスキルディレクトリを持たないエージェントには、`--scope project` を指定してください。
 
-追加エージェントは、そのグローバルスキルディレクトリを含むフォルダー (`~/.claude/skills` に対する `~/.claude` など) が存在する場合に検出されます。ただし、プロジェクトフォルダー、ホームディレクトリ自体、共有の `~/.agents` は対象外です。
-
-対応する ID、パス、および `CLAUDE_CONFIG_DIR` などの上書き設定については、[エージェントディレクトリ一覧](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts)を参照してください。すべてのプラットフォームで、記載された POSIX ディレクトリが使用されます。
-
-検出は上書き後のパスに対して行われます。空の上書き値は無視されます。それ以外の値は前後の空白が除去され、相対パスは作業ディレクトリを基準に解決されます。
-
-作業ディレクトリがホームディレクトリの場合、プロジェクトスコープはグローバルスコープとして扱われます。結果オブジェクトには、実際に適用されたスコープが含まれます。
+`getUniversalAgents()` は、どちらのスコープでも共有フォルダーを読み込むエージェントの一覧を返します。`detectInstalledAgents()` は、それ以外の各エージェントについて、グローバルなスキルディレクトリの親ディレクトリを確認します。ただし、ホームディレクトリと `~/.agents` は対象外です。プロジェクト内はスキャンしません。
 
 ## 低レベルのリンク操作 [#low-level-link-operations]
 
 ```ts
-await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+await installSkill({ sourceDir, agents: ["claude-code"], scope: "global" });
 const status = await getSkillStatus({ name: "my-cli", sourceDir });
 await uninstallSkill({ name: "my-cli" });
 ```
@@ -159,8 +148,6 @@ await uninstallSkill({ name: "my-cli" });
   name="UninstallSkillOptions"
 />
 
-`detectInstalledAgents()` と `getUniversalAgents()` を使うと、エージェントのカタログを参照できます。エクスポートされているすべての型は、[モジュールのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts)で確認できます。
-
 ## パッケージ化された スキル のワークフロー [#packaged-skills-workflow]
 
 `crust build` 以外でファイルを生成するには、[クイック例](#quick-example) の `app` を `writeSkills()` に渡します。その `skills` サブコマンドも出力に含まれます。**専用の出力ディレクトリを使用してください:** 呼び出すたびにディレクトリが置き換えられます。
@@ -176,6 +163,8 @@ await uninstallSkill({ name: "my-cli" });
 - JSON Schema に変換できる [`.result()`](/ja/docs/api/crust#resultschema) スキーマを持つ実行可能なコマンドには、`Output` セクションが追加され、`$schema` キーを除いたその JSON Schema が 1 行で記載されます。
 
 ### 生成されるファイル名 [#generated-file-names]
+
+コマンド名は小文字にしてください。ルーティングでは大文字と小文字が区別されますが、生成される手順では呼び出しも小文字に変換されるため、`app Sub` は `app sub` になります。
 
 コマンドのファイル名は前後の空白が除去され、小文字に変換されます。各コマンドは `<name>.md` として出力され、ネストされた各グループには `<name>` ディレクトリが作成されます。名前がファイルシステム間で移植性を持たない場合や、小文字化と Unicode 正規化の後に名前が衝突する場合は、出力を置き換える前に生成が失敗します。
 

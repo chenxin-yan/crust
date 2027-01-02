@@ -15,6 +15,7 @@ description: crustjs がエクスポートしている公開メソッド、型�
 | [`defineArg(name, definition)`](/ja/docs/api/types#defineflag-and-definearg)   | 名前付きの位置引数を定義する                                                                                                                                                             |
 | [`defineFlag(definition)`](/ja/docs/api/types#defineflag-and-definearg)        | 型を広げずに再利用可能なフラグを定義する                                                                                                                                                 |
 | [`declareResult<T>(jsonSchema?)`](/ja/docs/api/crust#declareresulttjsonschema) | ランタイム検証を行わずに、結果の型と任意の JSON Schema を宣言する                                                                                                                        |
+| [`defineDiagnostic(code, make)`](/ja/docs/api/crust#definediagnosticcode-make) | `report` で送信する型付きの通知または警告を定義する                                                                                                                                      |
 | [`defineContext(name)`](/ja/docs/api/types#contextbuilder)                     | Context とそのセットアップ関数を定義する                                                                                                                                                 |
 | [`defineExtension(id, options?)`](/ja/docs/api/types#extensionbuilder)         | 拡張機能を定義する (デフォルトではサブツリーに適用。エントリ専用の動作や[ルートメタデータ](/ja/docs/guide/extensions#required-root-metadata)を使う場合は `{ scope: "root" }` を指定する) |
 
@@ -41,6 +42,7 @@ description: crustjs がエクスポートしている公開メソッド、型�
 
 | エクスポート                                                                      | 用途                                                                         |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| [`defineError(code, make)`](/ja/docs/api/errors#defineerrorcode-make)             | 型付きの引数と公開用の詳細情報を持つアプリケーションエラーを定義します       |
 | [`CrustError`](/ja/docs/api/errors)                                               | 安定したエラーコードと型付きの詳細情報を持つフレームワークエラーを報告します |
 | [`unknownCommand(command, name)`](/ja/docs/api/errors#unknowncommandcommand-name) | action が処理できない単語に対して `COMMAND_NOT_FOUND` エラーを作成します     |
 | [`errorDetails`](/ja/docs/api/errors#errordetails)                                | 構造化されたエラーの詳細情報を `json()` などのレンダラーに公開します         |

@@ -12,7 +12,7 @@ npm install @crustjs/auth
 
 Bun usa `Bun.secrets`. Para usar el llavero del sistema operativo en Node.js, instala `@napi-rs/keyring` como dependencia. Si usas un paquete para entorno de ejecución de Node.js, inclúyelo también en [`crust.external`](/es/docs/guide/build-and-distribution#keep-dependencies-external). Los [binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries) no admiten complementos nativos.
 
-Sin un llavero, los nuevos inicios de sesión pueden guardarse **en texto sin cifrar**. Establece `strict: true` para exigir el cifrado o usa `onWarning` para avisar a los usuarios. Consulta [Cifrado y el llavero del sistema operativo](#encryption-and-the-os-keyring).
+Sin un llavero, los nuevos inicios de sesión pueden guardarse **en texto sin cifrar**. Establece `strict: true` para exigir que las escrituras se cifren o usa `onWarning` para avisar a los usuarios. Consulta [Cifrado y el llavero del sistema operativo](#encryption-and-the-os-keyring).
 
 ## Ejemplo rápido [#quick-example]
 
@@ -30,13 +30,17 @@ En un escritorio interactivo, `login()` llama a `onUrl` para iniciar sesión en 
 
 - Declara `apiOrigins` en el código, nunca a partir del entorno; con `baseUrl`, tanto los tokens almacenados como los de `env` solo se devuelven para esos orígenes. `resource` (RFC 8707) se envía en el inicio de sesión y en la actualización, y nunca se deriva de `apiOrigins`.
 - Cuando `env` está definido y no está vacío, `token()` devuelve directamente su valor sin espacios iniciales ni finales, sin almacenarlo, actualizarlo ni revocarlo (aunque sigue comprobando `baseUrl` frente a `apiOrigins`).
-- `credentials.json` se encuentra en el [directorio de estado](/es/docs/modules/store#storage-paths) de la aplicación. Con `strict: true`, si el llavero no está disponible, se produce un error `CredentialKeyError`.
+- `credentials.json` se encuentra en el [directorio de estado](/es/docs/modules/store#storage-paths) de la aplicación. Con `strict: true`, cualquier escritura que fuera a almacenar tokens en texto sin cifrar falla con `CredentialKeyError`. Los tokens ya guardados en texto sin cifrar se pueden seguir leyendo.
 
 <include lang="ts">../../../examples/modules/auth.ts#storage</include>
 
 ### Inicio de sesión [#signing-in]
 
-`auth.login(options)` descubre el servidor (almacenado en caché por proceso), ejecuta el flujo de navegador o de dispositivo y guarda los tokens. Con `flow: "auto"` (el valor predeterminado), elige un flujo según [Elegir un inicio de sesión](#choosing-a-login) y lanza `LoginRequiresInteractionError` cuando el resultado es `"refuse"`. Si un cierre de sesión u otro inicio de sesión se confirma mientras este espera, el inicio de sesión falla con `StaleCommitError` y no guarda nada.
+`auth.login(options)` descubre el servidor, ejecuta el flujo de navegador o de dispositivo y guarda los tokens. El descubrimiento se almacena en caché por proceso. El valor predeterminado [`flow: "auto"`](#choosing-a-login) lanza `LoginRequiresInteractionError` cuando el resultado es `"refuse"`.
+
+Tras el descubrimiento, `auth.login()` registra el estado del perfil. Si otro inicio de sesión o cierre de sesión se confirma para ese perfil antes de que este inicio de sesión guarde sus tokens, el inicio de sesión falla con `StaleCommitError`. Cerrar sesión durante el descubrimiento puede no detener un inicio de sesión pendiente.
+
+Si se abre un segundo inicio de sesión para la misma credencial en un mismo proceso mientras el primero sigue abierto, se lanza `LoginInProgressError`.
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
 
@@ -315,6 +319,8 @@ Los errores nunca incluyen `error_description` ni `error_uri` del servidor, cuer
 
 ## Cancelación [#cancellation]
 
-- **Compatibilidad con señales:** Todos los métodos asíncronos que realizan E/S de red o de archivos aceptan `{ signal }` (excepto `status()` y `profiles.list()`, que no reciben argumentos) y se rechazan con `AbortError` cuando se cancelan. Propaga el `ctx.signal` de un comando de Crust.
-- **Antes y después de la primera escritura:** Las mutaciones se pueden cancelar hasta su primera escritura, incluso mientras esperan un bloqueo. Una vez que comienza una escritura (una marca de actualización, la confirmación de un inicio de sesión, la eliminación de un cierre de sesión o un restablecimiento), se ejecuta hasta el final.
-- **Cancelar `logout()`:** Cancelar después de la eliminación local solo anula la revocación remota y notifica `remote: "unknown"`.
+Pasa la [`signal` de la acción](/es/docs/guide/login) a llamadas como `auth.token({ signal })`. `status()` y `profiles.list()` no admiten argumentos.
+
+- Una lectura pendiente puede seguir devolviendo un token en caché después de la cancelación. Comprueba `signal.throwIfAborted()` antes de usarlo.
+- Puedes cancelar mientras esperas un bloqueo. Una vez que comienza una escritura (marca de actualización, confirmación del inicio de sesión, eliminación en el cierre de sesión o restablecimiento), se ejecuta hasta el final.
+- Si abortas `logout()` después de la eliminación local, solo se cancela la revocación remota y se informa `remote: "unknown"`.

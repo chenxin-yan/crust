@@ -7,9 +7,9 @@ Las acciones, las preparaciones del contexto y los hooks de las extensiones reci
 
 Escribe los datos en la salida estándar y los diagnósticos en stderr, de modo que una pipe reciba solo los datos. Una pipe no pide JSON: usa `app --json | jq` con la [extensión JSON](/es/docs/modules/extensions/json).
 
-Escribe la salida directa con `stdout()`. Si el resultado lo necesitan tanto personas como scripts, devuelve los datos y dales formato en [`.print()`](/es/docs/api/crust#printprinter). `--json` omite el printer.
+Escribe la salida directa con `stdout()`. Si el resultado lo necesitan tanto personas como scripts, [devuelve los datos y dales formato con `.print()`](/es/docs/guide/results-and-output).
 
-Envía los diagnósticos a `stderr()` o a un [registrador](/es/docs/modules/log). Para tareas largas, usa [indicadores de progreso](/es/docs/modules/progress).
+Usa `stderr()` o un [indicador de progreso](/es/docs/modules/progress) para mostrar el estado en tiempo real. Usa [diagnósticos estructurados](#report-advice) para dar consejos que quien hace la llamada pueda poner en práctica. Un [registrador](/es/docs/modules/log) controla sus propios niveles y destinos; Crust no copia los registros en los diagnósticos.
 
 ## Escribir la salida [#write-output]
 
@@ -18,6 +18,20 @@ Envía los diagnósticos a `stderr()` o a un [registrador](/es/docs/modules/log)
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
 `stderr(text)` y `stderr.write(chunk)` funcionan igual. Fuera de Windows, cuando desaparece el lector de stdout (como en `app | head -1`), la siguiente escritura cancela la ejecución con el código de salida 141; cualquier otro fallo de escritura en stdout termina con el código 1. Consulta [Cancelación](/es/docs/guide/error-handling#cancellation).
+
+## Avisos con report [#report-advice]
+
+Devuelve los datos que necesita un programa, por ejemplo, si una página está completa. Usa `report()` para explicar un límite sin alterar el resultado:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#report</include>
+
+`report` proviene del argumento externo de la acción, junto con `stderr`, y no de la bolsa de dependencias `ctx`. También funciona en la preparación del contexto y en los hooks de extensión que tienen I/O. De forma predeterminada, el mensaje se envía a stderr. Con [`--json`](/es/docs/modules/extensions/json#behavior), stderr recibe un registro de diagnóstico. En ningún caso cambian el resultado ni el código de salida.
+
+Con [`run()`](/es/docs/api/crust#runapp-path-input-options), puedes leer los registros directamente. El método `.is()` de la definición acota el tipo de los detalles, así que `limits` es un `number[]` que contiene `2`:
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#inspect</include>
+
+Publica solo mensajes y [detalles](/es/docs/api/crust#definediagnosticcode-make) seguros. Nunca incluyas credenciales, líneas de comandos sin procesar ni causas de errores.
 
 ## Consultar el terminal [#ask-about-the-terminal]
 

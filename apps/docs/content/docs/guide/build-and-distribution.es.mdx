@@ -10,7 +10,7 @@ description: Configura, compila, prueba y publica tu CLI.
 
 Los ejemplos siguientes usan el comando `my-cli` de [Inicio rápido](/es/docs/quick-start).
 
-**Compilar no te obliga a usar npm.** [`crust publish`](#publish-with-crust-publish) se encarga de npm; [otros canales](#custom-distribution), como las descargas de las versiones publicadas, Homebrew o Scoop, usan directamente los binarios compilados. Para ejecutar un binario directamente no hace falta Node.js ni Bun; solo el lanzador de npm generado necesita Node.js.
+Usa [`crust publish`](#publish-with-crust-publish) para npm o [distribuye los binarios directamente](#custom-distribution) mediante versiones publicadas, Homebrew o Scoop. El lanzador de npm necesita Node.js. El binario en sí no necesita Node.js ni Bun.
 
 ## Configura `package.json` [#set-up-packagejson]
 
@@ -280,7 +280,7 @@ Solo el trabajo `publish` usa el entorno `npm` e `id-token: write`. Se ejecuta t
 
 Usa un nombre de paquete que te pertenezca y una versión nueva. Si es un paquete público con ámbito (scoped), añade `"publishConfig": { "access": "public" }` a `package.json` antes de compilar.
 
-El script `release` generado publica **sin volver a compilar**. Primero prepara la revisión actual con `npm run build` si es un paquete para entorno de ejecución, con `npm run build:release` si es una versión con compilación cruzada o con `crust combine` si usas runners separados. Si la preparación falla, detente: es posible que la preparación anterior siga ahí.
+El script `release` generado publica **sin volver a compilar**. Primero prepara la revisión actual en el área de preparación con `npm run build` si es un paquete para entorno de ejecución, con `npm run build:release` si es una versión con compilación cruzada o con `crust combine` si usas runners separados. Si la preparación falla, detente: es posible que el área de preparación anterior siga ahí.
 
 ```sh
 npm run release -- --dry-run
@@ -290,7 +290,7 @@ npm login
 npm run release
 ```
 
-- `--dry-run` valida los metadatos preparados y muestra el plan sin conectarse a npm.
+- `--dry-run` comprueba el área de preparación y muestra el plan. Omite `npm view` y `npm publish`. Consulta la [vista previa sin conexión](/es/docs/modules/crust#crust-publish-options).
 - Los paquetes de plataforma se publican antes que el paquete raíz, y al volver a ejecutar el comando se omiten las versiones ya publicadas, así que las publicaciones fallidas se reanudan de forma segura.
 - Una publicación real no se inicia mientras la configuración `dry-run` propia de npm esté activada (`npm_config_dry_run` o `dry-run` en un `.npmrc`); desactívala o pasa `--dry-run`.
 - Publica los destinos de Linux y macOS desde Linux o macOS para que los permisos de ejecución se conserven en el tarball.

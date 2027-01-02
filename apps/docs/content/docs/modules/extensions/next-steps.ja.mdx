@@ -10,7 +10,7 @@ description: コマンドの成功時や失敗時に、次に実行するコマ�
 </include>
 
 ```sh
-$ my-cli deploy prod
+$ MY_CLI_TOKEN=example my-cli deploy prod
 Deployed to prod
 Next steps:
   Follow the logs:
@@ -45,11 +45,14 @@ Next steps:
 
 ## 動作 [#behavior]
 
-呼び出しが完了または失敗した後、`nextSteps()` は `Next steps:` ブロックをプレーンテキストとして stderr に出力します。[`json()`](/ja/docs/modules/extensions/json) を使用している場合も同様です。
+呼び出しが完了または失敗した後、`nextSteps()` は、表示できるステップが1つ以上ある場合に限り、`NEXT_STEPS` 通知を1件報告します。デフォルトでは、`Next steps:` ブロックを stderr に出力します。[`--json`](/ja/docs/modules/extensions/json) を指定すると、stderr には診断レコードが1件出力されます。その `details.steps` には、表示された各 `command` 文字列と省略可能な `description` が表示順に格納されます。
 
-- 失敗時は、まず `onError` のステップが出力され、続いて アクション が失敗前に追加したステップが出力されます。`execute()` では、このブロックはエラーメッセージの後に出力されます。
-- ステップがない場合や、フラグ ハンドラーまたは `noAction` フックが呼び出しを処理した場合は、何も出力されません。
-- [`run()`](/ja/docs/api/crust#runapp-path-input-options) で実行した場合、このブロックは `outcome.stderr` に取り込まれます。
+提案するコマンドは、公開しても問題のないものに限定してください。Crust は呼び出し時の argv を付加しませんが、ステップに渡した値はそのコマンドラインにそのまま表示されます。
+
+- 失敗時には、まず `onError` のステップが表示され、続いて action が失敗する前に追加したステップが表示されます。`execute()` では、このブロックはエラーメッセージの後に表示されます。
+- すべてのステップが[スキップ](#skipped-steps)された場合、stderr には `nextSteps():` の注記のみが表示され、`NEXT_STEPS` レコードは出力されません。
+- ステップがない場合や、フラグのハンドラーまたは `noAction` フックが呼び出しを処理した場合は、何も出力されません。
+- [`run()`](/ja/docs/api/crust#runapp-path-input-options) では、通知は `outcome.diagnostics` に、そのレンダリング結果は `outcome.stderr` に格納されます。
 
 ### コマンドライン [#command-lines]
 
@@ -57,7 +60,7 @@ Next steps:
 
 ### スキップされるステップ [#skipped-steps]
 
-各定義は、`nextSteps()` がアタッチされたサブツリー内で同一性 (`commandPathOf`) に基づいて検索され、絶対コマンドラインとして出力されます。[`.as()`](/ja/docs/api/crust#definecommandname-meta) で作成したコピーは別の定義として扱われ、そのサブツリー内に複数回追加された定義については最も浅いパスが出力されます。そのサブツリー外の定義、表現できない入力、例外をスローする `onError` はいずれもスキップされ、stderr に `nextSteps():` の注記が出力されます。この場合でも、呼び出しの終了コードや結果には影響しません。
+各定義は、`nextSteps()` がアタッチされたサブツリー内で同一性 (`commandPathOf`) に基づいて検索され、絶対コマンドラインとして出力されます。[`.as()`](/ja/docs/api/crust#definecommandname-meta) で作成したコピーは別の定義として扱われ、そのサブツリー内に複数回追加された定義については最も浅いパスが出力されます。そのサブツリー外の定義、表現できない入力、例外をスローする `onError` はいずれもスキップされ、stderr に `nextSteps():` の注記が出力されます。この場合でも、呼び出しの終了コードや結果には影響しません。注記の書き込みに失敗した場合でも、`run()` は有効なステップを `outcome.diagnostics` に記録します。
 
 ## 制限事項 [#limitations]
 

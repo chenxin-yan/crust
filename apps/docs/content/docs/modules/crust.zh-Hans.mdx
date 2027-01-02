@@ -2,24 +2,26 @@
 title: "Crust CLI"
 ---
 
-`@crustjs/cli` 提供 `crust` CLI 及其 [`build()`](#programmatic-api) 库。[构建与分发指南](/zh-Hans/docs/guide/build-and-distribution)会带你逐步了解整个工作流程，本页则是参考文档。
+使用 `crust` [构建并发布你的 CLI](/zh-Hans/docs/guide/build-and-distribution)，或在 TypeScript 中调用 [`build()`](#programmatic-api)。
 
 ## 安装 [#install]
 
-`@crustjs/cli` 需要 `crustjs` 作为对等依赖 (peer dependency) 。请将框架安装为应用依赖，将构建工具安装为开发依赖：
+安装 `crustjs` (必需的对等依赖) 以及构建工具：
 
 ```npm
 npm install crustjs
 npm install -D @crustjs/cli typescript
 ```
 
-以下要求针对的是构建机器，而非运行你所生成二进制文件的用户：
+`crust` 需在 Node.js 24+ 上运行。请在本地和 CI 环境中安装以下工具：
 
-- **运行时：** `@crustjs/cli` 以单个 Node.js 包的形式发布。`crust` 需要 Node.js 24+，不会安装平台二进制文件，也不会捆绑 Bun。
-- **`PATH` 中的 Bun：** 无论构建哪个目标平台 (包括 Node.js) ，`crust build` 和 [`build()`](#programmatic-api) 都要求 `PATH` 中有 [Bun](https://bun.com/docs/installation) 1.4+ (本地和每个 CI 构建任务均需满足) 。AOT 和裁剪需要 Bun 1.5+。
-- **合并与发布：** `crust combine` 和 `crust publish` 不需要 Bun。发布时使用 `PATH` 中的 `npm`。
-- **[Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)：** 请确保 `PATH` 中有 Node.js 26+，并按 `crust build` 要求的确切版本将 `tsdown` 和 `@tsdown/exe` 安装为开发依赖。CLI 不会自动安装它们。如果升级 CLI 后提示版本不匹配，请同时更新这两个包。
-- **TypeScript：** `crust build` 会通过 `tsc --noEmit` 调用项目自身的 TypeScript (5.9+) 。如果缺少 `typescript` 或根目录下没有 `tsconfig.json`，构建将会失败，除非传入 `--no-typecheck`。
+| 任务                                                                             | 额外要求                                                                                                        |
+| -------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `crust build` 或 [`build()`](#programmatic-api)，**包括 Node.js 目标平台**       | `PATH` 中可用的 [Bun](https://bun.com/docs/installation) 1.4+ (使用 AOT 或裁剪功能需要 1.5+)                    |
+| 类型检查 (默认开启)                                                              | TypeScript 5.9+，以及供 `tsc --noEmit` 使用的根目录 `tsconfig.json`。可通过 `--no-typecheck` 跳过。             |
+| [Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries) | `PATH` 中可用的 Node.js 26+。将 `tsdown` 和 `@tsdown/exe` 一并安装为开发依赖，版本须与 CLI 要求的版本完全一致。 |
+| `crust combine`                                                                  | 无                                                                                                              |
+| `crust publish`                                                                  | `PATH` 中可用的 `npm`                                                                                           |
 
 ## 快速示例 [#quick-example]
 
@@ -87,9 +89,10 @@ crust publish --dry-run
 
 `crust publish` 使用 `PATH` 中的 `npm` 发布暂存的包 (包括在 CI 中进行[可信发布](https://docs.npmjs.com/trusted-publishers)) ：
 
-- **暂存内容验证：** 检查 `.crust/manifest.json` 是否存在且与 `package.json` 一致 (包括 `name`、`version`、已设置的 `crust.artifact`，以及二进制文件的完整 `crust.targets`；二进制文件必须设置 `crust.targets`) 。如果暂存内容缺失、过期或不完整，命令会在上传前失败。
-- **上传前安全检查：** 拒绝无效或重复的包、缺失的文件、位于其包外的路径，以及开启了 npm 自身 `dry-run` 设置的情况 (请取消该设置，或改用 `crust publish --dry-run` 预览) 。
-- **可恢复的发布：** 用 `npm view` 检查 `name@version`，仅在该版本不存在时才运行 `npm publish`。已发布的版本会被跳过，且不会重新打标签，因此重新运行即可安全地从中断处继续。`--dry-run` 全程离线。
+- **暂存内容检查：** `.crust/manifest.json` 必须与项目的 `name`、`version`、`crust.artifact` (如已设置) 以及完整的 `crust.targets` (二进制文件必需) 一致。Crust 会检查包路径、启动器和二进制文件。转移暂存内容后，请另行核对导出的文件和 man 手册页。
+- **预览：** `--dry-run` 会跳过 npm 命令。如需在已安装 `crust` 的情况下离线预览，请运行 `CRUST_TELEMETRY=0 NO_UPDATE_NOTIFIER=1 crust publish --dry-run`。
+- **断点续传：** Crust 用 `npm view` 检查 `name@version`，只发布尚不存在的版本，且绝不会为已有版本重新打标签。发布前请取消 npm 自身的 `dry-run` 设置。
+- **取消：** 中断 CLI 不一定能阻止后续上传。重试前请先检查 registry。
 - **终端与输出：** 当 stdin 是 TTY 时，npm 会保留终端控制权，以便完成浏览器或 OTP 认证，并将输出写入 stderr。stdout 只包含 `crust publish` 自身的输出行，使用 `--json` 时则不输出任何内容。
 - **访问权限与凭据：** npm 会从每个暂存的 `package.json` (复制自你的项目) 中读取 `publishConfig.access`。带作用域的公开包需要设置 `"publishConfig": { "access": "public" }`。有关凭据，请参阅[从 CI 发布](/zh-Hans/docs/guide/build-and-distribution#publishing-from-ci)。
 
@@ -347,7 +350,9 @@ npx @crustjs/cli telemetry disable
 
 - **构建、合并与发布：** 命令、版本、平台、运行时、CI 状态、构建设置、性能、输出大小和结果。失败时会包含失败所在的暂存内容。如果 Crust 自身出现意外错误，我们还可能上报诊断代码、错误类型以及错误在 Crust 代码中的位置。
 - **项目创建：** 仅在成功搭建项目骨架时上报，且只包含工具版本和 CI 状态。
-- **月度活跃情况：** 在非 CI 环境下，两个工具共用一个本地月份标记，每个 UTC 月份内每个活跃安装只计数一次，且不会发送安装 ID。
+- **月度活跃情况：** 在非 CI 环境下，每个 UTC 月份中第一个上报活跃情况的 `crust build`、`crust combine` 或 `crust publish` 命令会发送 CLI 版本，但不附带安装 ID。本地标记可防止重复上报。`create-crust` 不计入 CLI 活跃情况。
+
+只有当第一个堆栈帧指向已安装 CLI 中可识别的函数时，Crust 才会上报内部异常。上报范围涵盖 Node.js 和 Bun 上的 `TypeError`、`ReferenceError` 和 `RangeError`。普通的构建失败 (例如类型检查未通过) 不属于内部异常。
 
 事件最多保留一年，且不使用持久化的用户 ID。我们会使用 IP 地址进行速率限制，但不会将其与事件一同存储。上报内容不包括原始参数、路径、项目名称、源代码、环境变量值、错误消息以及完整的堆栈跟踪。
 

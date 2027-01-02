@@ -7,6 +7,8 @@ Context 通过 `ctx` 为你的命令提供依赖项，例如 API 客户端或数
 
 如果多个命令共用同一个服务、需要管理初始化或清理工作，或者测试时需要替换依赖，就可以使用 Context。对于无状态的辅助工具，直接导入即可。
 
+在 `.action(({ args, ctx, stderr }) => …)` 中，整个参数对象就是 **action 上下文**，其中只有 `ctx` 才是通过 `.use()` 声明的依赖项集合。[扩展钩子](/zh-Hans/docs/guide/extensions#hooks)会接收自己的上下文：其中的 `ctx` 包含的是该扩展所用的依赖项，而非 action 的依赖项。
+
 ## 定义与提供 [#define-and-provide]
 
 先用 `defineContext()` 开始定义，再以 `.setup()` 完成定义，然后通过 `.provide()` 提供一个实例，用 `.use()` 声明命令会读取它，并在 action 中 await 获取其值：

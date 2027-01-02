@@ -38,7 +38,7 @@ npm install @crustjs/create
 
 ## 原样复制的文件 [#copied-files]
 
-该目录会被原样复制，包括每个文件的字节内容和权限位。其中的内容不会被读取或替换，因此可以存放二进制文件、可执行脚本以及任意语法的文件。
+`copy` 会保留文件的字节内容和权限位，不会解析其中的内容。适用于二进制文件和可执行脚本。
 
 ```text
 templates/base/_gitignore   -> my-project/.gitignore
@@ -52,7 +52,7 @@ templates/base/__tests__/   -> my-project/__tests__/
 
 ## 通过代码写入的文件 [#files-written-from-code]
 
-取决于用户回答的文件通过代码写入：`write` 将新项目中的路径映射到对应的文本内容。生成每个文件的代码都会经过 TypeScript 检查。
+对于取决于用户回答的文件，请使用 `write`：
 
 <include lang="ts" meta="title=&#x22;src/index.ts&#x22;">
   ../../../examples/modules/create-files.ts
@@ -78,12 +78,13 @@ templates/base/__tests__/   -> my-project/__tests__/
 | `"replace"`      | 删除除 `.git` 以外的所有内容，然后写入     |
 
 - **空目录判断与 `"overwrite"`：** 仅包含 `.git` 的目标目录视为空目录，因此先执行 `git init` 再生成脚手架时，无需设置 `conflict`。其他任何 `conflict` 值都会抛出错误。`"overwrite"` 会就地写入冲突文件，因此每个文件都必须是仅有一个链接的普通文件 (硬链接、FIFO 和设备文件都会导致抛出错误) 。
-- **写入前校验：** 所有检查都会在删除或写入任何内容之前完成，即使设置了 `dryRun: true` 也是如此。检查内容包括：源文件是否可读、是否位于 `dest` 内且不在 `.git` 中、是否存在不区分大小写的冲突，以及冲突规则 (`"replace"` 还会拒绝相互重叠的 `copy`/`dest` 路径以及文件系统根目录) 。
+- **检查：** 写入之前，`scaffold()` 会检查源文件是否可读、路径是否越界、是否存在不区分大小写的冲突，以及是否符合冲突规则。`dryRun: true` 会执行相同的检查，但不会写入。`"replace"` 会拒绝相互重叠的 `copy`/`dest` 路径以及文件系统根目录。
 - **符号链接：** 解析到 `dest` 之外、指向不存在的目标或指向 `.git` 内部的符号链接都会被拒绝 (`dest` 本身可以是符号链接) 。
 
 <Callout type="warn">
-  这些路径检查与文件系统写入并非原子操作。请确保所用目标目录中的各级目录不会被不受信任的进程
-  同时修改。
+  请使用全新的目标目录，并确保不受信任的进程无法同时修改它。即使预览成功，`"replace"`
+  仍可能先删除文件， 之后才因某个包含 NUL 的嵌套路径而失败。使用 `"overwrite"`
+  时，两个路径可能通过符号链接解析到同一个文件。
 </Callout>
 
 ## `runSteps(steps, cwd, options?)` [#runstepssteps-cwd-options]
@@ -102,7 +103,7 @@ await runSteps(
 - **进程失败：** 步骤命令失败时会抛出一个带有子进程 `exitCode` 的 `Error` (若因信号结束则为 `null`) ；当该值为 `1` 到 `255` 之间的整数时，它将设置 [CLI 的退出状态](/zh-Hans/docs/guide/error-handling#exit-status)。若 `PATH` 中找不到包管理器或 `git`，则会抛出一个不带 `exitCode` 的普通 `Error`。
 - **路径：** 相对路径形式的 `cwd` 基于进程的工作目录解析，而 `command` 步骤的相对 `cwd` 则基于 `runSteps()` 的 `cwd` 解析。
 - **输出路由：** `install` 和 `command` 子进程会输出到标准错误，以保持 stdout 干净 (例如使用 `--json` 时) 。在 Crust 命令中，请将 action 的 `stderr` 作为 `options.stderr` 传入，用于输出非致命警告。
-- **取消：** `options.signal` 默认为环境终端信号 (在 Crust 命令中即为本次调用的 `signal`) 。中止时，`install`、`git-init` 和 `command` 会终止各自的子进程，以 `signal.reason` 拒绝，并跳过其余步骤 (`open-editor` 一旦启动便不再监听该信号) 。
+- **取消：** `options.signal` 默认为环境终端信号 (在 Crust 命令中即为本次调用的 `signal`) 。中止时，`install`、`git-init` 和 `command` 会终止各自的直接子进程，以 `signal.reason` 拒绝，并跳过其余步骤。shell 的后代进程可能仍会继续运行。`open-editor` 一旦启动便会忽略取消操作。
 
 <auto-type-table path="../../../../../packages/create/src/types.ts" name="RunStepsOptions" />
 

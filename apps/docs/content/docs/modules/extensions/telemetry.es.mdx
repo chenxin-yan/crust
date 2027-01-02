@@ -15,7 +15,7 @@ Con `ACME_TELEMETRY=1`, `acme deploy` envía este evento a `send` cuando el coma
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-Esta extensión solo se puede usar en la raíz (`{ scope: "root" }`), no tiene transporte propio ni modo predeterminado: tu función `send` entrega el evento y tú eliges entre `"opt-in"` u `"opt-out"`. La extensión no muestra nada fuera de su propio comando. Explica a los usuarios qué datos recopilas y cómo desactivar la recopilación.
+Registra `telemetry()` en la raíz. Elige entre `"opt-in"` u `"opt-out"` y proporciona `send` para entregar los eventos. La extensión no muestra nada fuera de su propio comando. Explica a los usuarios qué datos recopilas y cómo pueden desactivar la recopilación.
 
 ## Opciones [#options]
 

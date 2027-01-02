@@ -10,7 +10,7 @@ description: CLI の設定、ビルド、テスト、公開を行います。
 
 以下の例では、[クイックスタート](/ja/docs/quick-start)で作成した `my-cli` コマンドを使用します。
 
-**ビルドしても npm での配布に縛られるわけではありません。** npm への公開は [`crust publish`](#publish-with-crust-publish) が担当します。リリースのダウンロード、Homebrew、Scoop などの[その他の配布チャネル](#custom-distribution)では、ビルドしたバイナリをそのまま使用します。バイナリを直接実行する場合、Node.js も Bun も不要です。Node.js が必要になるのは、生成された npm ランチャーを使う場合だけです。
+npm で公開する場合は [`crust publish`](#publish-with-crust-publish) を使用します。リリース、Homebrew、Scoop を通じて[バイナリを直接配布する](#custom-distribution)こともできます。npm ランチャーには Node.js が必要ですが、バイナリ自体には Node.js も Bun も不要です。
 
 ## `package.json` のセットアップ [#set-up-packagejson]
 
@@ -291,7 +291,7 @@ npm login
 npm run release
 ```
 
-- `--dry-run` はステージングされたメタデータを検証し、npm に接続せずに実行計画を表示します。
+- `--dry-run` はステージを確認し、実行計画を表示します。`npm view` と `npm publish` は実行されません。詳しくは[オフラインでのプレビュー](/ja/docs/modules/crust#crust-publish-options)を参照してください。
 - プラットフォームパッケージはルートより先に公開されます。再実行時には公開済みのバージョンがスキップされるため、失敗したリリースも安全に再開できます。
 - npm 自体の `dry-run` 設定が有効な間 (`npm_config_dry_run` または `.npmrc` 内の `dry-run`) は、実際の公開は開始されません。この設定を解除するか、`--dry-run` を指定してください。
 - Linux および macOS 向けのターゲットは、tarball 内で実行権限が保持されるよう、Linux または macOS 上から公開してください。

@@ -40,6 +40,12 @@ El servidor stdio usa la revisión 2026-07-28 del protocolo MCP. Si un cliente i
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
+Si tu CLI ya tiene un comando `mcp`, define `commandName` para renombrar el servidor y mover con él su subcomando `config`:
+
+<include lang="ts">../../../examples/modules/mcp.ts#renamed</include>
+
+Aquí, `my-cli serve-mcp config` genera la configuración de arranque para `my-cli serve-mcp`. La clave de metadatos sigue siendo `mcp`. Con un nombre literal, las rutas de [`run()`](/es/docs/api/crust#runapp-path-input-options) conservan la comprobación de tipos. Una `string` dinámica o un nombre tipado como opcional deja abierto el árbol de comandos.
+
 ### Configuración del cliente [#client-configuration]
 
 `mcp config` obtiene el comando de inicio a partir del proceso en ejecución:
@@ -62,7 +68,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 No se escribe nada en los archivos de configuración del cliente: pega el fragmento o ejecuta el comando de una sola línea.
 
-- **Sobrescribir el comando de inicio:** define `launch: { command, args }` (por ejemplo, para quitar flags exclusivos de desarrollo, como inspectores o el modo watch). `args` debe incluir `mcp`.
+- **Sobrescribir el comando de inicio:** define `launch: { command, args }` (por ejemplo, para quitar flags exclusivos de desarrollo, como inspectores o el modo watch). Crust usa `args` tal como lo proporcionas. Incluye el nombre del comando del servidor (`mcp` de forma predeterminada).
 - **Rutas y entorno:** el directorio de trabajo y las variables de entorno (como `NODE_OPTIONS`) no se conservan. Usa rutas absolutas y configura las variables de entorno en la opción `env` del cliente, que es la que leen los [valores de respaldo de `env`](#tools) de los flags.
 
 ## Herramientas [#tools]
@@ -71,10 +77,10 @@ No se escribe nada en los archivos de configuración del cliente: pega el fragme
 
 - tiene una Command Action (por eso la raíz solo es una herramienta si tiene una)
 - es visible: no es `hidden` ni está dentro de un comando oculto
-- no establece `mcp: false` ni está dentro de un comando que lo haga (el comando `mcp` lo establece)
+- no establece `mcp: false` ni está dentro de un comando que lo haga (el comando del servidor lo establece)
 - pertenece a la aplicación, incluidos los [comandos de OpenAPI generados](/es/docs/modules/openapi#generated-commands). Los comandos de extensiones como `completion`, `schema` y `api` requieren una ruta de `include` que los seleccione a ellos o a un comando que los contenga.
 
-Cada ruta de `include` debe ser una ruta de comando canónica; los comandos ocultos también cuentan. Una ruta mal escrita o un alias lanza un error que enumera todas las rutas desconocidas. `mcp: false` prevalece sobre `include`, así que `mcp` nunca es una herramienta.
+Cada ruta de `include` debe ser una ruta de comando canónica; los comandos ocultos también cuentan. Una ruta mal escrita o un alias lanza un error que enumera todas las rutas desconocidas. `mcp: false` prevalece sobre `include`, así que el servidor y su subcomando `config` nunca son herramientas, aunque se les cambie el nombre.
 
 ### La clave `mcp` [#the-mcp-key]
 
@@ -84,7 +90,7 @@ Cada ruta de `include` debe ser una ruta de comando canónica; los comandos ocul
 
 - `mcp: false` deja fuera de las herramientas el comando y todo lo que cuelga de él. Úsalo para comandos que un agente no debería ejecutar sin supervisión o que requieren a una persona, como un inicio de sesión en el navegador. Los comandos que genera [`crustjs/openapi`](/es/docs/modules/openapi#overrides) reciben la clave en su override.
 - Un objeto contiene las [anotaciones](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations) de la herramienta, con los nombres que usa la especificación: `title`, `readOnlyHint`, `destructiveHint`, `idempotentHint` y `openWorldHint`. Se pasan al cliente tal cual, como indicaciones; un cliente no debe depender de ellas para garantizar la seguridad.
-- Instala `mcp()` en cualquier aplicación cuyos comandos definan `mcp`, incluso si la sirves con `createMcpServer()`. Importar `@crustjs/mcp` en cualquier parte del proyecto añade `mcp` a los tipos de metadatos de los comandos y, si se define sin `mcp()`, falla con un error `DEFINITION` (`unowned-key`) tanto desde el código fuente como en `crust build`.
+- Instala `mcp()` en cualquier aplicación cuyos comandos definan `mcp`, incluso si la sirves con `createMcpServer()`. Importar `@crustjs/mcp` en cualquier parte del proyecto añade `mcp` a los tipos de metadatos de los comandos, pero no instala la extensión. TypeScript rechaza en el punto de entrada los casos en que se sabe que falta el propietario. Las ejecuciones desde el código fuente y `crust build` también comprueban los comandos ensamblados (`DEFINITION`, `unowned-key`).
 - En la raíz, `false` se aplica a todos los comandos, así que el servidor no lista ninguna herramienta, y las indicaciones pasan a ser las anotaciones de la herramienta raíz.
 
 El nombre de la herramienta es la ruta canónica del comando unida con `_` (`deploy api` pasa a ser `deploy_api`); la raíz usa su propio nombre y los alias nunca se convierten en herramientas. Al construir la lista de herramientas se lanza un error, que indica las rutas afectadas, cuando:
@@ -172,4 +178,6 @@ El manifiesto puro, pensado para pruebas o herramientas que distribuyen definici
 
 ## Otras exportaciones [#other-exports]
 
-Las funciones auxiliares para generar mediante programación la salida de [`mcp config`](#client-configuration) —`currentLaunch()`, `resolveLaunch()`, `renderClientConfig()`, `renderClaudeAddCommand()` y `MCP_CLIENTS`—, junto con todos los tipos (`McpClient`, `McpLaunch` y los tipos de esquema), se exportan desde el [punto de entrada del paquete](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts).
+Para generar mediante código la salida de [`mcp config`](#client-configuration), usa `currentLaunch(commandName?)` o `resolveLaunch(execPath, entry, compiled, execArgv?, commandName?)`. Ambas usan `mcp` como valor predeterminado. Pasa el objeto de lanzamiento resultante a `renderClientConfig()` o `renderClaudeAddCommand()`.
+
+El [punto de entrada del paquete](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts) también exporta `MCP_CLIENTS`, `McpClient`, `McpLaunch` y los tipos de schema.

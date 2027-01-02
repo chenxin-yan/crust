@@ -28,6 +28,14 @@ Deploying...                      # stderr
 
 通常の action の場合、Crust は戻り値を 1 行の JSON として stdout に書き込みます。`undefined` の場合は何も出力しません。progress、スピナー、診断情報は stderr に出力されます。[ジェネレーターアクション](#generator-actions)は NDJSON を使用します。終了コードは変わりません。
 
+各 [report](/ja/docs/guide/terminal-io#report-advice) は、ストリーミング中であっても stderr にそれぞれ個別の行として書き込まれます:
+
+```text
+{"type":"diagnostic","code":"TRUNCATED","level":"warning","message":"Showing only the first 2 items.","details":{"limit":2}}
+```
+
+`details` は省略可能です。コマンドラインの非推奨通知には `DEPRECATED_COMMAND` または `DEPRECATED_FLAG` が使用されます。Crust は、拡張機能のフックによる書き込みを含め、呼び出し中にストリームへの書き込みがあった後は、各レコードを新しい行から書き始めます。ただし、生のテキストやバイト、その他のライターが stderr を共有することは引き続きあり得ます。ストリーム全体を JSON として扱わないでください。
+
 失敗時は、通常の `Error:` 行の代わりに 1 行の JSON が stderr に書き込まれます。
 
 | スローされた値                      | JSON フィールド                                                                                                            |
@@ -36,7 +44,7 @@ Deploying...                      # stderr
 | その他の `Error`                    | `message` (空の場合はエラー名)、識別子形式の `code` (存在する場合)、および `errorDetails` から得られる省略可能な `details` |
 | その他の値                          | `String(value)` が設定された `message`                                                                                     |
 
-他のライブラリのエラーが持つ通常の `details` プロパティには、機密情報が含まれている可能性があります。そのため Crust はこれを無視します。安全な詳細情報を公開するには、[`errorDetails`](/ja/docs/api/errors#errordetails) を使用してください。
+アプリケーションのエラーには [`defineError()`](/ja/docs/api/errors#defineerrorcode-make) を使用してください。`cause` を公開せずに `details` だけを公開できます。その他のエラーが持つ通常の `details` プロパティには機密情報が含まれている可能性があるため、Crust はこれを無視します。既存のクラスでこの仕組みを有効にするには、[`errorDetails`](/ja/docs/api/errors#errordetails) を使用してください。
 
 ```ts
 import { errorDetails } from "crustjs";
@@ -106,12 +114,13 @@ $ tool sync --json
 [`run()`](/ja/docs/api/crust#runapp-path-input-options) に `{ flags: { json: true } }` を渡します。
 
 - `outcome.stdout` には JSON の結果が格納されます。ジェネレーターアクションでは、イベント行と結果行が格納され、エラー行は含まれません。
+- レポートは `outcome.stderr` を解析しなくても、`outcome.diagnostics` から取得できます。
 - 失敗はレンダリングされません。`outcome.error` から取得してください。
 - action や Context から `stdout` へ明示的に書き込まれた内容は、`outcome.stderr` に取り込まれます。
 
 ## 制限事項 [#limitations]
 
-- `json()` は呼び出しの[レンダラー](/ja/docs/guide/extensions#renderers)を設定するため、自動的にルート専用になり (ルートより下で使用すると `root-only-extension`)、`.renderer()` を設定する別の 拡張機能 と併用することはできません。
+- `json()` はアプリケーションのルートにインストールしてください。`json()` は呼び出しの[レンダラー](/ja/docs/guide/extensions#renderers)を設定するため、`.renderer()` を設定する別の 拡張機能 と併用することはできません。
 - バインディング前に発生する `PARSE` エラーと `COMMAND_NOT_FOUND` エラーも、コマンドラインで `--json` がフラグとして指定されている場合 (`--` の後やパススルー引数として渡された場合を除く) は、stderr に JSON で出力されます ([`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) がインストールされている場合は、その候補も含まれます) 。
 - `--json` を指定すると、`.extend()` の順序にかかわらず、別の 拡張機能 の `onError` フックが出力するはずのエラー内容に代わって JSON エラーが出力されます。たとえば `--json --help --regoin` では、ヘルプではなく JSON エラーが出力されます。
 - キャンセルされた呼び出し (終了コード 130、`SIGTERM` 後の 143、または stdout が閉じられた後の 141) はレンダリングされないため、そのストリームも最終行が出力されないまま終了します。

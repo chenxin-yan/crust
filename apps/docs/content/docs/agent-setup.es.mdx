@@ -1,47 +1,47 @@
 ---
 title: Configuración de agentes de IA
-description: Instala guías adaptadas a tu versión para crear una CLI o usar una biblioteca independiente de Crust.
+description: Instala guías adaptadas a tu versión para crear una interfaz de línea de comandos o usar una biblioteca independiente de Crust.
 ---
 
-Los paquetes de Crust incluyen instrucciones y ejemplos para agentes de programación. Instala las skills en tu proyecto para que tu agente pueda usar las API incluidas en tus dependencias.
+Instala las skills de tus dependencias para ayudar a un agente a **escribir** una interfaz de línea de comandos. Para enseñarle a **ejecutar** tu interfaz de línea de comandos, [genera skills a partir de tus comandos](/es/docs/modules/skills).
 
-Si lo que quieres es que los agentes **ejecuten** tu CLI, consulta [Crear CLI para agentes](/es/docs/guide/agents) o [genera skills a partir de tus comandos](/es/docs/modules/skills).
+Tanto si tu interfaz de línea de comandos es nueva como si ya existe, selecciona [Copy prompt](/es/#agent-prompt) en la página de inicio y pega el prompt en tu agente de programación. El prompt remite al [inicio rápido](/es/docs/quick-start) y al [ecosistema de Crust](/es/docs/modules), incluidas las bibliotecas independientes que puedes usar sin el marco de trabajo.
 
 ## Instalar las skills de Crust [#install-crust-skills]
 
 ### Desde las dependencias instaladas [#from-installed-dependencies]
 
-Instala los paquetes que usa tu proyecto y, luego, desde la raíz del proyecto, previsualiza el [plan de sincronización de la CLI de skills](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync). Revisa las fuentes antes de aceptar las instrucciones del agente.
+Desde la raíz de tu proyecto, consulta una vista previa de [lo que se vinculará](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync). Revisa los orígenes antes de sincronizar.
 
 ```sh
 npx skills sync --dry-run
 npx skills sync
 ```
 
-Sync enlaza las skills de las dependencias directas, no de las transitivas. Por ejemplo, al instalar `@crustjs/prompts` obtienes `crust-prompts` sin necesidad de `crustjs` ni de seleccionar `crust-style`. Instalar un paquete, por sí solo, no crea ningún enlace.
+`sync` solo enlaza skills de las dependencias directas. Por ejemplo, `@crustjs/prompts` añade `crust-prompts`, pero no `crust-style`. Instalar los paquetes no basta para crear enlaces.
 
-Haz commit de `skills-lock.json` si quieres que las instalaciones de tu equipo sean reproducibles. Cada vez que cambies las dependencias, vuelve a ejecutar sync. En CI, instala las dependencias antes de ejecutar `npx skills sync --frozen-lockfile -y` para que el comando restaure las skills sin quedarse esperando una confirmación.
+Vuelve a ejecutar `sync` cada vez que cambien las dependencias. Para que las instalaciones sean reproducibles, haz commit de `skills-lock.json`. En CI, instala primero las dependencias y después ejecuta `npx skills sync --frozen-lockfile -y`.
 
 ### Desde GitHub [#from-github]
 
-Para explorar una biblioteca antes de instalarla, muestra la lista de skills del repositorio y elige una:
+Para probar una habilidad sin instalar la biblioteca:
 
 ```sh
 npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-GitHub puede ir por delante de la versión que tienes instalada. Elige una sola fuente por skill: una instalación explícita desde el repositorio tiene prioridad sobre la sincronización. Usa [`crust skills install`](/es/docs/modules/skills) solo para enseñar a un agente a manejar la CLI de compilación.
+Una instalación desde GitHub tiene prioridad sobre la sincronización y puede ir por delante de la versión que tienes instalada.
 
-## Skills disponibles [#available-skills]
+## Habilidades disponibles [#available-skills]
 
-| Skill          | Para qué sirve                                                                         | Proporcionada por                            |
+| Habilidad      | Para qué sirve                                                                         | Proporcionada por                            |
 | -------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `crustjs`      | Escribir y probar comandos, Contexts y Extensions                                      | `crustjs`                                    |
 | `crust`        | Elegir comandos y flags para compilar y publicar                                       | `@crustjs/cli`                               |
 | `crust-<name>` | Trabajar con una biblioteca o integración concreta, como `crust-prompts` o `crust-mcp` | El paquete `@crustjs/<name>` correspondiente |
 
-La skill `crust` se genera al compilar `@crustjs/cli`. Instálala desde el paquete, no desde el catálogo de skills de GitHub.
+[`crust skills install`](/es/docs/modules/skills) instala la habilidad `crust` de la propia interfaz de línea de comandos de compilación. Se genera en tiempo de compilación, no figura en GitHub.
 
 ## Acceso a la documentación [#access-documentation]
 
@@ -49,6 +49,6 @@ La skill `crust` se genera al compilar `@crustjs/cli`. Instálala desde el paque
 - **Leer una página:** añade `.md` al final de su URL; por ejemplo, <a href="/es/docs/guide/commands.md">Comandos en Markdown</a>.
 - **Leerlo todo:** la <a href="/llms-full.txt">documentación completa</a> reúne todas las páginas en un solo archivo.
 
-Para que tu agente reciba un solo idioma, añade `?lang=en`, `?lang=ja`, `?lang=es` o `?lang=zh-Hans` a cualquiera de los dos archivos de texto. Por ejemplo, <a href="/llms-full.txt?lang=en">descarga la documentación en inglés</a>.
+Ambos archivos de texto están en inglés de forma predeterminada. Añade `?lang=en`, `?lang=ja`, `?lang=es` o `?lang=zh-Hans` para elegir un idioma. Por ejemplo, abre el <a href="/llms.txt?lang=ja">índice en japonés</a>.
 
 Si tu agente no puede descargar una página, selecciona **Copiar Markdown** y pega el texto en tu agente.

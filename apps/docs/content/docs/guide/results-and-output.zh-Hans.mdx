@@ -1,0 +1,71 @@
+---
+title: 结果与输出
+description: 返回数据，将其格式化供人阅读，并向程序发送事件。
+---
+
+从 `.action()` 返回结果，再用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 将其展示给用户。只需在根级注册一次 [`json()`](/zh-Hans/docs/modules/extensions/json)，脚本就能以数据形式获取同样的结果。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/results-and-output.ts
+</include>
+
+```sh
+$ check api
+Checking api...             # stderr
+api: ok                     # stdout
+$ check api --json
+Checking api...             # stderr
+{"target":"api","ok":true}  # stdout
+```
+
+进度消息始终输出到 stderr，因此永远不会混入结果中。使用管道并不会自动切换为 JSON 输出。如需得到 `true`，请使用 `check api --json | jq .ok`。
+
+## 选择命令的输出内容 [#choose-what-the-command-produces]
+
+| 如果你需要……                     | 使用                                                                                               |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| 向调用方提供最终结果             | `return` 一个值。即使是字符串，也不会自动打印。                                                    |
+| 为用户格式化该结果               | 在 `.action()` 之后使用 `.print()`。返回字符串可输出单行，也可写入输出器的 `stdout`。              |
+| 直接写入文本或字节               | `stdout(text)` 会添加换行符，`stdout.write(chunk)` 则不会。                                        |
+| 向用户显示实时进度               | 使用 `stderr(text)` 或[进度指示器](/zh-Hans/docs/modules/progress)。写入 stderr 不会导致命令失败。 |
+| 向程序发送中间值                 | 在 `async function*` action 中使用 `yield`。最终结果仍由 `return` 提供。                           |
+| 提供建议但不改变结果             | 定义一个[诊断](/zh-Hans/docs/guide/terminal-io#report-advice)，并将记录传给 `report()`。           |
+| 因检查无法运行而停止             | `throw` 一个能指明解决办法的 `Error`。不要先打印它。                                               |
+| 返回结果，同时表明检查发现了问题 | 调用 `exitCode(1)` 并返回结果。调用 `exitCode()` 后，action 仍会继续执行。                         |
+
+当文本或字节本身就是输出产物时，请直接写入。使用 `--json` 时，action 和 Context 中显式写入 stdout 的内容会改为写入 stderr。如果普通 action 只写入文本并返回 `undefined`，stdout 上就不会有 JSON 结果。请参阅[终端 I/O](/zh-Hans/docs/guide/terminal-io)。
+
+## 流事件 [#stream-events]
+
+如果程序需要在检查完成前就获取更新，请将 action 替换为异步生成器。在默认的文本模式下，单独的 `yield` 不会写入**任何**一个流。输出器只会接收最终的返回值。
+
+<include lang="ts">../../../examples/guide/results-and-output-stream.ts#action</include>
+
+```sh
+$ check api --json
+Checking api...                                    # stderr
+{"type":"event","data":{"step":"connect"}}         # stdout
+{"type":"result","data":{"target":"api","ok":true}} # stdout
+```
+
+使用 `--json` 时，从 stdout 逐行读取 JSON 记录，每行一条。如果 action 在开始流式输出后失败，流将以一条错误记录结束，而不是返回结果。结果之后发生的失败 (例如清理错误) 会写入 stderr。取消操作可能导致流在没有最终记录的情况下结束，因此请检查退出状态。详见[生成器 action](/zh-Hans/docs/modules/extensions/json#generator-actions)。
+
+## 由谁输出结果？ [#who-prints-the-result]
+
+action 返回后，Crust 会应用已配置的[结果 schema](/zh-Hans/docs/guide/values-and-validation#command-results)，然后向 [`onResult` 钩子](/zh-Hans/docs/guide/extensions#handle-command-results)获取第一个适用的决策。Crust 会按以下顺序，采用第一个可用的方式输出最终值：
+
+1. 所选渲染器的 `result` 方法 (如果存在) ，例如使用 `--json` 时。
+2. 否则，使用命令的 `.print()`。
+3. 否则，使用决策的后备 `print` (如果有) 。
+
+如果以上都不适用，则不输出结果。跳过默认输出函数并不会丢弃决策的退出码。action 显式指定的退出码优先，即使是 `0` 也不例外。
+
+## 在代码中读取结果 [#read-the-result-in-code]
+
+[`execute()`](/zh-Hans/docs/api/crust#executeapp-options) 会运行 CLI、渲染失败信息并设置进程退出码。[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会分别捕获 stdout 和 stderr，并返回一个结果。读取值之前，请先检查 `outcome.status`：
+
+- `completed`：读取 `outcome.result`，即使 `outcome.exitCode` 不为零也照常读取。
+- `handled`：某个扩展接管了处理，例如显示帮助信息。
+- `failed`：使用 `outcome.error` 之前先收窄其类型。`run()` 不会渲染失败信息。
+
+这两个入口都可以通过 `onEvent` 接收实时事件。对于已启动的生成器，即使它之后失败，`run()` 也会保留其产生的事件。如果是无界流，请使用 `execute()`。另请参阅[测试](/zh-Hans/docs/guide/testing)和[错误处理](/zh-Hans/docs/guide/error-handling#exit-status)。

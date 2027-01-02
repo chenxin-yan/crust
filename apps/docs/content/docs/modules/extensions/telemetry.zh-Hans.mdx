@@ -15,7 +15,7 @@ description: 每次调用时，通过你自己的 send 函数发送一条使用�
 { "command": ["acme", "deploy"], "outcome": "completed", "durationMs": 12, "ci": false }
 ```
 
-此扩展仅限根级使用 (`{ scope: "root" }`) ，既没有自带的传输层，也没有默认模式：事件由你的 `send` 函数负责发送，`"opt-in"` 还是 `"opt-out"` 也由你来决定。除了它自身的命令之外，此扩展不会输出任何内容。请告知用户你会收集哪些数据，以及如何关闭该功能。
+在根级注册 `telemetry()`。选择 `"opt-in"` 或 `"opt-out"`，并提供 `send` 来发送事件。除了它自身的命令之外，此扩展不会输出任何内容。请告知用户你会收集哪些数据，以及如何选择退出。
 
 ## 选项 [#options]
 

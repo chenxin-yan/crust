@@ -7,9 +7,9 @@ action、Context 设置和扩展钩子会接收本次调用的 `stdin`、`stdout
 
 数据写入 stdout，诊断信息写入 stderr，这样管道就只会收到数据。管道本身并不会请求 JSON：请配合 [JSON 扩展](/zh-Hans/docs/modules/extensions/json)使用 `app --json | jq`。
 
-使用 `stdout()` 直接写入输出。如果人和脚本都要用到结果，请返回数据，并在 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 中进行格式化。`--json` 会跳过输出器。
+使用 `stdout()` 直接写入输出。如果人和脚本都要用到结果，请[返回数据，并用 `.print()` 进行格式化](/zh-Hans/docs/guide/results-and-output)。
 
-诊断信息请发送到 `stderr()` 或 [logger](/zh-Hans/docs/modules/log)。耗时较长的任务请使用[进度指示器](/zh-Hans/docs/modules/progress)。
+实时状态请使用 `stderr()` 或[进度指示器](/zh-Hans/docs/modules/progress)输出。对于调用方可以据此采取行动的建议，请使用[结构化诊断](#report-advice)。[logger](/zh-Hans/docs/modules/log) 自行控制其级别和输出目标；Crust 不会把日志复制到诊断信息中。
 
 ## 写入输出 [#write-output]
 
@@ -18,6 +18,20 @@ action、Context 设置和扩展钩子会接收本次调用的 `stdin`、`stdout
 <include lang="ts">../../../examples/guide/terminal-io.ts#write</include>
 
 `stderr(text)` 和 `stderr.write(chunk)` 的用法相同。在非 Windows 系统上，如果 stdout 的读取方提前退出 (例如 `app | head -1`) ，下一次写入会以退出码 141 取消运行；其他 stdout 写入失败则以退出码 1 退出。参见[取消](/zh-Hans/docs/guide/error-handling#cancellation)。
+
+## 报告建议 [#report-advice]
+
+返回程序所需的事实，例如页面是否完整。如需说明某项限制而不改变结果，请使用 `report()`：
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#report</include>
+
+`report` 与 `stderr` 一样来自外层 action 参数，而不是来自 `ctx` 依赖集合。它同样适用于 Context 设置以及带有 I/O 的扩展钩子。默认情况下，消息会输出到 stderr。使用 [`--json`](/zh-Hans/docs/modules/extensions/json#behavior) 时，stderr 会收到一条诊断记录。两种情况都不会改变结果或退出码。
+
+使用 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 时，可以直接读取这些记录。定义上的 `.is()` 会收窄详情的类型，因此 `limits` 是一个包含 `2` 的 `number[]`：
+
+<include lang="ts">../../../examples/guide/diagnostics.ts#inspect</include>
+
+只发布安全的消息和[详情](/zh-Hans/docs/api/crust#definediagnosticcode-make)。切勿包含凭据、原始命令行或错误原因。
 
 ## 查询终端信息 [#ask-about-the-terminal]
 

@@ -44,27 +44,38 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
       </Tab>
     </Tabs>
 
-    选择你已安装的运行时，选择构建产物类型，并同意安装依赖。对于 Bun 二进制文件，除非你需要[实验性的 AOT](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)，否则请使用默认的 **Bytecode**。如果不在现有仓库中，你还可以顺便初始化 Git。如需跳过交互式提示，请参阅[初始化程序的 flag](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options)。
+    选择你已安装的运行时，并接受默认的构建产物类型和依赖安装。对于 Bun 二进制文件，除非你需要[实验性的 AOT](/zh-Hans/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation)，否则请选择 **Bytecode**。
+
+    如需跳过交互式提示，请传入一个新目录、`--runtime node` 或 `--runtime bun`，以及 `--install` 或 `--no-install`。如果不在仓库中，还需传入 `--git` 或 `--no-git`。在终端中运行时，还需指定 `--artifact package` 或 `--artifact binary`；如果构建 Bun 二进制文件，还要指定 `--no-aot` 或 `--aot`。
+
+    例如，对于 Node.js 项目，可以用以下命令代替上面的交互式命令：
+
+    ```sh
+    npx --yes create-crust@latest my-cli --runtime node --artifact package --install --no-git
+    cd my-cli
+    ```
+
+    `--yes` 会跳过 npm 下载初始化程序前的确认步骤。运行 `npx create-crust@latest --help` 可查看初始化程序的全部选项。
 
   </Step>
 
   <Step>
     ### 运行 [#run-it]
 
-    `src/app.ts` 负责定义 CLI，`src/cli.ts` 负责运行它。`dev` 脚本会用你选择的运行时来运行 `src/cli.ts`：
+    `src/app.ts` 负责定义 CLI。`npm run dev` 会用你选择的运行时来运行 `src/cli.ts`：
 
     ```npm
     npm run dev -- Ada --greet Welcome
     # Welcome, Ada!
     ```
 
-    运行 `--help`，即可查看根据 `src/app.ts` 生成的参数、flag 和默认值：
+    查看生成的帮助信息：
 
     ```npm
     npm run dev -- --help
     ```
 
-    `src/app.test.ts` 通过 [`captureExecute()`](/zh-Hans/docs/guide/testing#capture-terminal-behavior) 在进程内运行 CLI 并检查输出：
+    `src/app.ts` 会在 `.action()` 中以数据形式返回问候语，再通过 `.print()` 对其进行格式化。运行 `src/app.test.ts` 中[针对这两部分的测试](/zh-Hans/docs/guide/testing)：
 
     ```npm
     npm run test
@@ -94,16 +105,35 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
   </Step>
 
   <Step>
+    ### 返回同时面向人和程序的数据 [#return-data-for-people-and-programs]
+
+    两个 action 都已经返回数据。在 `src/app.ts` 中，从 `crustjs/extensions` 导入 `json` (与 `help` 和 `version` 一起导入) ，然后将根命令的 `.extend()` 调用改为 `.extend(version(), help(), json())`。action 和输出器都无需修改。
+
+    ```npm
+    npm run dev -- Ada
+    # Hello, Ada!
+    npm run dev -- Ada --json
+    # {"name":"Ada","greeting":"Hello"}
+    npm run dev -- build --minify --json
+    # {"minify":true}
+    ```
+
+    `--json` 会跳过所选命令的输出器。有关直接输出、实时进度和事件，请参阅[结果与输出](/zh-Hans/docs/guide/results-and-output)。
+
+  </Step>
+
+  <Step>
     ### 构建 [#build-it]
 
     请查看你的目标平台对应的[构建要求](/zh-Hans/docs/modules/crust#install)。即使是 Node.js 构建，`PATH` 中也需要有 `bun`。
 
     ```npm
     npm run build
-    npm run start Ada
+    npm run start -- Ada
+    # Hello, Ada!
     ```
 
-    `build` 会暂存运行时包，或为当前机器构建二进制文件。`start` 会从 `.crust/root/bin/` 运行构建好的 CLI。你应该会看到 `Hello, Ada!`。
+    `start` 会从 `.crust/root/bin/` 运行构建好的 CLI。
 
     发布前，请按照[构建与分发](/zh-Hans/docs/guide/build-and-distribution#choose-release-targets)暂存你要发布的每个目标平台。生成的 `release` 脚本会直接发布，**不会重新构建**。
 
@@ -112,13 +142,18 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
 ## 手动设置 [#manual-setup]
 
-如果不使用脚手架添加 Crust，请在项目目录中按以下步骤操作。如果配置文件已存在，请合并设置，不要直接替换。
+请在项目目录中操作。下面的 `tsconfig.json` 示例与 `create-crust` 生成的默认配置一致。如果你已有项目，请将对应运行时的设置合并到现有文件中。
+
+类型检查需要 [TypeScript 5.9 或更高版本](/zh-Hans/docs/guide/runtime-support)。我们推荐启用以下两项可选设置：
+
+- `"strict": true` 会启用 [`strictNullChecks`](https://www.typescriptlang.org/tsconfig/strictNullChecks.html) (除非你另行覆盖) 。对于没有默认值的可选字符串标志，TypeScript 会将其类型推断为 `string | undefined`；如果你未先检查是否有值就调用 `.trim()`，就会报错。
+- `"noUncheckedIndexedAccess": true` 会将数组元素和字典条目视为可能不存在。例如，如果 `files` 是 `string[]`，则 `files[0]` 的类型为 `string | undefined`。
 
 <Steps>
   <Step>
     ### 选择运行时 [#choose-your-runtime]
 
-    在 `package.json` 中设置 `"type": "module"`，然后在下方为你的 CLI 选择运行时。安装依赖时，任意受支持的包管理器都可以使用。
+    在 `package.json` 中设置 `"type": "module"`，然后选择运行时：
 
     <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
       <Tab value="Bun">
@@ -132,16 +167,19 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
         ```json title="tsconfig.json"
         {
           "compilerOptions": {
-            "target": "ESNext",
             "lib": ["ESNext"],
             "types": ["bun"],
+            "target": "ESNext",
             "module": "Preserve",
             "moduleResolution": "bundler",
+            "moduleDetection": "force",
             "allowImportingTsExtensions": true,
             "verbatimModuleSyntax": true,
             "noEmit": true,
             "strict": true,
-            "skipLibCheck": true
+            "skipLibCheck": true,
+            "noFallthroughCasesInSwitch": true,
+            "noUncheckedIndexedAccess": true
           },
           "include": ["src"]
         }
@@ -159,17 +197,20 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
         ```json title="tsconfig.json"
         {
           "compilerOptions": {
-            "target": "ESNext",
             "lib": ["ESNext"],
             "types": ["node"],
+            "target": "ESNext",
             "module": "NodeNext",
             "moduleResolution": "NodeNext",
+            "erasableSyntaxOnly": true,
+            "moduleDetection": "force",
             "allowImportingTsExtensions": true,
             "verbatimModuleSyntax": true,
-            "erasableSyntaxOnly": true,
             "noEmit": true,
             "strict": true,
-            "skipLibCheck": true
+            "skipLibCheck": true,
+            "noFallthroughCasesInSwitch": true,
+            "noUncheckedIndexedAccess": true
           },
           "include": ["src"]
         }
@@ -197,6 +238,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
       <Tab value="Bun">
         ```sh
         bun run src/cli.ts Ada
+        # Hello, Ada!
         bun run src/cli.ts --help
         bunx tsc --noEmit
         ```
@@ -205,6 +247,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
       <Tab value="Node.js">
         ```sh
         node src/cli.ts Ada
+        # Hello, Ada!
         node src/cli.ts --help
         npx tsc --noEmit
         ```
@@ -220,6 +263,8 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
 ## 后续步骤 [#next-steps]
 
+[返回结果，并将其格式化，供人阅读或程序处理](/zh-Hans/docs/guide/results-and-output)。
+
 如果你在使用编码智能体，可以[为项目安装 skills](/zh-Hans/docs/agent-setup)。
 
-[指南](/zh-Hans/docs/guide)会逐层讲解 Crust 应用的方方面面，涵盖参数、flag、扩展、Context、测试和分发等内容。按需挑选你接下来想了解的主题即可。
+你可以[添加参数和 flag](/zh-Hans/docs/guide/arguments-and-flags)，或[将 CLI 拆分为多个命令](/zh-Hans/docs/guide/commands)。

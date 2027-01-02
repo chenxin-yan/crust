@@ -44,27 +44,38 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
       </Tab>
     </Tabs>
 
-    Elige el entorno de ejecución que tengas instalado, selecciona una salida de compilación y acepta la instalación de dependencias. Para binarios de Bun, usa el valor predeterminado **Bytecode** a menos que necesites [AOT experimental](/es/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation). Si no estás dentro de un repositorio existente, también puedes inicializar Git. Consulta los [flags del inicializador](https://github.com/chenxin-yan/crust/tree/main/packages/create-crust#options) para saltarte las preguntas.
+    Elige el entorno de ejecución que tengas instalado y acepta la salida de compilación predeterminada y la instalación de dependencias. Para binarios de Bun, elige **Bytecode** a menos que necesites [AOT experimental](/es/docs/guide/build-and-distribution#smaller-bun-binaries-and-ahead-of-time-compilation).
+
+    Para saltarte las preguntas, pasa un directorio nuevo, `--runtime node` o `--runtime bun`, y `--install` o `--no-install`. Si no estás dentro de un repositorio, pasa también `--git` o `--no-git`. En una terminal, especifica `--artifact package` o `--artifact binary` y, para binarios de Bun, `--no-aot` o `--aot`.
+
+    Por ejemplo, para un proyecto de Node.js, usa este comando en lugar del comando interactivo anterior:
+
+    ```sh
+    npx --yes create-crust@latest my-cli --runtime node --artifact package --install --no-git
+    cd my-cli
+    ```
+
+    `--yes` omite la confirmación de npm para descargar el inicializador. Ejecuta `npx create-crust@latest --help` para ver todas las opciones del inicializador.
 
   </Step>
 
   <Step>
     ### Ejecútalo [#run-it]
 
-    `src/app.ts` define la CLI y `src/cli.ts` la ejecuta. El script `dev` ejecuta `src/cli.ts` con el entorno de ejecución que hayas elegido:
+    `src/app.ts` define la interfaz de línea de comandos. `npm run dev` ejecuta `src/cli.ts` con el entorno de ejecución que hayas elegido:
 
     ```npm
     npm run dev -- Ada --greet Welcome
     # Welcome, Ada!
     ```
 
-    Ejecuta `--help` para ver los argumentos, flags y valores predeterminados generados a partir de `src/app.ts`:
+    Revisa la ayuda generada:
 
     ```npm
     npm run dev -- --help
     ```
 
-    `src/app.test.ts` ejecuta la CLI en el mismo proceso con [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) y comprueba su salida:
+    `src/app.ts` devuelve el saludo como datos desde `.action()` y le da formato con `.print()`. Ejecuta las [pruebas de ambos](/es/docs/guide/testing) en `src/app.test.ts`:
 
     ```npm
     npm run test
@@ -89,7 +100,25 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
     # Hello, Ada!
     ```
 
-    Si un subcomando coincide, tiene prioridad sobre un argumento posicional. Cualquier otro nombre sigue llegando a la acción raíz. A medida que la CLI crezca, [divide los comandos en varios archivos](/es/docs/guide/commands#split-across-files).
+    Si un subcomando coincide, tiene prioridad sobre un argumento posicional. Cualquier otro nombre sigue llegando a la acción raíz. A medida que la interfaz de línea de comandos crezca, [divide los comandos en varios archivos](/es/docs/guide/commands#split-across-files).
+
+  </Step>
+
+  <Step>
+    ### Devuelve datos para personas y programas [#return-data-for-people-and-programs]
+
+    Ambas acciones ya devuelven datos. En `src/app.ts`, importa `json` desde `crustjs/extensions` junto con `help` y `version`, y luego cambia la llamada `.extend()` de la raíz por `.extend(version(), help(), json())`. No hace falta modificar las acciones ni los printers.
+
+    ```npm
+    npm run dev -- Ada
+    # Hello, Ada!
+    npm run dev -- Ada --json
+    # {"name":"Ada","greeting":"Hello"}
+    npm run dev -- build --minify --json
+    # {"minify":true}
+    ```
+
+    `--json` omite el printer del comando seleccionado. Consulta [Resultados y salida](/es/docs/guide/results-and-output) para ver la salida directa, el progreso en tiempo real y los eventos.
 
   </Step>
 
@@ -100,10 +129,11 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
 
     ```npm
     npm run build
-    npm run start Ada
+    npm run start -- Ada
+    # Hello, Ada!
     ```
 
-    `build` prepara un paquete para entorno de ejecución o compila un binario para esta máquina. `start` ejecuta la CLI compilada desde `.crust/root/bin/`. Deberías ver `Hello, Ada!`.
+    `start` ejecuta la interfaz de línea de comandos compilada desde `.crust/root/bin/`.
 
     Antes de publicar, sigue la guía [Compilación y distribución](/es/docs/guide/build-and-distribution#choose-release-targets) para preparar cada destino que vayas a distribuir. El script `release` generado publica **sin volver a compilar**.
 
@@ -112,13 +142,18 @@ Usa Bun 1.4+ o Node.js 24+ para ejecutar tu CLI. ¿Ya tienes un proyecto? Pasa d
 
 ## Configuración manual [#manual-setup]
 
-Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el directorio de tu proyecto. Si ya tienes archivos de configuración, combina los ajustes en lugar de reemplazarlos.
+Trabaja desde el directorio de tu proyecto. Los ejemplos de `tsconfig.json` que aparecen a continuación coinciden con los valores predeterminados de `create-crust`. Si ya tienes un proyecto, combina los ajustes de tu entorno de ejecución con tus archivos existentes.
+
+La comprobación de tipos requiere [TypeScript 5.9 o una versión posterior](/es/docs/guide/runtime-support). Recomendamos dos ajustes opcionales:
+
+- `"strict": true` habilita [`strictNullChecks`](https://www.typescriptlang.org/tsconfig/strictNullChecks.html), a menos que lo sobrescribas. Para un flag de cadena opcional sin valor predeterminado, TypeScript infiere `string | undefined` e informa de un error si llamas a `.trim()` sin comprobar antes que haya un valor.
+- `"noUncheckedIndexedAccess": true` trata los elementos de los arrays y las entradas de los diccionarios como posiblemente inexistentes. Por ejemplo, si `files` es un `string[]`, `files[0]` tiene el tipo `string | undefined`.
 
 <Steps>
   <Step>
     ### Elige tu entorno de ejecución [#choose-your-runtime]
 
-    Define `"type": "module"` en `package.json`. A continuación, elige el entorno de ejecución de tu CLI. Puedes instalar las dependencias con cualquier gestor de paquetes compatible.
+    Define `"type": "module"` en `package.json` y, a continuación, elige un entorno de ejecución:
 
     <Tabs items={["Bun", "Node.js"]} groupId="quick-start-runtime" persist>
       <Tab value="Bun">
@@ -132,16 +167,19 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
         ```json title="tsconfig.json"
         {
           "compilerOptions": {
-            "target": "ESNext",
             "lib": ["ESNext"],
             "types": ["bun"],
+            "target": "ESNext",
             "module": "Preserve",
             "moduleResolution": "bundler",
+            "moduleDetection": "force",
             "allowImportingTsExtensions": true,
             "verbatimModuleSyntax": true,
             "noEmit": true,
             "strict": true,
-            "skipLibCheck": true
+            "skipLibCheck": true,
+            "noFallthroughCasesInSwitch": true,
+            "noUncheckedIndexedAccess": true
           },
           "include": ["src"]
         }
@@ -159,17 +197,20 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
         ```json title="tsconfig.json"
         {
           "compilerOptions": {
-            "target": "ESNext",
             "lib": ["ESNext"],
             "types": ["node"],
+            "target": "ESNext",
             "module": "NodeNext",
             "moduleResolution": "NodeNext",
+            "erasableSyntaxOnly": true,
+            "moduleDetection": "force",
             "allowImportingTsExtensions": true,
             "verbatimModuleSyntax": true,
-            "erasableSyntaxOnly": true,
             "noEmit": true,
             "strict": true,
-            "skipLibCheck": true
+            "skipLibCheck": true,
+            "noFallthroughCasesInSwitch": true,
+            "noUncheckedIndexedAccess": true
           },
           "include": ["src"]
         }
@@ -197,6 +238,7 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
       <Tab value="Bun">
         ```sh
         bun run src/cli.ts Ada
+        # Hello, Ada!
         bun run src/cli.ts --help
         bunx tsc --noEmit
         ```
@@ -205,6 +247,7 @@ Para añadir Crust sin el generador de proyectos, sigue estos pasos desde el dir
       <Tab value="Node.js">
         ```sh
         node src/cli.ts Ada
+        # Hello, Ada!
         node src/cli.ts --help
         npx tsc --noEmit
         ```
@@ -220,6 +263,8 @@ No necesitas `@crustjs/cli` para ejecutar el código fuente. Cuando quieras dist
 
 ## Próximos pasos [#next-steps]
 
+[Devuelve un resultado y dale formato para personas o programas](/es/docs/guide/results-and-output).
+
 Si usas un agente de programación, [instala las skills en tu proyecto](/es/docs/agent-setup).
 
-La [Guía](/es/docs/guide) recorre cada capa de una aplicación de Crust, desde los argumentos y las flags hasta las extensiones, los Contexts, las pruebas y la distribución. Elige el tema que te interese a continuación.
+[Añade argumentos y flags](/es/docs/guide/arguments-and-flags) o [divide tu interfaz de línea de comandos en comandos](/es/docs/guide/commands).

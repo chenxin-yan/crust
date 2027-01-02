@@ -60,15 +60,15 @@ description: 不可变的命令定义、链式调用、延迟执行体与执行�
 
 TypeScript 会检查它能推断出的内容，Core 则检查组装后的定义：
 
-- **TypeScript** 检查类型和结构：未知键、字面量 `default`/`choices`、参数顺序和 `variadic` 的位置、schema 输入类型、同步 `parse`、Context 依赖、必需的根元数据、已知仅限根级的扩展的放置位置、`env` 绑定、`delimiter` 与 `multiple` 的搭配，以及章节的受众范围。[`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会先运行 `tsc --noEmit`；绕过 TypeScript 的未知键会在运行时被捕获，报告为 `unowned-key`。
-- **Core** 检查名称、书写形式、冲突 (flag、别名、同级/扩展命令、章节、重复的 `renderer`/`noAction`) 、挂载在根以下的仅限根级扩展 (`root-only-extension`) 、同名 Context flag 不匹配、祖先命令与子命令之间标志值结构不匹配，以及无归属的定义键，并抛出 [`DEFINITION`](/zh-Hans/docs/api/errors) 错误。
+- **TypeScript** 检查类型和结构：未知键、静态可检测到的定义键缺少归属、字面量 `default`/`choices`、参数顺序和 `variadic` 的位置、schema 输入类型、同步 `parse`、Context 依赖、必需的根元数据、已知仅限根级的扩展的放置位置、`env` 绑定、`delimiter` 与 `multiple` 的搭配，以及章节的受众范围。[`crust build`](/zh-Hans/docs/guide/build-and-distribution#build) 会先运行 `tsc --noEmit`；绕过 TypeScript 的无归属键会在准备阶段被捕获 (`unowned-key`) 。
+- **Core** 检查名称、书写形式、冲突 (flag、别名、同级/扩展命令、章节、重复的 `renderer`/`noAction`) 、挂载在根以下的仅限根级扩展 (`root-only-extension`) 、同名 Context flag 不匹配、祖先命令与子命令之间 flag 值结构不匹配，以及无归属的定义键，并抛出 [`DEFINITION`](/zh-Hans/docs/api/errors) 错误。
 - 定义检查会在从源码运行时以及 [`crust build`](/zh-Hans/docs/modules/crust) 校验期间执行，`--no-validate` 可跳过这些检查。构建产物中不包含这些检查，因此请保持定义静态不变，运行时动态生成的名称或 flag 需自行校验。
 
-| 检查                                                                                             | 时机                                         |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| 直接传给构建器的输入、同级名称与别名、重复的扩展 id                                              | 调用构建器时                                 |
-| 延迟声明体、标志冲突、重复使用的标志书写形式、延迟命令的 Context 需求、无归属的定义键            | 首次使用延迟命令时                           |
-| 扩展的标志与命令冲突、违反仅限根级的放置规则、命令或扩展的 `.use()` 或 `.provide()` 缺少 Context | 应用准备时：首次运行、`snapshot()` 或 `at()` |
+| 检查                                                                                               | 时机                                         |
+| -------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 直接传给构建器的输入、同级名称与别名、重复的扩展 id                                                | 调用构建器时                                 |
+| 延迟声明体、flag 冲突、重复使用的 flag 书写形式、延迟命令的 Context 需求、无归属的定义键           | 首次使用延迟命令时                           |
+| 扩展的 flag 与命令冲突、违反仅限根级的放置规则、命令或扩展的 `.use()` 或 `.provide()` 缺少 Context | 应用准备时：首次运行、`snapshot()` 或 `at()` |
 
 使用 `await snapshot(app)` 可在不运行 Command Action 的情况下校验整个命令树 (包括所有 [`.defer()`](#defercallback) 分支) 。
 
@@ -209,13 +209,13 @@ import { help, version } from "crustjs/extensions";
 const app = defineCommand("my-cli", { version: "1.2.3" }).extend(version(), help());
 ```
 
-- **子树与仅限根：** 扩展默认为 `{ scope: "subtree" }`，并附加到此命令及其后代，绝不会附加到同级或祖先命令。使用 `{ scope: "root" }` 创建或定义了 `.renderer()` 的扩展只能注册在根上。TypeScript 会在 [`.add()`](#adddefinitions) 处拒绝已知的违规情况。对于动态情况，准备阶段会通过 `DEFINITION` (`root-only-extension`) 捕获。
+- **子树与仅限根：** 扩展默认为 `{ scope: "subtree" }`，并附加到此命令及其后代，绝不会附加到同级或祖先命令。只有使用 `{ scope: "root" }` 创建的扩展才要求挂载在根上，并且可以定义 `.renderer()`。TypeScript 会在 [`.add()`](#adddefinitions) 处拒绝已知的违规情况。对于动态情况，准备阶段会通过 `DEFINITION` (`root-only-extension`) 捕获。
 - **路径上的 id 唯一：** 每个扩展 id 在同一命令上或任意祖先到后代的路径上最多只能注册一次 (`duplicate-id`) 。互不相交的同级子树可以复用相同的 id。TypeScript 会拒绝同一命令上已知的重复字面量 id (并会跟踪条件元组展开中所有后续分支共有的 id) 。
-- **调用顺序与作用范围：** 请在 `.action()` 之前注册扩展，以便 action 能获取它们的标志类型。无论在 `.extend()` 之前还是之后添加，贡献内容都会在准备阶段应用于此命令及其所有后代。扩展命令会在首次使用时实例化，与延迟命令一样。
+- **调用顺序与作用范围：** 请在 `.action()` 之前注册扩展，以便 action 能获取它们的 flag 类型。无论在 `.extend()` 之前还是之后添加，贡献内容都会在准备阶段应用于此命令及其所有后代。扩展命令会在首次使用时实例化，与延迟命令一样。
 - **动态命令名称：** 对于扩展添加的、TypeScript 无法得知名称的命令，其在类型化 `run()` 调用中的结果为 `unknown`，且不会改变先前已注册命令的结果类型。
 - **Context 优先级：** 扩展提供的 Context 作为子树的默认值。在此命令或祖先命令上显式调用的 `.provide()` 优先于扩展提供的同名 Context。
-- **Context 标志：** Crust 会在命令自身的标志之后注册这些标志。哪些命令接受它们，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
-- **扩展的标志与命令：** `.flags()` 和 `.add()` 仅作用于附加命令。`.globalFlags()` 作用于附加命令及其子树中的所有后代；后代无法覆盖全局标志。
+- **Context flag：** Crust 会在命令自身的 flag 之后注册这些 flag。哪些命令接受它们，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
+- **扩展的 flag 与命令：** `.flags()` 和 `.add()` 仅作用于附加命令。`.globalFlags()` 作用于附加命令及其子树中的所有后代；后代无法覆盖全局 flag。
 - **单例：** 一个应用中最多只能有一个扩展定义 `.renderer()` (`duplicate-renderer`) ，任意命令路径上最多只能有一个扩展定义 `.noAction()` (`duplicate-no-action`) 。
 
 ## `.result(schema)` [#resultschema]
@@ -267,6 +267,14 @@ const greet = defineCommand("greet")
 - **嵌套调用：** 从 `crustjs` 导入 [`runCommand`](/zh-Hans/docs/api/types#runcommandcontext-path-input-options)，并传入原始的 action 上下文。默认情况下，二者共享取消信号，但不共享 Context 实例。
 - **取消：** 将 `signal` 传给 `fetch`、定时器或子进程。有关何时中止以及如何确定退出路径，请参见[取消](/zh-Hans/docs/api/errors#cancellation)。
 
+## `defineDiagnostic(code, make)` [#definediagnosticcode-make]
+
+从 `crustjs` 导入。返回一个 `DiagnosticFactory`，其参数与 `make` 的参数相同。导出该工厂时无需添加类型注解，即使其 details 是递归的也没问题。请将它创建的记录传给 [`report(record)`](/zh-Hans/docs/guide/terminal-io#report-advice)，而不是传入字符串或对象字面量。
+
+- **Code：** 一个长度为 1–64 个字符的字符串字面量。必须以 ASCII 字母开头，且只能包含 ASCII 字母、数字、下划线、点和连字符。标识符无效时，会在定义阶段抛出 `TypeError`。
+- **Maker：** 请为必需参数和解构默认值添加类型注解，例如 `({ limit = 1 }: { limit?: number } = {})`。`(limit = 1)` 这类标量默认值会自动推断类型。返回 `level` (`"notice"` 或 `"warning"`) 、一个公开的 `message` 字符串，以及一个可选的 `details` 对象，其中包含 [JSON 数据](/zh-Hans/docs/modules/extensions/json#what-can-i-return)。工厂会复制并冻结 details。数据无效时会在创建阶段抛出错误。参数和额外的返回字段都不会被自动包含在内。
+- **身份：** `factory.is(value)` 会将 [`Diagnostic`](/zh-Hans/docs/api/types#invocationio) 收窄为该定义的 code、level 和 details。其他定义也可以复用同一个 code。副本和解析得到的 JSON 永远不会匹配。创建和报告记录时，请使用同一份 `crustjs` 安装。外部记录需另行验证。
+
 ## `.print(printer)` [#printprinter]
 
 在没有渲染器接管时，将命令返回的结果格式化为便于人阅读的输出。如需直接写入输出，请改为在 `.action()` 中使用 `stdout()`。
@@ -279,7 +287,7 @@ const whoami = defineCommand("whoami")
 ```
 
 - **调用位置：** 在 `.action()` 以及所有 [`.result()`](#resultschema) (schema 可选) 之后调用 `.print()`。此处输出器拿到的是已设默认值的 `role`，并写出 `1: member`。直接返回的值 (即使是字符串) 永远不会自动输出。
-- **签名与输出：** 接收最终结果 (包括 `undefined`) 以及 `{ args, flags, stdout, rootCommand }`。返回一个字符串即可将其连同换行符一起写出；也可以调用 `stdout(text)` / `stdout.write(chunk)`，且不返回任何内容。返回的字符串会排在所有显式写入之后。请在 action 中通过 `stderr` 输出诊断信息。
+- **签名与输出：** 接收最终结果 (包括 `undefined`) 以及 `{ args, flags, stdout, rootCommand }`。返回一个字符串即可将其连同换行符一起写出；也可以调用 `stdout(text)` / `stdout.write(chunk)`，且不返回任何内容。返回的字符串会排在所有显式写入之后。请在 action 中通过 `stderr` 输出实时状态，并通过 [`report`](#definediagnosticcode-make) 给出建议。
 - **时机与错误：** Crust 会在 `postRun` 之前等待输出器执行完毕。抛出错误或 promise 被拒绝都会导致本次调用失败。对于生成器 action，输出器拿到的是最终的 `return` 值，而非每个事件。如果 action 未运行或校验失败，则不会运行输出器。
 - **渲染器优先级：** 带有 `result` 方法的[渲染器](/zh-Hans/docs/api/types#renderer)会取代输出器 (例如 [`--json`](/zh-Hans/docs/modules/extensions/json) 会跳过格式化) 。仅处理文本的渲染器仍会拦截输出器的写入。仅通过管道重定向 stdout 不会改变输出格式。
 - **以编程方式运行：** [`run()`](#runapp-path-input-options) 会将输出器的输出捕获到 `outcome.stdout` 中，且不会替换 `outcome.result`。
@@ -375,9 +383,10 @@ const root = await snapshot(app);
 
 ### 捕获输出和事件 [#capture-output-and-events]
 
+- **诊断信息：**`outcome.diagnostics` 按顺序包含发送给 [`report`](#definediagnosticcode-make) 的不可变记录，即使运行失败也会保留。其中不包括原始写入和事件。
 - **捕获的流：**`outcome.stdout` 和 `outcome.stderr` 保存所有写入的内容，并按 UTF-8 解码 (先调用 `stdout("a")` 再调用 `stdout("b")`，捕获结果为 `"a\nb\n"`) 。各个流分别捕获，因此不会保留它们之间的相对顺序。两者都不是终端 (`isTTY` 为 `false`，`columns` 为 `undefined`) 。
 - **捕获范围：**`@crustjs/prompts` 和 `@crustjs/progress` 的输出默认写入 `stderr`。直接通过 `console` 或 `process` 写入的内容、子进程的输出以及文件写入都不会被捕获。
-- **实时回调：**`options.stdout` 和 `options.stderr` 会实时接收写入的内容，包括换行符和 `Uint8Array` 数据块。`options.onEvent` 会接收每个带类型的事件，action 会等回调执行完毕后再继续运行。
+- **实时回调：**`options.stdout` 和 `options.stderr` 会实时接收写入的内容，包括换行符和 `Uint8Array` 数据块。这些回调应保持同步：`run()` 不会等待回调返回的 Promise，也会忽略其被拒绝的情况。`options.onEvent` 会接收每个带类型的事件，action 会等回调执行完毕后再继续运行。
 
 ### 提供 stdin、取消机制和测试替身 [#supply-stdin-cancellation-and-test-doubles]
 

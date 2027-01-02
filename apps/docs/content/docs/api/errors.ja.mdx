@@ -1,6 +1,6 @@
 ---
 title: "エラー"
-description: CrustError のエラーコード、構造化された詳細情報、エラーバウンダリの動作について説明します。
+description: アプリケーションエラーの定義、CrustError のエラーコードの処理、構造化された詳細情報の確認方法について説明します。
 ---
 
 ## `CrustError` [#crusterror]
@@ -45,6 +45,19 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 - **コマンドパス:** アクションの `command` を渡してください。`command` が実行中の呼び出しから得たものであれば、`details.commandPath` はルーティングされたパスになり、それ以外の場合は `[command.meta.name]` になります。
 
+## `defineError(code, make)` [#defineerrorcode-make]
+
+`crustjs` から `defineError` をインポートすると、[型付きアプリケーションエラー](/ja/docs/guide/error-handling#define-error-classes)を作成できます。返されたコンストラクターは、`new` を付けて `make` の引数で呼び出します。同じコードであっても、定義ごとに別々のクラスが作成されます。
+
+- **`code`:** `/^[A-Za-z][\w.-]{0,63}$/` に一致する文字列リテラルです。無効なコードを指定すると、定義時に `TypeError` がスローされます。
+- **`make(...args)`:** 文字列の `message` と、必要に応じて `details`、`exitCode`、`cause` を持つオブジェクトを返します。受け取るパラメーターには型を付けてください。失敗を転送する場合は `(cause: unknown)` も含めます。`(name = "config")` のようなスカラーのデフォルト値からは型が推論されます。分割代入でデフォルト値を使う場合は、`({ name = "config" }: { name?: string } = {})` のように記述します。型注釈がないと、TypeScript が必須パラメーターを `never` と推論したり、デフォルトのオブジェクトを受け付けなかったりすることがあります。
+- **`details`:** [JSON オブジェクト](/ja/docs/modules/extensions/json#what-can-i-return)です。コンストラクターはスナップショットを取得し、JSON でラウンドトリップできない値に対しては `TypeError` をスローします。
+- **`exitCode`:** 1 から 255 までの整数です (デフォルト値は 1) 。それ以外の値を指定すると、コンストラクターが `RangeError` をスローします。
+
+インスタンスは `Error` を拡張した `ApplicationError<Code, Details, ExitCode>` です。コンストラクターに対して `instanceof` を使うと、リテラルの `code` と推論された `details` (省略時は `undefined`) に型を絞り込めます。
+
+コンストラクターは [`errorDetails`](#errordetails) を通じて `details` を公開します。`--json` が出力するのは `code`、`message`、および `details` (ある場合) のみで、`cause` やコンストラクターの引数そのものは出力されません。外部の JSON は使用前に検証してください。コードが一致しても、その details のシェイプまで保証されるわけではありません。
+
 ## `errorDetails` [#errordetails]
 
 登録済みシンボル `Symbol.for("crustjs.error.details")` です。`CrustError` 以外の `Error` にこれを設定すると、JSON として安全な構造化された詳細情報を付加でき、[`json()`](/ja/docs/modules/extensions/json#behavior) のようにエラーをデータとして表示するレンダラーで利用できます。
@@ -87,7 +100,9 @@ class ApiError extends Error {
 | `foreign-group-handle`                                                            | [`.group()`](/ja/docs/api/crust#grouptitle-block) のブロックが、受け取ったものとは別のハンドルを返した                                                                                                                                 |
 | `foreign-handle`                                                                  | Context または 拡張機能 としてアプリに渡された値が、別バージョンのインストールなど別の `crustjs` のコピーで定義されている、またはそもそも Context や 拡張機能 ではない                                                                 |
 | `unowned-key`                                                                     | 定義に コア が読み取らないキー (タイプミスやパッケージが追加するキーなど) が設定されており、そのパス上でそのサーフェスのそのキーを[所有](/ja/docs/guide/extensions#own-a-definition-key)する有効な 拡張機能 がない                     |
-| `root-only-extension`                                                             | `{ scope: "root" }` で作成された、または `.renderer()` を定義する 拡張機能 が、ルート以外のコマンドに登録されている                                                                                                                    |
+| `renderer-scope`                                                                  | 拡張機能 が `{ scope: "root" }` を宣言せずに `.renderer()` を呼び出している                                                                                                                                                            |
+| `factory-scope-mismatch`                                                          | 拡張機能 のファクトリーが、スコープの異なる 拡張機能 を返した                                                                                                                                                                          |
+| `root-only-extension`                                                             | `{ scope: "root" }` で作成された 拡張機能 が、ルート以外のコマンドに登録されている                                                                                                                                                     |
 | `duplicate-id`                                                                    | [`.extend()`](/ja/docs/api/crust#extendextensions) が同じコマンド上、または祖先から子孫へのパス上で同じ 拡張機能 id を複数回登録している (互いに独立した兄弟サブツリーでは id を再利用可能)                                            |
 | `duplicate-renderer`, `duplicate-no-action`                                       | アプリケーション内で複数の 拡張機能 が `.renderer()` を定義している、または同じコマンドパス上で複数の 拡張機能 が `.noAction()` を定義している                                                                                         |
 | `duplicate-owner`                                                                 | 2 つの 拡張機能 が、両方とも `shared: true` を設定せずに同じ定義キーを所有しようとしている、または同じプロバイダー階層とスコープ (呼び出し時のオーバーライドを含む) で Context 名が重複している                                        |

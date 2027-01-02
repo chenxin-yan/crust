@@ -1,6 +1,6 @@
 {
 	"name": "@crustjs/log",
-	"version": "0.1.2",
+	"version": "0.1.3",
 	"description": "Structured CLI diagnostics with adaptive text and JSON Lines output",
 	"type": "module",
 	"sideEffects": false,

@@ -255,8 +255,10 @@ $ acme users create-user --name Ada --request-body '{"profile":{"bio":"hi"}}'
 生成されたコマンドはクライアント経由でリクエストを送信するため、`baseUrl`、`.auth()`、リダイレクト処理、401 時の再試行がそのまま引き継がれます。送信前には次の処理が行われます。
 
 1. [`bind`](#overrides) が、対応する入力の値をリクエストごとに 1 回計算します (これらの入力は CLI から除外されます) 。
-2. ボディフィールドのフラグが `--request-body` に上書きマージされ、必須またはフラグ型のボディフィールドが検証されます (不一致の場合は `VALIDATION` エラー。空の任意ボディは省略されます) 。
-3. [`confirm`](#confirmation) は検証の後に実行されるため、無効なリクエストでプロンプトが表示されることはありません。
+2. ボディのフラグが `--request-body` 内のフィールドを上書きします。Crust は `properties` で宣言された必須フィールドとフラグ型フィールドをチェックし、不一致があれば `VALIDATION` として報告します。任意のボディが省略されるのは、ボディもフィールド値も指定しなかった場合に限られます。`--request-body '{}'` を指定すると、検証を通過した場合は空のオブジェクトが送信されます。
+3. [`confirm`](#confirmation) はこれらのチェックの後に実行されます。
+
+オブジェクト型のボディでは、必須フィールドをすべて `properties` で宣言してください。生成されたコマンドでは、`null` として渡された nullable なオブジェクトが拒否されたり、`required` に記載された `readOnly` フィールドが必須になったりすることがあります。こうしたケースでは、クライアントを直接使用してください。
 
 ### 出力 [#output]
 
@@ -300,7 +302,9 @@ Crust は検証が終わってから送信するまでの間に、ハンドラ�
 
 ### 衝突と除外されるオペレーション [#collisions-and-left-out-operations]
 
-他のオペレーション、`.add()` コマンド、`api` コマンド／グループ (`command: apiCommand` が設定されている場合) 、または組み込みフラグ (`--request-body`、`--paginate`) と競合するオペレーションは、ランタイムでは除外され (`api --list` では `[unavailable: …]` と表示されます) 、解決するまで `crust build` が失敗します。
+検証付きの `crust build` は、オペレーション、`.add()` コマンド、オプションの `api` コマンドまたはグループ、組み込みフラグ (`--request-body`、`--paginate`) の間で衝突があるとエラーになります。
+
+**ソースから実行する前に**衝突を解消してください。2つのオペレーションが同じコマンドに対応する場合でも、先のオペレーションは引き続き実行できます。除外されたオペレーションは、`api --list` で `[unavailable: …]` と表示されます。
 
 - コマンドパスの重複：`group` または `name` を設定します (`.add()` コマンドで意図的に置き換える場合は `exclude: true` を設定します) 。
 - `--request-body` または `--paginate` とのフラグの衝突：`flagName` で名前を変更します (2つのパラメーターの仕様名が同じ場合は `bind` を使います) 。
@@ -308,7 +312,7 @@ Crust は検証が終わってから送信するまでの間に、ハンドラ�
 
 ## オーバーライド [#overrides]
 
-`.each(op)` と `.override({ [operationId]: … })` で共通の型:
+`.each(op)` と `.override({ [operationId]: … })` で共通のシェイプ:
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/openapi/overrides.ts"
@@ -317,13 +321,25 @@ Crust は検証が終わってから送信するまでの間に、ハンドラ�
 
 - **デフォルト値とマージ:** `.each()` では、フィールドを省略するか `undefined` を返すとデフォルト値がそのまま使われます。`.override()` では、`undefined` にすると `.each()` の値がそのまま残ります (`.each()` でも省略されている場合はデフォルト値にフォールバックします) 。一方、値を指定すると `.each()` のフィールドが丸ごと置き換えられます (たとえば、`bind: {}` を指定するとルールのバインディングがクリアされます) 。
 - **検証:** `.each()` は同期的かつ純粋である必要があります。`.each()` の `flagName`、`bind`、`positional` に含まれる未知のパラメーター名は無視されますが、`.override()` に未知の名前があると `crust build` が失敗します。
-- **古くなった仕様:** `.override()` のエントリーに `expect: { method, path }` を設定しておくと、オペレーションが移動したときに `crust build` を失敗させられます。
+- **古くなった仕様:** `.override()` のエントリーに `expect: { method, path }` を設定しておくと、生成されたオペレーションが移動したときに `crust build` を失敗させられます。ただし、除外されたオペレーションや、コマンドを生成できないために Crust がスキップしたオペレーションでは、不一致があってもビルドは失敗しません。
 - **入力の配置:** `positional` に指定できるのはパラメーター名のみです (ボディのフィールドは指定できません) 。必須の位置引数は省略可能な位置引数より前に置き、リスト型のパラメーターは最後に置く必要があります。`flagName` と `bind` には、パラメーター名とボディのトップレベルのフィールド名を指定できます (`bind` は非同期にすることができ、`ctx` を受け取ります) 。
 - **パッケージキー:** インストール済みパッケージの追加キー ([`@crustjs/mcp`](/ja/docs/modules/mcp#the-mcp-key) の `mcp` など) は、生成されたコマンドのメタデータにコピーされます。ビルド後の CLI でも保持されるよう、JSON データを使用してください。
 
 ## `crust build` がチェックする内容 [#what-crust-build-checks]
 
-CLI に `acme.command()` が含まれる場合、`crust build` はサービスを展開し、生成されたコマンドとオーバーライドをチェックして、ファイル仕様データを `<id>/` 配下に書き込みます (スタンドアロンの `.extend(acme.extension)` を使うアプリでは、生成されたコマンドのチェックは行われませんが、`call()` と `api` 用の仕様データは引き続き書き込まれます) 。
+検証に成功した `crust build` は、`acme.command()` の配置場所ごとのオペレーション数を stderr に出力します。例:
+
+```text
+OpenAPI · acme: 1 generated, 1 excluded by policy, 1 deprecated, 2 skipped
+  missing-operation-id (1): GET /unmapped has no operationId, so it gets no command
+    fix: Add a unique operationId to the operation in the spec
+  unsupported-body-type (1): POST /upload: the request body is multipart/form-data; only JSON bodies are generated
+    fix: Set `exclude: true` in its override, or write a command with the API client's `fetch()`
+```
+
+Crust は各メソッドとパスを 1 回ずつカウントします。除外された非推奨のオペレーションは、ID がなくても非推奨としてカウントされます。それ以外で `.each()` または `.override()` によって除外されたオペレーションは、除外済みとしてカウントされます。スキップされたオペレーションには、複数の理由がある場合があります。理由ごとに、影響を受けるオペレーションの数と、修正方法を示した例が 1 つ表示されます。いずれの除外も、ビルドの失敗にはつながりません。
+
+スタンドアロンの `.extend(acme.extension)` は、コマンドの生成やカバレッジの報告は行わずに、`call()` と `api` 用のファイル仕様データを書き込みます。
 
 - **サポートされていないドキュメント** (`unsupported-version`): 仕様を OpenAPI 3.0 または 3.1 に変換してください。オペレーションのオーバーライドでは解決できません。
 - **成果物 ID の衝突:** 同じサービスを複数回マウントした場合は、その `<id>/` ファイルが再利用されます。一方、`id` が重複する独立したファイルベースのサービスがあると、`crust build` は失敗します。`defineApi()` でそれぞれ異なる `id` を設定してください。
@@ -332,13 +348,13 @@ CLI に `acme.command()` が含まれる場合、`crust build` はサービス�
   - 無効なコマンド名、グループ名、引数名、フラグ名 (`unusable-name`、`unflaggable-name`) 、または `positional` の順序が無効 (`positional-order`)
   - `.override()` の不明または古いエントリ／パラメーター (`override-unknown-operation`、`override-stale`、`override-unknown-param`)
   - `.onConfirm()` のない `confirm` (`confirm-without-handler`) 、または配列／タプル以外に対するオーバーライドでの `paginate` 指定 (`paginate-needs-array`)
-- **自動的にスキップされるもの:** `snapshot()` を想定どおりのコマンドと比較してください。`command: apiCommand` を指定すると、`api --list` で利用できないオペレーションに印が付き、`api <path>` からは引き続きそのエンドポイントにアクセスできます:
+- **自動的にスキップされるもの:** `command: apiCommand` を指定すると、`api --list` で利用できないオペレーションに印が付き、`api <path>` からは引き続きそのエンドポイントにアクセスできます:
   - `operationId` の欠落または重複、あるいは 2xx レスポンスがない (`missing-operation-id`、`duplicate-operation-id`、`no-success-response`)
-  - サポートされていない入力が必須になっている: JSON 以外のボディ、Cookie パラメーター、`content` で記述されたパラメーター、またはサポートされていないパラメーターのスタイル／形式 (`unsupported-body-type`、`required-cookie-param`、`content-param`、`unsupported-param-style`)
+  - サポートされていない入力が必須になっている: JSON 以外のボディ、Cookie パラメーター、`content` で記述されたパラメーター、またはサポートされていないパラメーターのスタイル／シェイプ (`unsupported-body-type`、`required-cookie-param`、`content-param`、`unsupported-param-style`)
 
 ## テストで CLI のサーフェスを確認する [#the-clis-surface-in-a-test]
 
-テストで [`snapshot(app)`](/ja/docs/api/crust#snapshotapp) を使えば、固定した仕様が更新されるたびに CLI の変更点を確認できます。
+特定のコマンドが存在することを保証するには、[`snapshot(app)`](/ja/docs/api/crust#snapshotapp) でそのパスをアサートします。オーバーライドの `expect` が検証するのは HTTP ルートであり、Crust がそのコマンドを生成したかどうかではありません。固定した仕様が変更されたときに CLI 全体を確認するには、スナップショットを保存します。
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

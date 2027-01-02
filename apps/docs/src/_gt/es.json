@@ -1,6 +1,4 @@
 {
-  "01a0d7f1ba6c6b65": "¿Te resultó útil esta página?",
-  "025538a612b475ea": "Omitir",
   "04b40743a4584565": "Publica en npm para usuarios que tengan Node.js o Bun.",
   "06a883fedd8f6bdc": "Pulsa Tab y mi pequeño ayudante te sugerirá comandos y flags.",
   "086a8e9755fa6a3a": "Crear un proyecto",
@@ -8,18 +6,42 @@
   "0f294dbb525082c0": "Paquete de JavaScript",
   "0f98f42181f1365e": "Árbol de comandos",
   "1086dd131e36d045": "Distribuye un ejecutable por plataforma con Node.js o Bun integrado.",
+  "10da7d087cc8511f": "Cerrar",
+  "122cc6fcfa5855d8": "Medimos el tráfico, su procedencia y el rendimiento de las páginas para mejorar este sitio. También medimos las interacciones con el sitio, incluidos los resultados de búsqueda, los clics en enlaces y las acciones de copia.",
+  "18780a510e473fac": "¿Qué necesitan mis usuarios?",
   "1a351bba2bb3f74b": "Cerrar la invitación a dar una estrella",
-  "222febaf80bd2401": "Desactualizado",
   "242b9f5916d18f81": "Privacidad del sitio web",
   "246c28e7160d0134": "Bundle",
+  "2b0ee539c4a77d10": "¿Necesito agentes de IA o MCP?",
+  "352f57f0e6235f5a": [
+    "Sí. ",
+    {
+      "c": "Instala Crust",
+      "i": 1,
+      "t": "a"
+    },
+    " en un proyecto con Node.js 24+ o Bun 1.4+. No hace falta generar la estructura del proyecto."
+  ],
+  "353195c3a2a687af": [
+    "Los paquetes de JavaScript necesitan el entorno de ejecución para el que se crearon. Los ",
+    {
+      "c": "binarios independientes",
+      "i": 1,
+      "t": "a"
+    },
+    " lo incluyen. Si distribuyes un binario a través de npm, su lanzador necesita Node.js."
+  ],
+  "3a2f3a83388187e4": "No se puede copiar automáticamente. Copia el texto seleccionado.",
   "3af8cbe821e1e3eb": "Distribución",
-  "3e1c961b12afae84": "No",
   "3ee00b25e193ba8a": "Extensiones",
   "403a6280cb5dae48": "Prueba a escribir algo mal",
   "40aac60eabaebed9": ["Mediana de ", ["_gt_1"], " ejecuciones en caliente · cuanto menor, mejor"],
+  "43290555131d0931": "¿Puedo usar un proyecto existente?",
   "43d7ae2b2a420042": "Pruébalo",
+  "46441498a7fa6c36": "Copiar instrucciones de configuración para tu agente de programación",
   "4999e49b3ee0e810": "Activa el control de privacidad global (Global Privacy Control) o la opción No rastrear (Do Not Track) en tu navegador para desactivar el seguimiento de las interacciones. Seguiremos midiendo los datos básicos de tráfico y rendimiento.",
   "4af2187bd68838b9": "Primeros pasos",
+  "4f243cf8e71d2f6d": "¿Crust necesita Bun?",
   "50c41552fb265782": "comandos",
   "518fdd4ae2503530": "Ordenar por tiempo de inicio (ms)",
   "51d6979f49773646": "Privacidad del sitio web",
@@ -34,23 +56,20 @@
     },
     " y el tamaño del bundle minificado de una interfaz de línea de comandos con tres comandos."
   ],
-  "57c2c93868160c05": "Incorrecto",
   "5a25ef65f1114f40": "Del inicio al cierre (ms)",
   "5a5d9be1bd5e6980": "Comandos",
   "5a9666571d6178ba": "Los informes de interacción pueden incluir la página, el idioma y la acción, pero no los términos de búsqueda, el texto copiado ni los parámetros de URL. No grabamos sesiones ni usamos identificadores persistentes de visitantes.",
   "5d4aef686089b738": "Llamada a una herramienta MCP",
-  "6488a89429ce671f": "Sí",
   "661bd6b6ff68bf48": "¡He detectado una errata! ¿Querías decir --butter?",
+  "69cbfb1272fdab0f": "Copiar instrucciones",
   "6e84be39c97648e1": "Tamaño del bundle de Node.js",
   "71f4c6bf0d1587d2": "Inicio",
-  "729cfc9769831131": "Poco claro",
+  "74b44edd5f6a3088": "Preguntas frecuentes",
   "770a225df47266a9": "Guía de compilación",
   "7785b9c923092c58": "Entorno de ejecución",
   "7d5e182467672d61": "Extensiones",
-  "80cd7301c6987c5c": "¿Qué podríamos mejorar? (opcional)",
   "81066e12991c7d37": "Mi SKILL.md explica a los agentes cómo ejecutar toast en una terminal.",
   "89bad4f32a390b67": "Qué mide crustjs.com y cómo desactivar el seguimiento de interacciones.",
-  "8e64db450d54430a": "No se pudo copiar",
   "937f14760bd67838": "Sin marco de trabajo",
   "948a5bdc27d5caee": "Mantequilla",
   "98a18aa910bc2685": "¡Dame una estrella en GitHub!",
@@ -59,15 +78,37 @@
   "9db5a0a89af37073": "Resultados completos",
   "9f18a087dd2dc9da": "Nivel de tostado",
   "a38e7084b04df477": "Hacer saltar la notificación",
-  "a7401723e12a4159": "Medimos el tráfico, las fuentes de referencia y el rendimiento de las páginas para mejorar este sitio. También analizamos cómo se usa la documentación, incluidos los resultados de búsqueda, los clics en enlaces, las acciones de copia y los comentarios.",
   "a8f12c3e61ef08f4": "Ordenar por tamaño del bundle (kB)",
   "aabe06a09ab844cf": "Marco de trabajo",
+  "b3872836b17ec1af": [
+    "Puedes ",
+    {
+      "c": "ejecutar Crust en Node.js",
+      "i": 1,
+      "t": "a"
+    },
+    " sin Bun. El comando ",
+    {
+      "c": "crust build",
+      "i": 2,
+      "t": "code"
+    },
+    " sigue necesitando Bun para todos los destinos."
+  ],
   "b73e65548d99081c": ["Con ", ["_gt_1"], " comandos"],
   "bc43e6c84ea23c1f": "Inicio a gran escala",
   "bd7d79ff121644d4": "Prueba otro nivel de tostado o añade una extensión.",
   "beb446fb0e03573d": "Prueba de rendimiento",
+  "bf84f1b10aa4adce": [
+    "No. Añade ",
+    {
+      "c": "skills para agentes o herramientas MCP",
+      "i": 1,
+      "t": "a"
+    },
+    " solo si las necesitas. Las extensiones que no uses quedan fuera de tu bundle."
+  ],
   "c3ab459b63e238b7": "Escalabilidad",
-  "ca18f1b2ecdd2249": "¡Gracias por tus comentarios!",
   "ca2f274cf4778f88": "Desglose del tamaño del bundle",
   "cac157d499bdd3cd": "Crea interfaces de línea de comandos que los agentes puedan usar.",
   "cd8a585cfc5aab25": "Ejecuta toast mcp para que los agentes puedan pedir tostadas sin usar una terminal.",
@@ -78,7 +119,6 @@
     "Tiempo de inicio y tamaño del bundle de una interfaz de línea de comandos de tres comandos en ",
     ["_gt_1"]
   ],
-  "d98da99546d2e69b": "Faltan detalles",
   "d9e2f700efcdec46": "Usamos las direcciones IP para limitar las solicitudes, pero no las guardamos junto con los informes de interacción. Conservamos estos informes durante un año.",
   "da8ee50967a68fe5": "Próximamente",
   "e249d35b26c26198": "Mover la notificación",

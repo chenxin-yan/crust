@@ -40,6 +40,12 @@ stdio サーバーは MCP プロトコルのリビジョン 2026-07-28 で通信
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
+CLI にすでに `mcp` コマンドがある場合は、`commandName` を設定してサーバーの名前を変更してください。`config` サブコマンドも一緒に移動します。
+
+<include lang="ts">../../../examples/modules/mcp.ts#renamed</include>
+
+この例では、`my-cli serve-mcp config` は `my-cli serve-mcp` を起動するための設定を生成します。メタデータのキーは `mcp` のままです。名前をリテラルで指定すると、[`run()`](/ja/docs/api/crust#runapp-path-input-options) のパスが型チェックされます。動的な `string` やオプショナルとして型付けされた名前を使うと、コマンドツリーは確定しないままになります。
+
 ### クライアントの設定 [#client-configuration]
 
 `mcp config` は、実行中のプロセスをもとに起動コマンドを決定します。
@@ -62,7 +68,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 クライアントの設定ファイルには何も書き込まれません。スニペットを貼り付けるか、ワンライナーのコマンドを実行してください。
 
-- **起動コマンドの上書き:** `launch: { command, args }` を設定します (たとえば、インスペクターやウォッチモードなど開発時専用のフラグを外したい場合)。`args` には `mcp` を含める必要があります。
+- **起動コマンドの上書き:** `launch: { command, args }` を設定します (たとえば、インスペクターやウォッチモードなど開発時専用のフラグを外したい場合)。Crust は `args` を指定されたとおりに使用します。サーバーのコマンド名 (デフォルトは `mcp`) を含めてください。
 - **パスと環境:** 作業ディレクトリや環境変数 (`NODE_OPTIONS` など) は引き継がれません。絶対パスを使用し、環境変数はクライアントの `env` 設定で指定してください。フラグの [`env` フォールバック](#tools)はこの設定を読み取ります。
 
 ## ツール [#tools]
@@ -71,10 +77,10 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 - Command Action を持っている(そのため、ルートは Command Action を持つ場合にのみツールになります)
 - 表示されている:`hidden` ではなく、非表示のコマンドの配下にもない
-- `mcp: false` を設定しておらず、これを設定したコマンドの配下にもない(`mcp` コマンドはこれを設定しています)
+- `mcp: false` を設定しておらず、これを設定したコマンドの配下にもない(サーバーコマンドはこれを設定しています)
 - アプリケーションに属している([生成された OpenAPI コマンド](/ja/docs/modules/openapi#generated-commands)を含む)。`completion`、`schema`、`api` などの拡張機能のコマンドをツールにするには、そのコマンド自体またはその上位のコマンドを選択する `include` パスが必要です。
 
-`include` パスはすべて正規のコマンドパスでなければなりません。非表示のコマンドも指定できます。パスのスペルミスやエイリアスを指定するとエラーがスローされ、不明なパスがそれぞれ一覧表示されます。`mcp: false` は `include` より優先されるため、`mcp` がツールになることはありません。
+`include` パスはすべて正規のコマンドパスでなければなりません。非表示のコマンドも指定できます。パスのスペルミスやエイリアスを指定するとエラーがスローされ、不明なパスがそれぞれ一覧表示されます。`mcp: false` は `include` より優先されるため、サーバーとその `config` サブコマンドは、名前を変更した場合でもツールになることはありません。
 
 ### `mcp` キー [#the-mcp-key]
 
@@ -84,7 +90,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 - `mcp: false` を指定すると、そのコマンドとその配下のすべてがツールから除外されます。エージェントに無人で実行させるべきでないコマンドや、ブラウザでのサインインなど人の操作が必要なコマンドに使います。[`crustjs/openapi`](/ja/docs/modules/openapi#overrides) が生成するコマンドでは、オーバーライドでこのキーを指定します。
 - オブジェクトを指定すると、ツールの[アノテーション](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)を仕様どおりの名前で保持します：`title`、`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`。これらはヒントとしてそのままクライアントに渡されます。クライアントは安全性の判断にこれらを頼ってはいけません。
-- コマンドで `mcp` を設定しているアプリケーションには、`createMcpServer()` で提供する場合でも、必ず `mcp()` をインストールしてください。プロジェクト内のどこかで `@crustjs/mcp` をインポートすると、コマンドメタデータの型に `mcp` が追加されます。`mcp()` をインストールせずにこれを設定すると、ソースからの実行時と `crust build` の両方で `DEFINITION` エラー (`unowned-key`) になります。
+- コマンドで `mcp` を設定しているアプリケーションには、`createMcpServer()` で提供する場合でも、必ず `mcp()` をインストールしてください。プロジェクト内のどこかで `@crustjs/mcp` をインポートすると、コマンドメタデータの型に `mcp` が追加されますが、拡張機能はインストールされません。キーを管理する拡張機能がないことが型から判明している場合は、TypeScript がエントリの時点でエラーにします。ソースからの実行時と `crust build` でも、組み立てられたコマンドがチェックされます (`DEFINITION`、`unowned-key`)。
 - ルートで `false` を指定するとすべてのコマンドが対象となり、サーバーはツールを一つも公開しません。ヒントはルートツールのアノテーションになります。
 
 ツール名は、正規のコマンドパスを `_` で連結したものです (`deploy api` は `deploy_api` になります) 。ルートは自身の名前を使い、エイリアスがツールになることはありません。次の場合、ツール一覧の構築時に該当するパスを示して例外がスローされます：
@@ -172,4 +178,6 @@ CLI 以外でサーバーを提供する場合、`serveStdio(app, options?)` は
 
 ## その他のエクスポート [#other-exports]
 
-[`mcp config`](#client-configuration) の出力をプログラムから生成するためのヘルパー (`currentLaunch()`、`resolveLaunch()`、`renderClientConfig()`、`renderClaudeAddCommand()`、`MCP_CLIENTS`) と、すべての型 (`McpClient`、`McpLaunch`、スキーマ型) は、[パッケージのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts)からエクスポートされています。
+[`mcp config`](#client-configuration) の出力をコードで生成するには、`currentLaunch(commandName?)` または `resolveLaunch(execPath, entry, compiled, execArgv?, commandName?)` を使用します。どちらもデフォルト値は `mcp` です。得られた起動情報を `renderClientConfig()` または `renderClaudeAddCommand()` に渡してください。
+
+[パッケージのエントリーポイント](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts)からは、`MCP_CLIENTS`、`McpClient`、`McpLaunch`、スキーマ型もエクスポートされています。

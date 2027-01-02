@@ -12,7 +12,7 @@ npm install @crustjs/auth
 
 Bun 使用 `Bun.secrets`。如需在 Node.js 上支持操作系统密钥环，请将 `@napi-rs/keyring` 安装为依赖项。如果构建的是 Node.js 运行时包，还需将其加入 [`crust.external`](/zh-Hans/docs/guide/build-and-distribution#keep-dependencies-external)。[Node.js 二进制文件](/zh-Hans/docs/guide/build-and-distribution#nodejs-binaries)不支持原生插件。
 
-如果没有密钥环，新的登录信息可能会以**明文**形式存储。可设置 `strict: true` 强制要求加密，或使用 `onWarning` 提醒用户。请参阅[加密与操作系统密钥环](#encryption-and-the-os-keyring)。
+如果没有密钥环，新的登录信息可能会以**明文**形式存储。可设置 `strict: true` 强制要求加密写入，或使用 `onWarning` 提醒用户。请参阅[加密与操作系统密钥环](#encryption-and-the-os-keyring)。
 
 ## 快速示例 [#quick-example]
 
@@ -30,13 +30,17 @@ Bun 使用 `Bun.secrets`。如需在 Node.js 上支持操作系统密钥环，�
 
 - 请在代码中声明 `apiOrigins`，切勿从环境变量中读取；配合 `baseUrl` 使用时，无论是已存储的令牌还是 `env` 令牌，都只会针对这些源返回。`resource` (RFC 8707) 会在登录和刷新时发送，且绝不会从 `apiOrigins` 推导得出。
 - 当设置了 `env` 且其值不为空时，`token()` 会直接返回去除首尾空白后的值，不会对其进行存储、刷新或吊销 (但仍会根据 `apiOrigins` 检查 `baseUrl`) 。
-- `credentials.json` 位于应用的[状态目录](/zh-Hans/docs/modules/store#storage-paths)中。若设置了 `strict: true`，则密钥环不可用时会抛出 `CredentialKeyError`。
+- `credentials.json` 位于应用的[状态目录](/zh-Hans/docs/modules/store#storage-paths)中。若设置了 `strict: true`，任何会以明文存储令牌的写入操作都会失败，并抛出 `CredentialKeyError`。已有的明文令牌仍可正常读取。
 
 <include lang="ts">../../../examples/modules/auth.ts#storage</include>
 
 ### 登录 [#signing-in]
 
-`auth.login(options)` 会发现服务器 (按进程缓存) ，运行浏览器流程或设备流程，并保存令牌。使用 `flow: "auto"` (默认值) 时，它会按照[选择登录方式](#choosing-a-login)选取流程，并在结果为 `"refuse"` 时抛出 `LoginRequiresInteractionError`。如果在等待登录期间有登出或另一次登录先完成提交，本次登录将失败并抛出 `StaleCommitError`，且不会保存任何内容。
+`auth.login(options)` 会发现服务器，运行浏览器流程或设备流程，并保存令牌。发现结果按进程缓存。默认的 [`flow: "auto"`](#choosing-a-login) 会在结果为 `"refuse"` 时抛出 `LoginRequiresInteractionError`。
+
+完成发现后，`auth.login()` 会记录该配置文件的状态。如果在本次登录保存令牌之前，该配置文件已有另一次登录或登出先完成提交，本次登录将失败并抛出 `StaleCommitError`。在发现期间登出不一定能阻止尚未完成的登录。
+
+在同一进程中，如果针对同一凭据的第一次登录仍未结束，再发起第二次登录会抛出 `LoginInProgressError`。
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
 
@@ -315,6 +319,8 @@ Crust 绝不会自动修复 `CredentialStoreCorruptError`。对于 `createAuth()
 
 ## 取消 [#cancellation]
 
-- **Signal 支持：** 所有执行网络或文件 I/O 的异步方法都接受 `{ signal }` 参数 (`status()` 和 `profiles.list()` 除外，二者不接受任何参数) ，并在中止时以 `AbortError` 拒绝。请将 Crust 命令的 `ctx.signal` 传递下去。
-- **首次写入之前与之后：** 变更操作在首次写入之前 (包括等待锁的期间) 均可取消。一旦开始写入 (无论是刷新标记、登录提交、登出删除还是重置) ，操作都会执行到底。
-- **中止 `logout()`：** 若在本地删除之后中止，只会取消远程吊销，并报告 `remote: "unknown"`。
+将 [action 的 `signal`](/zh-Hans/docs/guide/login) 传给 `auth.token({ signal })` 等调用。`status()` 和 `profiles.list()` 不接受参数。
+
+- 取消后，尚未完成的读取操作仍可能返回缓存的令牌。使用前请先调用 `signal.throwIfAborted()` 进行检查。
+- 等待锁时可以取消。但写入一旦开始 (刷新标记、提交登录、登出时删除或重置) ，就会一直执行到完成。
+- 如果在本地删除完成后中止 `logout()`，则只会取消远程吊销，并报告 `remote: "unknown"`。

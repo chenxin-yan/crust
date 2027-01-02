@@ -7,6 +7,8 @@ Un Context proporciona a tus comandos una dependencia, como un cliente de API o 
 
 Usa un Context cuando los comandos compartan un servicio, cuando haya que gestionar la inicialización o la limpieza, o cuando las pruebas necesiten un reemplazo. Para utilidades sin estado, basta con una importación normal.
 
+En `.action(({ args, ctx, stderr }) => …)`, el argumento completo es el **contexto de la acción**. Solo `ctx` es el conjunto de dependencias declaradas con `.use()`. Un [hook de extensión](/es/docs/guide/extensions#hooks) recibe su propio contexto: su `ctx` contiene las dependencias que usa la extensión, no las de la acción.
+
 ## Definir y proporcionar [#define-and-provide]
 
 Empieza la definición con `defineContext()`, complétala con `.setup()`, proporciona una instancia con `.provide()`, declara que el comando la lee con `.use()` y espera su valor en la acción:

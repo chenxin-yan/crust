@@ -179,11 +179,11 @@ const history = createStore({
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
 
-- Los callbacks `validate` del núcleo se ejecutan en la lectura y en la mutación, y lanzan una excepción para rechazar un valor; si devuelven `{ value }`, transforman el valor, pero solo en la mutación.
+- Lanza una excepción desde `validate` para rechazar un valor. Devuelve `{ value }` para transformarlo, pero solo en las escrituras. En el caso de los arrays, devuelve una copia, como `{ value: items.toSorted() }`. Modificar la entrada directamente puede invalidar el archivo guardado.
 - Un campo del núcleo sin `default` es opcional, salvo que esté marcado como [`required`](#reading-without-throwing).
-- Un campo con esquema delega la validación, la transformación, los valores predeterminados y la opcionalidad en su `schema` de Standard Schema v1, y no puede establecer además `default`, `required` ni `validate`. `read()` devuelve la salida del esquema sin escribir nada. Las salidas del esquema deben ser valores compatibles con JSON (las que no lo son, como `Date`, se rechazan en tiempo de compilación).
+- Un campo con schema delega la validación, la transformación, los valores predeterminados y la opcionalidad en su `schema` de Standard Schema v1, y no puede establecer además `default`, `required` ni `validate`. `read()` devuelve la salida del schema sin escribir nada. Las salidas del schema deben ser valores compatibles con JSON (las que no lo son, como `Date`, se rechazan en tiempo de compilación).
 - Un campo de cadena (escalar o array) puede establecer `choices`; una tupla literal restringe el tipo del campo, y un `default` que no esté en `choices` lanza `DEFINITION`.
-- Un campo sin procesar (`{ raw: true }`, sin otras claves) se lee como `unknown`, sin valores predeterminados, coerción ni validación; las mutaciones requieren valores que puedan serializarse y deserializarse en JSON sin cambios (`undefined` elimina la clave).
+- Un campo sin procesar (`{ raw: true }`, sin otras claves) se lee como `unknown`, sin valores predeterminados, conversión implícita ni validación; las mutaciones requieren valores que puedan serializarse y deserializarse en JSON sin cambios (`undefined` elimina la clave).
 - Las mutaciones vuelven a validar los valores transformados para garantizar que se lean de forma idéntica, y rechazan `undefined` explícito en los campos del núcleo con valor predeterminado y en los `required`, así como los valores que no pueden serializarse y deserializarse en JSON sin cambios (`NaN`, `Infinity`, `-0`, arrays dispersos, propiedades `undefined`, referencias circulares).
 
 ## Errores [#errors]

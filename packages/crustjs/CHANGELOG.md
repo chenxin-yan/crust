@@ -1,5 +1,48 @@
 # crustjs
 
+## 0.17.0
+
+### Minor Changes
+
+- [#1125](https://github.com/chenxin-yan/crust/pull/1125) [`f8cb327`](https://github.com/chenxin-yan/crust/commit/f8cb3275afa99ea4f60ca0beaf5f2d1a78ca2180) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Use `defineError(code, make)` from `crustjs` to create application errors with typed arguments and narrow them with `instanceof`. `--json` shows the code, message and optional JSON details without exposing the cause. Errors default to exit status 1 unless you specify an integer from 1 to 255.
+  
+  `@crustjs/utils/json` now exports `isErrorCode(value)` to check the same code syntax as `errorCode(error)`.
+
+- [#1126](https://github.com/chenxin-yan/crust/pull/1126) [`a191c19`](https://github.com/chenxin-yan/crust/commit/a191c192939b19445f5f4735690bb0d4e0039d1b) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Declare `defineExtension(id, { scope: "root" })` before calling `.renderer()`. Omitting `scope` still means `"subtree"`, even when you attach the Extension at the root. No change is needed for `.extend(json())`.
+  
+  Narrow a dynamic scope before calling `defineExtension()`. A `.factory()` callback must return an Extension with the same scope as the handle it receives.
+
+- [#1116](https://github.com/chenxin-yan/crust/pull/1116) [`3021c51`](https://github.com/chenxin-yan/crust/commit/3021c51a09f43d1d7af70bea198353601168a3f3) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** Install the Help and Config commands as independent Extensions. Omit an Extension to keep its implementation out of the bundle.
+  
+  - Replace `.extend(help({ command: helpCommand }))` with `.extend(help(), helpCommand())`. Use `help()` for `--help` and `helpCommand()` for `help [command...]`. In command gates, compare `command.extension` with `helpCommand.id`. Keep `help` in section filters.
+  - Remove `command: configCommand` from `defineConfig()`. Replace `.extend(config.extension)` with `.extend(configFlags(config))` for file-backed flags and the Configuration section. Add `configCommand(config)` where you want `config get`, `set`, `unset` and `list`. Typed `run()` now checks these subcommand paths. In gates, replace `config.extension.id` with the id of the `configCommand(config)` Extension, not `configFlags(config).id`.
+  - Rename either command with `helpCommand({ commandName: "guide" })` or `configCommand(config, { commandName: "settings" })`.
+
+- [#1127](https://github.com/chenxin-yan/crust/pull/1127) [`7adf929`](https://github.com/chenxin-yan/crust/commit/7adf92954dd6e29b7b7a3176e01a4809d6e49d45) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - `crust build` now reports generated, excluded, deprecated and skipped operations for each OpenAPI service command. Each skip reason includes a count, an example and a fix. Exclusions and skips do not fail the build.
+  
+  Extension build hooks can use `stderr(message)` from their build context to print diagnostics without adding files to the CLI.
+
+- [#1119](https://github.com/chenxin-yan/crust/pull/1119) [`5fa0d55`](https://github.com/chenxin-yan/crust/commit/5fa0d550e6a271d81c94757f6b4812f5adcb071f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** With `strictNullChecks` enabled, TypeScript now reports known missing Extension owners when you pass a command tree to `execute()`, `run()`, `at()` or `snapshot()`. With it disabled, Crust checks ownership during preparation. An import makes a custom definition key visible across the project, but only an Extension on the command or an ancestor can own it. For example, install `prompts()` above a command that sets `prompt` on a flag, or `mcp()` on the root for `mcp` metadata. You can still define reusable commands before installing the owner.
+  
+  If you explicitly annotate an Extension that calls `.owns()`, preserve its inferred return type or pass the claimed keys as the final `Owned` type argument. For example, use `"flags:hint"` for `.owns({ flags: { hint: true } })`.
+
+- [#1114](https://github.com/chenxin-yan/crust/pull/1114) [`71e88c6`](https://github.com/chenxin-yan/crust/commit/71e88c6fe18bf2798983b46dfc34fe6494931674) Thanks [@dependabot](https://github.com/apps/dependabot)! - **Breaking:** The `skills@1.12.2` registry removes `iflow-cli` and makes Replit project-only. Remove `iflow-cli` from agent selections and use project scope for Replit. Cursor, Goose, Kiro, OpenCode and other agents now read the shared `.agents/skills` directory at both scopes. Uninstall no longer visits their former directories. Remove an old symlink only after checking that it points to the shared skill.
+  
+  Global installs, detection and removal now follow the active Hermes and OpenClaw profiles.
+
+- [#1129](https://github.com/chenxin-yan/crust/pull/1129) [`19cb12b`](https://github.com/chenxin-yan/crust/commit/19cb12b3a00015c98d793d414fc4dca95a1c9b2d) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Define caller advice with `defineDiagnostic(code, make)` and send it with `report(record)` from actions, Context setups and Extension hooks with I/O. Read `outcome.diagnostics` after `run()` and narrow records with the factory's `.is()`.
+  
+  Renderers can implement `diagnostic(record)`. With `--json`, reported advice, command-line deprecations and `nextSteps()` suggestions now print as separate JSON records on stderr. Text output, results, events and exit codes stay separate. If you construct test doubles, add `diagnostics` to `RunOutcome`, `report` to `InvocationIO` and `lineEnded` to `OutputStream`.
+
+### Patch Changes
+
+- [#1122](https://github.com/chenxin-yan/crust/pull/1122) [`e97bf59`](https://github.com/chenxin-yan/crust/commit/e97bf59e7baff614146c98214258a27dd27fb6fd) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Clarify in the authoring skill that `yield` is silent in text mode. Show live progress on stderr and return the final result as data.
+- Updated dependencies [[`f8cb327`](https://github.com/chenxin-yan/crust/commit/f8cb3275afa99ea4f60ca0beaf5f2d1a78ca2180)]:
+  - @crustjs/utils@0.7.0
+  - @crustjs/progress@0.4.4
+  - @crustjs/prompts@0.7.3
+  - @crustjs/store@0.8.4
+
 ## 0.16.0
 
 ### Patch Changes

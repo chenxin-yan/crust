@@ -1,27 +1,35 @@
 ---
-title: エージェント向けCLIの構築
-description: コーディングエージェントやスクリプトが推測に頼らず操作できるCLIを作りましょう。
+title: エージェント向けの CLI を構築する
+description: コーディングエージェントやスクリプトが推測に頼らずに操作できる CLI を作りましょう。
 ---
 
-プロンプトに応答できない呼び出し元を想定して設計しましょう。明示的な入力を受け付け、構造化データを返し、終了ステータスとエラーコードで失敗を区別できるようにします。
+エージェントがプロンプトに応答しなくても `my-cli deploy staging --json` を実行できるようにしましょう。明示的な入力を受け付け、データを返し、失敗は終了コードで報告します。
 
-コーディングエージェントを使ってCLIを**作成**する方法については、[AIエージェントのセットアップ](/ja/docs/agent-setup)を参照してください。
+コーディングエージェントを使って CLI を**作成**する方法については、[AI エージェントのセットアップ](/ja/docs/agent-setup)を参照してください。
 
-以下の各要素は、必要に応じて有効化する拡張機能またはコマンド宣言です。エージェント向けの拡張機能をルートに登録してください (順序は問いません) 。
+必要な拡張をルートに登録します (順序は問いません) 。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/agents.ts#app
 </include>
 
-以下で使用するコマンドは[`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)にあります。
+[実行可能なサンプルの全体](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)
 
 ## エージェントによる CLI の利用方法 [#how-agents-use-your-cli]
-
-どのインターフェースでも、同じコマンド定義を使用します。
 
 - **シェル：** エージェントが必要に応じて[コマンドを検出](#discovery)できるようにします。stdin、パイプライン、拡張機能のフラグを使う場合はこちらを選んでください。
 - **[スキル](#skills)：** CLI をいつ使うべきかを含む指示を、シェルを使うエージェントにあらかじめ渡します。ただし、実行ファイル自体は引き続き必要です。
 - **[MCP](#mcp)：** シェルを持たないクライアントに、選択した action をツールとして公開します。呼び出し時の stdin は空になり、拡張機能のフラグも渡せません。
+
+## 繰り返し行うタスクを1つのコマンドにまとめる [#give-a-recurring-task-one-command]
+
+まず、エージェントが頻繁に答える必要のある質問から考えましょう。たとえば「直近の本番ロールアウトは回復したか？」という質問に答えるには、リリースを一覧表示し、最新のデプロイを特定し、その失敗とトラフィックを確認する必要があるかもしれません。呼び出し側が毎回この手順を繰り返しているなら、`my-cli rollout-check prod --json` のような読み取り専用のコマンドを検討してください。
+
+- **デプロイの特定は一度だけにする。** 両方の読み取りにその ID を使い、途中で新しいデプロイが作成されても確認対象のリリースが変わらないようにします。action 内で、共有の [Context](/ja/docs/guide/contexts) や [OpenAPI クライアント](/ja/docs/modules/openapi#the-api-client) を使って読み取りをまとめましょう。1回の CLI 呼び出しで複数のリクエストを送信できます。
+- **決定の根拠を返す。** デプロイ ID、時間枠、リクエスト数、失敗数を含めます。リクエストが1件もなかった場合は、`healthy` ではなく `inconclusive` を返します。stderr で[制限事項を報告する](/ja/docs/guide/terminal-io#report-advice)場合でも、判定は結果に含めてください。
+- **次の決定は呼び出し側に任せる。** 失敗を調べるための[コマンドを提案](#next-steps)します。確認のついでにデプロイをロールバックするような副作用を持たせてはいけません。
+
+個々のオペレーションは、ほかの質問にも使えるよう引き続き利用できるようにしておきましょう。呼び出し側が毎回異なる組み合わせを必要とするなら、組み合わせごとにコマンドを追加するのではなく、[検出](#discovery)を改善してください。
 
 ## 構造化入力 [#structured-input]
 
@@ -41,7 +49,7 @@ Deploying v2 to staging             # stderr
 
 ## JSON output [#json-output]
 
-データは `.action()` から返し、人が読むための表示には [`.print()`](/ja/docs/api/crust#printprinter) を使います。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、戻り値が 1 行の JSON として stdout に出力されます (表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください) 。
+データは `.action()` から返し、人が読むための表示には [`.print()`](/ja/docs/api/crust#printprinter) を使います。[`json()`](/ja/docs/modules/extensions/json) を使うと `--json` が追加され、戻り値が 1 行の JSON として標準出力に出力されます (表示テキストの扱いについては、その[仕様](/ja/docs/modules/extensions/json#behavior)を参照してください) 。
 
 `deploy` の `Deploying` 行のようなリアルタイムの進捗表示は `stderr()` またはスピナーで出力し、呼び出し側が [`--quiet` フラグ](/ja/docs/guide/error-handling#quiet-output)で非表示にできるようにします。
 
@@ -49,9 +57,7 @@ Deploying v2 to staging             # stderr
 $ my-cli deploy staging --json
 Deploying latest to staging                              # stderr
 {"target":"staging","release":"latest","dryRun":false}   # stdout
-Next steps:                                              # stderr, see below
-  Watch the rollout:
-    my-cli status staging
+{"type":"diagnostic","code":"NEXT_STEPS",…}              # stderr, abbreviated
 ```
 
 - 失敗すると stderr に [JSON エラー](/ja/docs/modules/extensions/json#behavior)が出力されます。エラーには `NOT_FOUND` のような安定した `code` を付けておきましょう。そうすれば、エージェントはメッセージを解析するのではなくコードで分岐できます。
@@ -67,11 +73,7 @@ Next steps:                                              # stderr, see below
   ../../../examples/guide/agents.ts#deploy
 </include>
 
-この1つの宣言で、次のことが実現します。
-
-- **型付け：** TypeScript が action の戻り値をチェックし、[`run()`](/ja/docs/api/crust#runapp-path-input-options) は `outcome.result` をスキーマの出力型として型付けします。
-- **検証：** 実行時に不一致があると、誤った形のまま出力せず、`OUTPUT` コードで失敗します。
-- **ドキュメント化：** スキーマライブラリが JSON Schema を生成できる場合、その内容が `schema`、MCP、スキル に反映されます。
+TypeScript が action の戻り値をチェックし、[`outcome.result`](/ja/docs/api/crust#runapp-path-input-options) の型を推論します。実行時に不一致があると `OUTPUT` で失敗します。ライブラリが JSON Schema を生成できる場合、その内容が `schema`、MCP、スキルで公開されます。
 
 ## ストリーミング [#streaming]
 
@@ -79,7 +81,7 @@ action を [async generator](/ja/docs/guide/commands#stream-events) として書
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-人が目にするのは、action が書き出した内容だけです。`--json` を指定すると、[`json()` が NDJSON を stdout にストリーミング](/ja/docs/modules/extensions/json#generator-actions)し、最後に結果またはエラーの行が 1 行出力されます。`stdout()` で明示的に書き出したテキストは stderr に移ります：
+デフォルトのテキスト出力では、`yield` は何も出力しません。ロールアウトを見守る人に向けた出力には、action が `stderr()` を使います。`--json` を指定すると、[`json()` が NDJSON を 標準出力 にストリーミング](/ja/docs/modules/extensions/json#generator-actions)します。最後のレコードには結果またはエラーが含まれます：
 
 ```sh
 $ my-cli status prod --json
@@ -90,7 +92,7 @@ ship: done                                                # stderr
 {"type":"result","data":{"target":"prod","healthy":true}} # stdout
 ```
 
-キャンセルされた呼び出しでは、最後の行が出力されないままストリームが終了します ([`json()` の制限事項](/ja/docs/modules/extensions/json#limitations)) 。最後の行を待つのではなく、終了ステータスを確認してください。
+終了ステータスは必ず確認してください。クリーンアップエラーなど、結果の後に発生した失敗は stderr に出力され、標準出力 の最後のレコードは変更されません。[キャンセル](/ja/docs/modules/extensions/json#limitations)されると、最後のレコードが出力されないままストリームが終了することがあります。
 
 同じイベントは `run()` の `onEvent` コールバックにも渡されます。MCP では、クライアントが進捗を要求している場合、yield のたびに[進捗通知](/ja/docs/modules/mcp#progress)が送信されます。この通知にはカウントが含まれ、文字列のイベントはそのメッセージとして使われます。
 
@@ -150,7 +152,7 @@ Deploying latest to prod           # stderr
 - 成功時：`.use(nextSteps)` を使うコマンドは `ctx.nextSteps` を await し、上の `deploy` と同じように、コマンド定義を指定して `.add(command, input, description)` を呼び出します。
 - 失敗時：`nextSteps({ onError })` は、`instanceof` で識別したエラーに対して復旧用のコマンドを返します。
 
-ステップは、そのまま実行できるコマンドラインとして、次のように stderr に出力されます。
+`--json` を指定した場合は、stderr に出力される `NEXT_STEPS` 診断の `details.steps` を読み取ります。`--json` を指定しない場合は、そのまま実行できるコマンドラインが次のように stderr に表示されます。
 
 ```sh
 $ my-cli deploy staging
@@ -209,6 +211,7 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 ターミナルを使わずに [CLI の境界](/ja/docs/guide/testing#capture-terminal-behavior)をテストします。
 
+- 正解がわかっている一般的なタスクを実行します。継続カーソル付きの空のページがリストの終わりと誤認されないこと、また根拠がないのに成功と報告されないことを確認します。
 - 標準出力を解析し、公開しているスキーマと一致するか比較します。stderr は別途確認し、診断情報や機密情報が含まれていないかを調べます。
 - 必須の入力と確認を省略し、失敗すること、プロンプトが表示されないこと、変更が行われないことを確認します。
 - 破壊的なオペレーションをプレビューし、何も変更されていないことを確認します。時間のかかるオペレーションをキャンセルし、クリーンアップが行われることを確認します。

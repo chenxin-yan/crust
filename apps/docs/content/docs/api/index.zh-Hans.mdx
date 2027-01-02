@@ -11,10 +11,11 @@ description: 查阅 crustjs 导出的公共方法、类型和错误。
 
 | 导出项                                                                              | 用途                                                                                                                                             |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [`defineCommand(name, meta?)`](/zh-Hans/docs/api/crust#definecommandname-meta)      | 构建带类型的命令或命令树                                                                                                                         |
+| [`defineCommand(name, meta?)`](/zh-Hans/docs/api/crust#definecommandname-meta)      | 构建类型化的命令或命令树                                                                                                                         |
 | [`defineArg(name, definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)   | 定义具名位置参数                                                                                                                                 |
 | [`defineFlag(definition)`](/zh-Hans/docs/api/types#defineflag-and-definearg)        | 定义可复用的标志，且不会放宽其类型                                                                                                               |
 | [`declareResult<T>(jsonSchema?)`](/zh-Hans/docs/api/crust#declareresulttjsonschema) | 声明结果类型及可选的 JSON Schema，不进行运行时校验                                                                                               |
+| [`defineDiagnostic(code, make)`](/zh-Hans/docs/api/crust#definediagnosticcode-make) | 定义类型化的通知或警告，以便通过 `report` 发送                                                                                                   |
 | [`defineContext(name)`](/zh-Hans/docs/api/types#contextbuilder)                     | 定义 Context 及其初始化函数                                                                                                                      |
 | [`defineExtension(id, options?)`](/zh-Hans/docs/api/types#extensionbuilder)         | 定义扩展 (默认作用于子树；也可使用 `{ scope: "root" }`，使其仅在入口生效并支持[根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)) |
 
@@ -41,6 +42,7 @@ description: 查阅 crustjs 导出的公共方法、类型和错误。
 
 | 导出项                                                                                 | 用途                                                |
 | -------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| [`defineError(code, make)`](/zh-Hans/docs/api/errors#defineerrorcode-make)             | 定义带有类型化参数和公开详情的应用错误              |
 | [`CrustError`](/zh-Hans/docs/api/errors)                                               | 报告带有稳定错误码和类型化详情的框架错误            |
 | [`unknownCommand(command, name)`](/zh-Hans/docs/api/errors#unknowncommandcommand-name) | 为 action 无法处理的词创建 `COMMAND_NOT_FOUND` 错误 |
 | [`errorDetails`](/zh-Hans/docs/api/errors#errordetails)                                | 向渲染器 (如 `json()`) 提供结构化错误详情           |

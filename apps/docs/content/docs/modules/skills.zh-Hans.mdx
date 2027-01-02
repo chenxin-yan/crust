@@ -39,7 +39,7 @@ my-cli skills uninstall --skill my-cli --scope global
 my-cli skills repair
 ```
 
-`--scope` 接受 `project` 或 `global`。使用 `--all` 时，作用域依次取自 `--scope`、`defaultScope`，最后回退为 `global`；不使用该参数时，若两项设置均未提供，交互式运行会提示选择。
+可选择 `--scope project` 或 `--scope global`。如果 `--scope` 和 `defaultScope` 均未设置，`--all` 会使用全局作用域，交互式运行则会提示选择。在你的主目录中，Crust 会将项目作用域视为全局作用域。
 
 在没有终端或使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，未回答的交互式提示会[直接失败](/zh-Hans/docs/modules/prompts#non-interactive-environments)。如需跳过交互式提示，请使用 `--all` 或指定以下参数：
 
@@ -52,7 +52,7 @@ my-cli skills repair
 ### 安装、卸载和修复 [#install-uninstall-and-repair]
 
 - **安装**会先链接共享文件夹，再链接所选的智能体。它不会删除任何链接。
-- **卸载**会移除所选 skills 的共享链接及其拥有的所有智能体链接。交互式提示会列出已链接的 skills，默认不预选任何一项。使用 `--all` 或 `--skill` 可跳过该提示。
+- **卸载**会针对每个所选 skill，移除其当前路径下的共享链接及其拥有的智能体链接。交互式提示会列出已链接的 skills，默认不预选任何一项。使用 `--all` 或 `--skill` 可跳过该提示。
 - **修复**会将共享链接指向当前副本，然后修复其拥有的智能体链接。仅当 `--scope` 和 `defaultScope` 均未设置时，才会提示选择作用域。
 
 存在多个 skills 时，交互式安装会询问要安装哪些。它会列出[检测到的智能体](#supported-agents)以及已有打包 skill 的智能体，但仅限需要单独链接的智能体。如果没有这样的智能体，则跳过此问题。`--all` 会选择所有符合条件的智能体。
@@ -84,7 +84,7 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 `.agents/skills` 中的共享链接指向打包好的 skill。智能体可以直接读取该文件夹，也可以链接到它。如果 Crust 无法创建共享链接，就会跳过该 skill 在该作用域下的智能体链接。
 
-与 `npx skills` 一样，项目链接使用相对路径，全局链接使用绝对路径。
+项目链接使用相对路径，全局链接使用绝对路径。
 
 对于[运行时包](/zh-Hans/docs/guide/build-and-distribution#choose-an-artifact-to-ship)，如果该包解析到的就是正在运行的 CLI，项目链接在升级后仍会跟随 `node_modules/<package>/skills/<name>`。否则，Crust 会使用 CLI 自身的构建产物路径。
 
@@ -108,36 +108,25 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 ## 支持的智能体 [#supported-agents]
 
-| 示例                  | 链接行为                           |
-| --------------------- | ---------------------------------- |
-| `codex`, `pi`         | 在两种作用域下都读取共享目录       |
-| `claude-code`         | 需要单独的链接                     |
-| `cursor`, `goose`     | 仅在项目作用域下使用共享目录       |
-| `eve`, `promptscript` | 仅限项目；在全局作用域下使用会报错 |
+`--agent` 的 ID 和路径可在[上游 skills 注册表](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)中查到。Crust 在所有平台上均使用 POSIX 路径的快照。要确认你所安装版本中的确切 ID，请查看 `crustjs/skills` 中的 `AgentTarget` 类型。
 
-如果你在 Goose 改用共享文件夹之前安装过 Goose 项目 skill，`skills uninstall` 可能会遗留一个旧链接。请在项目根目录下运行 `readlink .goose/skills/my-cli` 进行检查。如果它指向 `../../.agents/skills/my-cli`，只需用 `unlink .goose/skills/my-cli` 删除这个旧链接即可。请将 `my-cli` 替换为你的 skill 名称。其他目标和真实目录请勿改动。
+对于没有全局 skills 目录的智能体，请使用 `--scope project`。
 
-只要附加智能体的全局 skills 目录所在的文件夹存在，就会检测到该智能体，例如 `~/.claude/skills` 对应的 `~/.claude`。项目文件夹、主目录本身以及共享的 `~/.agents` 均不计入。
-
-请参阅[智能体目录列表](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts)，了解支持的 id、路径以及 `CLAUDE_CONFIG_DIR` 等覆盖项。所有平台都使用其中列出的 POSIX 目录。
-
-检测以覆盖后的路径为准。空白的覆盖值会被忽略。其他值会去除首尾空白，相对路径会基于工作目录解析。
-
-当工作目录就是主目录时，项目作用域即等同于全局作用域。结果对象中包含实际生效的作用域。
+`getUniversalAgents()` 会列出在两种作用域下都读取共享文件夹的智能体。对于其余每个智能体，`detectInstalledAgents()` 会检查其全局 skills 目录的父目录，但会排除主目录和 `~/.agents`。它不会扫描项目。
 
 ## 底层链接操作 [#low-level-link-operations]
 
 ```ts
-await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+await installSkill({ sourceDir, agents: ["claude-code"], scope: "global" });
 const status = await getSkillStatus({ name: "my-cli", sourceDir });
 await uninstallSkill({ name: "my-cli" });
 ```
 
-- `installSkill()` 会先链接共享文件夹 (报告为 `shared`) ，再将每个指定代理自己的文件夹链接到该共享文件夹；省略 `agents` 时，会作用于检测到的代理。共享链接发生冲突时，会抛出不带 `details.agent` 的 `SkillConflictError`，且不会创建任何代理链接。
-- `getSkillStatus()` 会为每个代理目录报告 `linked`、`dangling`、`conflict` 或 `absent` 状态；省略 `agents` 时，会检查该作用域下所有可用的代理。如果链接 (直接或通过共享链接) 解析到 `sourceDir`，即视为 `linked`。
-- `uninstallSkill()` 只会移除自己创建的链接 (包括悬空链接) ；省略 `agents` 时，会作用于该作用域下所有可用的代理，并一并移除共享链接；而传入 `agents` 时，只会移除这些代理自己的链接，共享链接则予以保留。
+- `installSkill()` 会先链接共享文件夹 (报告为 `shared`) ，再将每个指定智能体自己的文件夹链接到该共享文件夹；省略 `agents` 时，会作用于检测到的智能体。共享链接发生冲突时，会抛出不带 `details.agent` 的 `SkillConflictError`，且不会创建任何智能体链接。
+- `getSkillStatus()` 会为每个智能体目录报告 `linked`、`dangling`、`conflict` 或 `absent` 状态；省略 `agents` 时，会检查该作用域下所有可用的智能体。如果链接 (直接或通过共享链接) 解析到 `sourceDir`，即视为 `linked`。
+- `uninstallSkill()` 只会移除自己创建的链接 (包括悬空链接) ；省略 `agents` 时，会作用于该作用域下所有可用的智能体，并一并移除共享链接；而传入 `agents` 时，只会移除这些智能体自己的链接，共享链接则予以保留。
 
-每个结果都会为每个代理列出一条记录，包含其实际生效的 `scope` 和状态。除路径不存在外，其他文件系统错误都会导致 Promise 被 reject。
+每个结果都会为每个智能体列出一条记录，包含其实际生效的 `scope` 和状态。除路径不存在外，其他文件系统错误都会导致 Promise 被 reject。
 
 <auto-type-table
   path="../../../../../packages/crustjs/src/skills/types.ts"
@@ -159,8 +148,6 @@ await uninstallSkill({ name: "my-cli" });
   name="UninstallSkillOptions"
 />
 
-`detectInstalledAgents()` 和 `getUniversalAgents()` 用于获取代理目录。[模块入口](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts)列出了所有导出的类型。
-
 ## 打包 skills 工作流 [#packaged-skills-workflow]
 
 如需在 `crust build` 之外生成文件，请将[快速示例](#quick-example)中的 `app` 传给 `writeSkills()`。其 `skills` 子命令也会出现在输出中。**请使用专用的输出目录：** 每次调用都会替换该目录。
@@ -176,6 +163,8 @@ await uninstallSkill({ name: "my-cli" });
 - 如果可运行命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 能转换为 JSON Schema，该命令就会获得一个 `Output` 章节，其中以单行形式列出该 JSON Schema，且不含 `$schema` 键。
 
 ### 生成的文件名 [#generated-file-names]
+
+请使用小写的命令名称。生成的说明同样会将调用转换为小写，因此即使路由区分大小写，`app Sub` 也会变成 `app sub`。
 
 命令文件名会去除首尾空白并转换为小写：每个命令渲染为 `<name>.md`，每个嵌套组对应一个 `<name>` 目录。如果某个名称无法在各文件系统间通用，或在转换为小写并经 Unicode 规范化后发生冲突，生成过程会在替换输出之前失败。
 

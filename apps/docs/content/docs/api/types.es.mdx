@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`, `FlagExtras`, `ValueFlagExtras` y `CommandExtras` [#argextras-flagextras-valueflagextras-and-commandextras]
 
-Usa la [ampliación de módulos](/es/docs/guide/extensions#own-a-definition-key) para añadir propiedades opcionales a las definiciones. Registra la clave con [`.owns()`](#extensionbuilder) en la extensión que la lee.
+Usa la [ampliación de módulos](/es/docs/guide/extensions#own-a-definition-key) para añadir propiedades opcionales a las definiciones. Registra la clave con [`.owns()`](#extensionbuilder) en la extensión que la lee. TypeScript comprueba la propiedad de las claves según la ruta del comando y el tipo de definición: ser propietario de una clave en los argumentos no abarca las flags. Con `strictNullChecks`, una clave presente con un valor definido en todas las ramas de una definición requiere un posible propietario. Los valores opcionales, los registros condicionales, las rutas que solo existen en el entorno de ejecución y los tipos ampliados pueden dejar la comprobación para la fase de preparación. Sin `strictNullChecks`, la propiedad se comprueba durante la preparación.
 
 | Interfaz          | Dónde se acepta la clave                                                                                                    |
 | ----------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -207,7 +207,7 @@ Usa la [ampliación de módulos](/es/docs/guide/extensions#own-a-definition-key)
 | `ValueFlagExtras` | Flags que reciben un valor, incluidas las flags de cadena con schema, las flags JSON y los miembros exclusivos no booleanos |
 | `CommandExtras`   | Metadatos de comandos, incluidos los [metadatos raíz](/es/docs/api/crust#definecommandname-meta)                            |
 
-TypeScript rechaza las claves exclusivas de flags con valor en las flags booleanas, en las flags de conteo y en los propios grupos exclusivos. Crust pasa los valores adicionales sin modificar a `ArgSnapshot`, `FlagSnapshot` y `CommandSnapshot.meta`.
+TypeScript rechaza las claves exclusivas de flags con valor en las flags booleanas, en las opciones de conteo y en los propios grupos exclusivos. Crust pasa los valores adicionales sin modificar a `ArgSnapshot`, `FlagSnapshot` y `CommandSnapshot.meta`.
 
 ### `CommandSectionInput` [#commandsectioninput]
 
@@ -249,7 +249,7 @@ Consulta las [declaraciones en el código fuente](https://github.com/chenxin-yan
 
 Las instantáneas obtenidas desde las Command Actions, los hooks de extensión y los detalles de `COMMAND_NOT_FOUND` expanden los comandos diferidos con [`.defer()`](/es/docs/api/crust#defercallback) solo cuando se leen. El `meta` de un hijo diferido (salvo `meta.sections`) procede de los metadatos de su `defineCommand()`, sin llamar a `.defer()`. Al leer `meta.sections` o cualquier campo fuera de `meta`, se expande el hijo y se lanza cualquier error de la declaración diferida. `snapshot(app)` expande el árbol completo por adelantado.
 
-`flags` contiene los flags efectivos, tanto locales como pertenecientes al Context; los heredados tienen `inherited: true`. Para buscar claves en `snapshot.subCommands` o `snapshot.flags` a partir de JSON deserializado, usa `Object.hasOwn()`. `groups` enumera los encabezados [`.group()`](/es/docs/api/crust#grouptitle-block) del comando en el orden en que aparecen en el código, cada uno con sus `commands` o `flags`. `meta.sections` guarda por separado las secciones definidas por el comando, las que pertenecen al Context y las aportadas por extensiones, hasta que un renderizador fusiona las que tienen el mismo título.
+`flags` incluye los flags locales, los del Context y los de las extensiones. Los flags heredados tienen `inherited: true`. Para buscar claves en `snapshot.subCommands` o `snapshot.flags` a partir de JSON deserializado, usa `Object.hasOwn()`. `groups` enumera los encabezados [`.group()`](/es/docs/api/crust#grouptitle-block) del comando en el orden en que aparecen en el código, cada uno con sus `commands` o `flags`. `meta.sections` guarda por separado las secciones definidas por el comando, las que pertenecen al Context y las aportadas por extensiones, hasta que un renderizador fusiona las que tienen el mismo título.
 
 ### `ArgSnapshot` [#argsnapshot]
 
@@ -311,9 +311,9 @@ Crust copia la entrada JSON antes de que los hooks la reciban. La acción recibe
 
 ### `RunOutcome<Result, Events>` [#runoutcomeresult-events]
 
-El valor de retorno inferido de `run()`. Cada rama incluye `stdout` y `stderr` capturados de solo lectura, y el `exitCode` con el que terminaría `execute()` para la misma invocación (consulta [estado de salida](/es/docs/guide/error-handling#exit-status); un `run()` cancelado devuelve `130`). Restringe el tipo de `status` antes de leer el campo específico de su rama:
+El valor de retorno inferido de `run()`. Cada rama incluye `stdout` y `stderr` capturados, un array `diagnostics` de solo lectura y el `exitCode` con el que terminaría `execute()` para la misma invocación (consulta [estado de salida](/es/docs/guide/error-handling#exit-status); un `run()` cancelado devuelve `130`). Restringe el tipo de `status` antes de leer el campo específico de su rama:
 
-- `completed`: el `result`: la salida resuelta del esquema [`.result()`](/es/docs/api/crust#resultschema) del comando o, en su defecto, el valor de retorno resuelto de la acción (el valor de `return` de un generador asíncrono).
+- `completed`: el `result`: la salida resuelta del schema [`.result()`](/es/docs/api/crust#resultschema) del comando o, en su defecto, el valor de retorno resuelto de la acción (el valor de `return` de un generador asíncrono).
 - `handled`: el id de la extensión que lo gestionó, `by`.
 - `failed`: el `error` original lanzado.
 
@@ -331,7 +331,7 @@ Para integraciones con el parser y herramientas. `ParseResult<A, F>` es la entra
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationIO" />
 
-Los mismos flujos se pasan a la Command Action, a cada configuración de Context y a cada hook de Extension de la invocación; los hooks de Extension escriben sin pasar por el [`Renderer`](#renderer). Consulta [E/S de terminal](/es/docs/guide/terminal-io).
+La Command Action, las inicializaciones de Context y los hooks de extensión con E/S reciben `report(record)` junto con los streams. Acepta un `Diagnostic` de [`defineDiagnostic`](/es/docs/api/crust#definediagnosticcode-make). Lo que las extensiones escriben en los streams no pasa por el [renderizador](#renderer), pero los reportes sí. Consulta [E/S de terminal](/es/docs/guide/terminal-io#report-advice).
 
 ### `OutputStream` [#outputstream]
 
@@ -471,13 +471,13 @@ Declarados en [`api/extension.ts`](https://github.com/chenxin-yan/crust/blob/mai
   name="ExtensionBuilder"
 />
 
-`defineExtension(id, options?)` inicia una definición fluida e inmutable, con `{ scope: "subtree" }` como valor predeterminado. Pasa `{ scope: "root" }` para un comportamiento exclusivo del punto de entrada; este ámbito es obligatorio al solicitar [metadatos raíz](#rootmetakey). Todos los métodos salvo `.factory()` devuelven un nuevo manejador inmutable, y cada manejador es una `Extension` que `.extend()` acepta. No hay un paso final de compilación.
+`defineExtension(id, options?)` inicia una definición fluida e inmutable, con `{ scope: "subtree" }` como valor predeterminado. Pasa `{ scope: "root" }` para un comportamiento exclusivo del punto de entrada, incluidos `.renderer()` y los [metadatos raíz](#rootmetakey) obligatorios. El ámbito queda fijado en la declaración. Acota un ámbito dinámico antes de llamar a `defineExtension()`. Todos los métodos salvo `.factory()` devuelven un nuevo manejador inmutable, y cada manejador es una `Extension` que `.extend()` acepta. No hay un paso final de compilación.
 
 - Los métodos de colección van acumulando elementos. `.add()` aporta subcomandos al comando de anclaje. `.flags(record)` declara flags solo en el comando de anclaje y `.globalFlags(record)` declara flags en el comando de anclaje y sus descendientes. Una misma variante no puede aparecer en ambos ámbitos.
 - `.provide()` proporciona Contexts predeterminados al comando de anclaje y a su subárbol. Los hooks solo leen los Contexts declarados con `.use()`. Consulta [Inyección de dependencias](/es/docs/guide/extensions#dependency-injection) para saber qué comandos analizan sus flags.
-- Los setters del ciclo de vida reemplazan el callback anterior: `.setup()`, `.renderer()` (automáticamente exclusivo de la raíz), `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()` y `.onError()` establecen los [hooks](#extensionhooks); `.handle(flag, run, options)` establece el [handler](#extensionhandleoptions) de un flag propio; `.sections(snapshot)` devuelve [contribuciones de secciones](#extensionsectioncontribution); `.build(ctx)` devuelve [`BuildArtifacts`](#buildartifacts) para que las herramientas de compilación los escriban.
+- Los setters del ciclo de vida reemplazan el callback anterior: `.setup()`, `.renderer()`, `.noAction()`, `.defaults()`, `.preRun()`, `.onResult()`, `.postRun()` y `.onError()` establecen los [hooks](#extensionhooks); `.handle(flag, run, options)` establece el [handler](#extensionhandleoptions) de un flag propio; `.sections(snapshot)` devuelve [contribuciones de secciones](#extensionsectioncontribution); `.build(ctx)` devuelve [`BuildArtifacts`](#buildartifacts) para que las herramientas de compilación los escriban.
 - Cada callback se tipa según las declaraciones que lo preceden en la cadena.
-- Las [comprobaciones de definición](/es/docs/api/crust#definition-checks) detectan colisiones en las variantes de los flags al ejecutarse el método, y verifican los nombres de comandos aportados y las reglas de ámbito al prepararse la aplicación.
+- Crust comprueba las variantes de los flags y el ámbito de `.renderer()` al llamar al builder, y después los nombres de comandos aportados y la ubicación exclusiva de la raíz al prepararse la aplicación.
 - `.owns(...keys)` o `.owns({ args?, flags?, commands? })` declara [claves de definición personalizadas](#argextras-flagextras-valueflagextras-and-commandextras). La forma de objeto limita cada clave a definiciones concretas. Establece su regla en `true`, un validador o `{ validate?, shared?: true }`. Todos los propietarios de una misma clave en la misma superficie a lo largo de una ruta de comandos deben aceptar compartirla.
 - Las [comprobaciones de definición](/es/docs/api/crust#definition-checks) rechazan los nombres reservados (`toJSON`, `inputSchema`, `extension`, `inherited`), los propietarios duplicados, las extensiones exclusivas de la raíz ancladas por debajo de la raíz (`root-only-extension`) y las claves sin propietario.
 
@@ -494,11 +494,13 @@ Un `OwnedKeyValidator` se ejecuta de forma síncrona desde el código fuente y d
 
 La factory tiene el `id` del manejador. Sus argumentos coinciden con los que siguen a `extension` en `.factory((extension, ...args) => ...)`, incluidos los parámetros opcionales y con valor predeterminado. TypeScript infiere los flags, las dependencias, los proveedores y los comandos.
 
-Devuelve una extensión con el mismo id, normalmente encadenando métodos sobre el manejador. Un id distinto provoca un error `DEFINITION` (`factory-id-mismatch`).
+Deja que TypeScript infiera el ámbito del builder. Una anotación simple de `ExtensionBuilder` pierde el ámbito que `.factory()` necesita para comprobar su valor devuelto. Devuelve una extensión con el mismo id y el mismo ámbito encadenando métodos sobre el manejador proporcionado. Si cambias cualquiera de los dos, se produce un error `DEFINITION` (`factory-id-mismatch` o `factory-scope-mismatch`).
 
-Al publicar una factory, mantén las tuplas literales para que la invocación esté tipada. Si anotas explícitamente una `Extension` o una `ExtensionFactory` exclusivas de la entrada, pasa `"root"` como último argumento `Scope` para conservar la [comprobación de ubicación](/es/docs/api/crust#adddefinitions). Para una factory exclusiva de la raíz y sin Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys>` describe su tipo de retorno. Usa `[]` si no hay comandos; si omites `Commands`, el conjunto queda abierto. Por ejemplo, declara sobrecargas cuando solo algunas llamadas [requieren metadatos raíz](/es/docs/guide/extensions#required-root-metadata):
+Al publicar una factory, mantén las tuplas literales para que la invocación esté tipada. Si anotas explícitamente una `Extension` o una `ExtensionFactory` exclusivas del punto de entrada, pasa `"root"` como argumento `Scope` para conservar la [comprobación de ubicación](/es/docs/api/crust#adddefinitions). Para una factory exclusiva de la raíz y sin Contexts, `NamedRootExtension<Id, Commands, Flags, MetaKeys, Owned>` describe su tipo de retorno. Usa `[]` si no hay comandos; si omites `Commands`, el conjunto queda abierto. Por ejemplo, declara sobrecargas cuando solo algunas llamadas [requieren metadatos raíz](/es/docs/guide/extensions#required-root-metadata):
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
+
+Para las extensiones que llaman a `.owns()`, es mejor recurrir a la inferencia. Si defines un objeto de reglas por separado, usa `satisfies OwnedKeysConfig` en su declaración para detectar claves mal escritas antes de pasarlo a `.owns()`. En una anotación explícita de `Extension`, `ExtensionFactory` o `NamedRootExtension`, pasa las claves propias como último argumento de tipo, `Owned`. Por ejemplo, `.owns({ flags: { hint: true } })` aporta `"flags:hint"`. La forma abreviada `.owns("hint")` reclama las tres superficies: `"args:hint" | "flags:hint" | "commands:hint"`.
 
 ### `Extension` [#extension]
 
@@ -585,7 +587,7 @@ Ambos helpers actualizan los valores y las fuentes que ven los hooks posteriores
 
 Consulta el [orden de invocación](/es/docs/api/crust#invocation-order) para ver la secuencia completa del ciclo de vida y los [límites de propagación](/es/docs/api/errors#propagation-boundaries) para saber cuándo se ejecutan los hooks en caso de fallo.
 
-- `renderer` es automáticamente exclusivo de la raíz (`root-only-extension` por debajo de la raíz) y solo una extensión por aplicación, como máximo, puede definirlo (`duplicate-renderer`). Solo una extensión, como máximo, puede definir `noAction` a lo largo de cualquier ruta de comandos (`duplicate-no-action`; los subárboles hermanos disjuntos pueden definir uno cada uno). Sin `noAction`, un comando con subcomandos y sin acción falla con `VALIDATION` (`Missing command. Available: …`), mientras que un comando hoja sin acción finaliza con `undefined`.
+- `renderer` requiere `{ scope: "root" }` (`renderer-scope`). Solo una extensión por aplicación, como máximo, puede definirlo (`duplicate-renderer`). Solo una extensión, como máximo, puede definir `noAction` a lo largo de cualquier ruta de comandos (`duplicate-no-action`; los subárboles hermanos disjuntos pueden definir uno cada uno). Sin `noAction`, un comando con subcomandos y sin acción falla con `VALIDATION` (`Missing command. Available: …`), mientras que un comando hoja sin acción finaliza con `undefined`.
 - `setup`, `renderer`, los handlers de flags, `defaults` y `preRun` se ejecutan antes de la validación, por lo que su `ctx` no incluye los Contexts que poseen flags (intentar obtener uno provoca un rechazo) y los valores de argv o de entorno no válidos se leen como `undefined` hasta la validación.
 - En ámbitos anidados, `setup`, `preRun` y `onError` se ejecutan de exterior a interior. `defaults` y `onResult` se ejecutan de interior a exterior. Los cinco siguen el orden de registro dentro de un ámbito. `postRun` se ejecuta de interior a exterior en orden inverso de registro. Si un `setup` lanza un error, los ámbitos descendientes en los que no se ha llegado a entrar no ejecutan ni `onError` ni `postRun`.
 - [`onResult(result, ctx)`](/es/docs/guide/extensions#handle-command-results) recibe el valor validado como `unknown` y un contexto de solo lectura sin IO. Trata también el resultado como de solo lectura: mutarlo puede invalidar el tipo que promete `run()`. Prevalece el primer [`ResultDecision`](#resultdecision) en orden de interior a exterior (y, después, en el orden de `.extend()`). Devuelve `undefined` para no tomar ninguna decisión.
@@ -625,7 +627,9 @@ Las sugerencias de cada extensión activa en la ruta se conservan en orden, de l
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-Una única extensión de nivel raíz selecciona un [renderer](/es/docs/guide/extensions#renderers) para la salida de la acción y del Context; al definir `.renderer()`, una extensión pasa automáticamente a ser exclusiva de la raíz. Crust almacena en búfer sus escrituras hasta que termina la selección. Las escrituras de la extensión no pasan por él.
+Una extensión exclusiva de la raíz puede seleccionar un [renderer](/es/docs/guide/extensions#renderers) para la salida de la acción y del Context. Crust almacena en búfer sus escrituras hasta que termina la selección. Las escrituras de la extensión no pasan por él.
+
+Los informes de los hooks de las extensiones siguen pasando por el renderer. Crust pone en cola los informes, incluidos los avisos de obsolescencia de la línea de comandos, junto con las escrituras almacenadas en búfer. Implementa `diagnostic(record)` para presentar avisos estructurados. Si se omite o lanza una excepción de forma síncrona, Crust intenta usar `diag` con el mensaje y un salto de línea. Mantén ambos callbacks síncronos: Crust no espera las promesas rechazadas ni las reintenta. Un fallo al presentar los avisos no cambia el estado de la invocación.
 
 El `error` de un renderer tiene prioridad sobre los printers de `onError`, también en los fallos de enrutamiento y de sintaxis. La [cancelación](/es/docs/api/errors#cancellation) omite ambos. Los métodos que se omitan recurren a los valores predeterminados de Core. Los códigos de salida no cambian.
 

@@ -1,6 +1,6 @@
 ---
 title: "Errores"
-description: Códigos de CrustError, detalles estructurados y comportamiento de los límites de error (error boundaries).
+description: Define errores de la aplicación, gestiona los códigos de CrustError e inspecciona los detalles estructurados.
 ---
 
 ## `CrustError` [#crusterror]
@@ -45,6 +45,19 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 - **Ruta del comando:** Pasa el `command` de la acción. `details.commandPath` es la ruta resuelta cuando `command` proviene de la invocación en curso y, en caso contrario, `[command.meta.name]`.
 
+## `defineError(code, make)` [#defineerrorcode-make]
+
+Importa `defineError` desde `crustjs` para crear un [error de aplicación tipado](/es/docs/guide/error-handling#define-error-classes). Llama al constructor devuelto con `new` y los argumentos de `make`. Cada definición crea una clase distinta, aunque el código sea el mismo.
+
+- **`code`:** Un literal de cadena que coincida con `/^[A-Za-z][\w.-]{0,63}$/`. Si el código no es válido, se lanza `TypeError` al definirlo.
+- **`make(...args)`:** Devuelve un objeto con un `message` de tipo cadena y, opcionalmente, `details`, `exitCode` y `cause`. Tipa los parámetros que aceptes, incluido `(cause: unknown)` cuando reenvíes un fallo. Un valor predeterminado escalar como `(name = "config")` infiere su tipo. Para un valor predeterminado desestructurado, escribe `({ name = "config" }: { name?: string } = {})`. Sin una anotación, TypeScript puede inferir `never` para un parámetro obligatorio o rechazar el objeto predeterminado.
+- **`details`:** Un [objeto JSON](/es/docs/modules/extensions/json#what-can-i-return). El constructor toma una instantánea y lanza `TypeError` si hay valores que no pueden serializarse a JSON y recuperarse sin cambios.
+- **`exitCode`:** Un entero de 1 a 255 (valor predeterminado: 1). El constructor lanza `RangeError` con cualquier otro valor.
+
+Una instancia es un `ApplicationError<Code, Details, ExitCode>` que extiende `Error`. Usa `instanceof` con el constructor para acotar el `code` literal y los `details` inferidos (`undefined` si se omiten).
+
+El constructor expone `details` mediante [`errorDetails`](#errordetails). `--json` publica solo `code`, `message` y los `details` que haya, nunca `cause` ni los argumentos del constructor. Valida el JSON externo antes de usarlo: que el código coincida no garantiza por sí solo la estructura de sus detalles.
+
 ## `errorDetails` [#errordetails]
 
 Símbolo registrado `Symbol.for("crustjs.error.details")`. Asígnalo a un `Error` que no sea un `CrustError` para adjuntar detalles estructurados compatibles con JSON, destinados a los renderers que presentan los errores como datos, como [`json()`](/es/docs/modules/extensions/json#behavior).
@@ -87,7 +100,9 @@ class ApiError extends Error {
 | `foreign-group-handle`                                                            | Un bloque de [`.group()`](/es/docs/api/crust#grouptitle-block) devolvió un manejador distinto del que recibió                                                                                                                                                       |
 | `foreign-handle`                                                                  | Un valor pasado a la app como Context o extensión lo definió otra copia de `crustjs` (por ejemplo, una segunda versión instalada) o no es ninguna de las dos cosas                                                                                                  |
 | `unowned-key`                                                                     | Una definición establece una clave que Core no lee (por ejemplo, una errata o una clave que añade un paquete) y que ninguna extensión activa en esa ruta [posee](/es/docs/guide/extensions#own-a-definition-key) en esa superficie                                  |
-| `root-only-extension`                                                             | Una extensión creada con `{ scope: "root" }` o que define `.renderer()` se registra en un comando que no es la raíz                                                                                                                                                 |
+| `renderer-scope`                                                                  | Una extensión llama a `.renderer()` sin declarar `{ scope: "root" }`                                                                                                                                                                                                |
+| `factory-scope-mismatch`                                                          | Una factory de extensión devuelve una extensión con un ámbito distinto                                                                                                                                                                                              |
+| `root-only-extension`                                                             | Una extensión creada con `{ scope: "root" }` se registra en un comando que no es la raíz                                                                                                                                                                            |
 | `duplicate-id`                                                                    | [`.extend()`](/es/docs/api/crust#extendextensions) registra el id de una extensión más de una vez en el mismo comando o a lo largo de una ruta de ancestro a descendiente (los subárboles hermanos disjuntos pueden reutilizar un id)                               |
 | `duplicate-renderer`, `duplicate-no-action`                                       | Más de una extensión define `.renderer()` en una aplicación, o más de una extensión define `.noAction()` a lo largo de la misma ruta de comandos                                                                                                                    |
 | `duplicate-owner`                                                                 | Dos extensiones reclaman una clave de definición sin que ambas establezcan `shared: true`, o un nombre de Context se repite en el mismo nivel de proveedor y ámbito (incluidas las sobrescrituras de invocación)                                                    |

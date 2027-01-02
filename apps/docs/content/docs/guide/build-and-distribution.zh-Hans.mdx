@@ -3,14 +3,14 @@ title: 构建与分发
 description: 配置、构建、测试并发布你的 CLI。
 ---
 
-`crust build` 会将你的 TypeScript 入口文件构建为以下两种产物之一：
+`crust build` 会将你的 TypeScript 入口文件构建为以下两种构建产物之一：
 
 - **运行时包**：面向用户已安装运行时的 JavaScript 代码；
 - **独立可执行文件**：每个平台各一个，内嵌运行时。
 
 以下示例使用[快速开始](/zh-Hans/docs/quick-start)中的 `my-cli` 命令。
 
-**构建并不意味着必须使用 npm。** [`crust publish`](#publish-with-crust-publish) 负责 npm 发布；[其他渠道](#custom-distribution) (例如 Release 下载、Homebrew 或 Scoop) 则直接使用构建好的二进制文件。直接运行二进制文件无需安装 Node.js 或 Bun，只有生成的 npm 启动器才需要 Node.js。
+使用 [`crust publish`](#publish-with-crust-publish) 发布到 npm，或通过 Release、Homebrew 或 Scoop [直接分发二进制文件](#custom-distribution)。npm 启动器需要 Node.js，而二进制文件本身既不需要 Node.js，也不需要 Bun。
 
 ## 配置 `package.json` [#set-up-packagejson]
 
@@ -289,7 +289,7 @@ npm login
 npm run release
 ```
 
-- `--dry-run` 会校验暂存的元数据并打印发布计划，但不会连接 npm。
+- `--dry-run` 会检查暂存内容并打印发布计划，同时跳过 `npm view` 和 `npm publish`。请参阅[离线预览](/zh-Hans/docs/modules/crust#crust-publish-options)。
 - 平台包会先于根包发布；重新运行时会跳过已发布的版本，因此发布失败后可以安全地接着继续。
 - 如果 npm 自身的 `dry-run` 设置处于开启状态 (`npm_config_dry_run` 或 `.npmrc` 中的 `dry-run`) ，正式发布将拒绝启动；请取消该设置，或改为传入 `--dry-run`。
 - 请在 Linux 或 macOS 上发布 Linux 和 macOS 目标平台，以确保 tarball 中保留可执行权限。

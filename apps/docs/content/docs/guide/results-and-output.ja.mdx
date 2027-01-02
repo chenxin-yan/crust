@@ -1,0 +1,71 @@
+---
+title: 結果と出力
+description: データを返し、人が読みやすい形式に整えて表示し、プログラムにはイベントとして送信します。
+---
+
+結果は `.action()` から返します。人に向けて表示するには [`.print()`](/ja/docs/api/crust#printprinter) を使います。ルートで [`json()`](/ja/docs/modules/extensions/json) を一度登録しておけば、スクリプトからも同じ結果をデータとして受け取れます。
+
+<include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
+  ../../../examples/guide/results-and-output.ts
+</include>
+
+```sh
+$ check api
+Checking api...             # stderr
+api: ok                     # stdout
+$ check api --json
+Checking api...             # stderr
+{"target":"api","ok":true}  # stdout
+```
+
+progress メッセージは stderr に出力されるため、回答に含まれることはありません。パイプを使っても JSON 出力にはなりません。`true` を取得するには `check api --json | jq .ok` を使ってください。
+
+## コマンドが生成するものを選ぶ [#choose-what-the-command-produces]
+
+| やりたいこと                               | 使うもの                                                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 呼び出し元に最終的な答えを渡す             | 値を `return` します。文字列であっても、それだけでは出力されません。                                                               |
+| その答えを人が読みやすい形に整形する       | `.action()` の後に `.print()` を使います。1 行なら文字列を返し、それ以外は出力関数の `stdout` に書き込みます。                     |
+| テキストやバイトを直接書き込む             | `stdout(text)` は改行を追加します。`stdout.write(chunk)` は追加しません。                                                          |
+| 人にリアルタイムの progress を表示する     | `stderr(text)` または[progress インジケーター](/ja/docs/modules/progress)を使います。stderr に書き込んでもコマンドは失敗しません。 |
+| プログラムに中間値を送る                   | `async function*` の action から `yield` します。最終的な答えは引き続き `return` で渡します。                                      |
+| 結果を変えずにアドバイスを伝える           | [診断](/ja/docs/guide/terminal-io#report-advice)を定義し、そのレコードを `report()` に渡します。                                   |
+| チェック自体を実行できなかったので停止する | 対処方法がわかる `Error` を `throw` します。その前にエラーを出力しないでください。                                                 |
+| 結果を返しつつ、否定的な判定を通知する     | `exitCode(1)` を呼び出してから結果を返します。`exitCode()` を呼んでも action はそのまま続行されます。                              |
+
+テキストやバイトそのものが成果物である場合は、直接書き込みを使いましょう。`--json` を指定すると、action や Context から明示的に標準出力へ書き込んだ内容は stderr に回されます。通常の action がテキストを書き込むだけで `undefined` を返す場合、標準出力には JSON の結果が出力されません。詳しくは[ターミナルの入出力](/ja/docs/guide/terminal-io)を参照してください。
+
+## ストリームイベント [#stream-events]
+
+チェックの完了を待たずにプログラムで途中経過を受け取りたい場合は、action を非同期ジェネレーターに置き換えます。デフォルトのテキストモードでは、`yield` だけではどちらのストリームにも**何も書き込まれません**。出力関数が受け取るのは最終的な戻り値だけです。
+
+<include lang="ts">../../../examples/guide/results-and-output-stream.ts#action</include>
+
+```sh
+$ check api --json
+Checking api...                                    # stderr
+{"type":"event","data":{"step":"connect"}}         # stdout
+{"type":"result","data":{"target":"api","ok":true}} # stdout
+```
+
+`--json` を指定すると、標準出力から1行につき1つの JSON レコードを読み取れます。ストリーミング開始後に action が失敗した場合、ストリームは結果ではなくエラーレコードで終了します。クリーンアップエラーなど、結果の出力後に発生した失敗は stderr に出力されます。キャンセルされた場合は、最終レコードを出力せずにストリームが終了することがあります。終了ステータスも確認してください。詳しくは[ジェネレーターアクション](/ja/docs/modules/extensions/json#generator-actions)を参照してください。
+
+## 結果を出力するのは誰か？ [#who-prints-the-result]
+
+action が戻ると、Crust は [結果スキーマ](/ja/docs/guide/values-and-validation#command-results) があればそれを適用します。続いて [`onResult` フック](/ja/docs/guide/extensions#handle-command-results) に問い合わせ、最初に該当する決定を取得します。最終的な値は、次のうち最初に利用できる手段で出力されます。
+
+1. 選択されたレンダラーに `result` メソッドがあれば、それを使います (`--json` 指定時など) 。
+2. なければ、コマンドの `.print()` を使います。
+3. それもなければ、決定にフォールバックの `print` があればそれを使います。
+
+いずれも該当しない場合、結果は出力されません。フォールバック出力関数が使われなくても、決定の終了コードは破棄されません。action が終了コードを明示的に指定した場合は、たとえ `0` でもそちらが優先されます。
+
+## コードで結果を読み取る [#read-the-result-in-code]
+
+[`execute()`](/ja/docs/api/crust#executeapp-options) は CLI を実行し、失敗を表示して、プロセスの終了コードを設定します。[`run()`](/ja/docs/api/crust#runapp-path-input-options) は標準出力と stderr をそれぞれ個別にキャプチャし、結果 (outcome) を返します。値を読み取る前に `outcome.status` を確認してください。
+
+- `completed`：`outcome.exitCode` が 0 以外の場合でも、`outcome.result` を読み取ります。
+- `handled`：ヘルプの表示などのために、拡張機能が処理を引き継ぎました。
+- `failed`：`outcome.error` は、型を絞り込んでから使用してください。`run()` は失敗を表示しません。
+
+どちらのエントリポイントでも、`onEvent` を通じてイベントをリアルタイムに受け取れます。さらに `run()` は、ジェネレーターが開始された後に失敗した場合でも、それまでのイベントを保持します。終わりのないストリームには `execute()` を使用してください。詳しくは[テスト](/ja/docs/guide/testing)と[エラー処理](/ja/docs/guide/error-handling#exit-status)を参照してください。

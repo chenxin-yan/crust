@@ -40,6 +40,12 @@ stdio 服务器采用 MCP 协议修订版 2026-07-28。如果客户端以 `initi
 
 <auto-type-table path="../../../../../packages/mcp/src/extension.ts" name="McpExtensionOptions" />
 
+如果你的 CLI 已有 `mcp` 命令，可设置 `commandName` 来重命名服务器命令，其 `config` 子命令也会随之迁移：
+
+<include lang="ts">../../../examples/modules/mcp.ts#renamed</include>
+
+此时，`my-cli serve-mcp config` 会生成用于启动 `my-cli serve-mcp` 的配置。元数据键仍为 `mcp`。使用字面量名称时，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 的路径仍可进行类型检查；若使用动态 `string` 或可选类型的名称，命令树则保持开放。
+
 ### 客户端配置 [#client-configuration]
 
 `mcp config` 会根据当前运行的进程推导出启动命令：
@@ -62,7 +68,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 本工具不会改动客户端配置文件，只需粘贴代码片段或运行这条单行命令即可。
 
-- **覆盖启动命令：**&#x8BBE;置 `launch: { command, args }` (例如去掉检查器、监视模式等仅用于开发的标志) 。`args` 中必须包含 `mcp`。
+- **覆盖启动命令：**&#x8BBE;置 `launch: { command, args }` (例如去掉检查器、监视模式等仅用于开发的标志) 。Crust 会原样使用你提供的 `args`，其中需包含服务器命令名称 (默认为 `mcp`) 。
 - **路径和环境：**&#x5DE5;作目录和环境变量 (如 `NODE_OPTIONS`) 不会被保留。请使用绝对路径，并在客户端的 `env` 设置中配置环境变量，标志的 [`env` 回退值](#tools)会读取这些变量。
 
 ## 工具 [#tools]
@@ -71,10 +77,10 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 - 拥有 Command Action (因此根命令仅在拥有 Command Action 时才会成为工具)
 - 可见：既不是 `hidden`，也不位于隐藏命令之下
-- 未设置 `mcp: false`，也不位于设置了该项的命令之下 (`mcp` 命令会设置该项)
+- 未设置 `mcp: false`，也不位于设置了该项的命令之下 (服务器命令会设置该项)
 - 属于应用程序自身，包括[生成的 OpenAPI 命令](/zh-Hans/docs/modules/openapi#generated-commands)。`completion`、`schema` 和 `api` 等扩展命令需要有 `include` 路径选中该命令或其上级命令。
 
-每个 `include` 路径都必须是规范的命令路径，隐藏命令同样计入。路径拼写错误或使用别名时会抛出错误，并列出所有未知路径。`mcp: false` 的优先级高于 `include`，因此 `mcp` 永远不会成为工具。
+每个 `include` 路径都必须是规范的命令路径，隐藏命令同样计入。路径拼写错误或使用别名时会抛出错误，并列出所有未知路径。`mcp: false` 的优先级高于 `include`，因此服务器命令及其 `config` 子命令永远不会成为工具，即使被重命名也是如此。
 
 ### `mcp` 键 [#the-mcp-key]
 
@@ -84,7 +90,7 @@ Or run: claude mcp add my-cli -- /usr/local/bin/my-cli mcp
 
 - `mcp: false` 会将该命令及其下的所有命令排除在工具之外。适用于不应由智能体在无人值守时运行的命令，或需要人工参与的命令 (例如浏览器登录) 。对于由 [`crustjs/openapi`](/zh-Hans/docs/modules/openapi#overrides) 生成的命令，可在其覆盖配置中设置此键。
 - 对象形式用于存放工具的 [注解](https://modelcontextprotocol.io/specification/2025-11-25/schema#toolannotations)，沿用规范中的名称：`title`、`readOnlyHint`、`destructiveHint`、`idempotentHint` 和 `openWorldHint`。它们会作为提示原样传递给客户端；客户端不得依赖它们来保障安全。
-- 只要应用中有命令设置了 `mcp`，就需要在该应用上安装 `mcp()`——即使通过 `createMcpServer()` 提供服务也是如此。在项目中任意位置导入 `@crustjs/mcp` 都会将 `mcp` 添加到命令元数据类型中；如果在未安装 `mcp()` 的情况下设置此键，则无论是从源码运行还是执行 `crust build`，都会因 `DEFINITION` 错误 (`unowned-key`) 而失败。
+- 只要应用中有命令设置了 `mcp`，就需要在该应用上安装 `mcp()`——即使通过 `createMcpServer()` 提供服务也是如此。在项目中任意位置导入 `@crustjs/mcp` 都会将 `mcp` 添加到命令元数据类型中，但不会安装该扩展。如果在入口处已能确定缺少所属扩展，TypeScript 会直接报错。从源码运行和执行 `crust build` 时也会检查组装后的命令 (`DEFINITION`、`unowned-key`) 。
 - 在根命令上，`false` 会作用于所有命令，因此服务器不会列出任何工具；提示则会成为根工具的注解。
 
 工具名称是以 `_` 连接的规范命令路径 (`deploy api` 变为 `deploy_api`) ；根命令使用其自身名称，别名不会成为工具。出现以下情况时，构建工具列表会抛出错误，并列出相关路径：
@@ -171,4 +177,6 @@ MCP 要求凡是声明了 `outputSchema` 的工具都必须返回 `structuredCon
 
 ## 其他导出 [#other-exports]
 
-用于以编程方式生成 [`mcp config`](#client-configuration) 输出的辅助函数 (`currentLaunch()`、`resolveLaunch()`、`renderClientConfig()`、`renderClaudeAddCommand()` 和 `MCP_CLIENTS`) ，以及所有类型 (`McpClient`、`McpLaunch` 和 schema 类型) ，均从[包入口文件](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts)导出。
+要在代码中生成 [`mcp config`](#client-configuration) 输出，请使用 `currentLaunch(commandName?)` 或 `resolveLaunch(execPath, entry, compiled, execArgv?, commandName?)`。两者的 `commandName` 默认值均为 `mcp`。然后将得到的启动配置传给 `renderClientConfig()` 或 `renderClaudeAddCommand()`。
+
+[包入口文件](https://github.com/chenxin-yan/crust/blob/main/packages/mcp/src/index.ts)还导出了 `MCP_CLIENTS`、`McpClient`、`McpLaunch` 以及 schema 类型。

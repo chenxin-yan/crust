@@ -39,7 +39,7 @@ my-cli skills uninstall --skill my-cli --scope global
 my-cli skills repair
 ```
 
-`--scope` acepta `project` o `global`. Con `--all`, el ámbito se toma de `--scope`, luego de `defaultScope` y, por último, de `global`; en caso contrario, una ejecución interactiva lo pregunta cuando no se indica ninguna de las dos opciones.
+Elige `--scope project` o `--scope global`. Si no se establece ni `--scope` ni `defaultScope`, `--all` usa el ámbito global y las ejecuciones interactivas lo preguntan. En tu directorio personal, Crust trata el ámbito de proyecto como global.
 
 Sin un terminal o con [`--json`](/es/docs/modules/extensions/json), una pregunta sin responder [falla](/es/docs/modules/prompts#non-interactive-environments). Para omitir las preguntas, usa `--all` o indica:
 
@@ -52,12 +52,12 @@ Con `--all` o `--agent`, revisa stderr: Crust muestra una advertencia y omite lo
 ### Instalar, desinstalar y reparar [#install-uninstall-and-repair]
 
 - **Install** enlaza primero la carpeta compartida y luego los agentes seleccionados. Nunca elimina enlaces.
-- **Uninstall** elimina el enlace compartido y todos los enlaces de agente propios de las skills seleccionadas. La pregunta muestra las skills enlazadas, sin ninguna preseleccionada. Usa `--all` o `--skill` para omitirla.
+- **Uninstall** elimina el enlace compartido y los enlaces de agente propios en las rutas actuales de cada habilidad seleccionada. La pregunta muestra las habilidades enlazadas, sin ninguna preseleccionada. Usa `--all` o `--skill` para omitirla.
 - **Repair** apunta el enlace compartido a esta copia y luego corrige los enlaces de agente propios. Solo pregunta por el ámbito si no se ha definido ni `--scope` ni `defaultScope`.
 
-Cuando hay varias skills, la instalación interactiva pregunta cuáles instalar. Muestra los [agentes detectados](#supported-agents) y los que ya tienen una habilidad empaquetada, pero solo si necesitan sus propios enlaces. Si no hay ninguno, omite la pregunta. `--all` selecciona todos los agentes compatibles.
+Cuando hay varias habilidades, la instalación interactiva pregunta cuáles instalar. Muestra los [agentes detectados](#supported-agents) y los que ya tienen una habilidad empaquetada, pero solo si necesitan sus propios enlaces. Si no hay ninguno, omite la pregunta. `--all` selecciona todos los agentes compatibles.
 
-Antes de escribir enlaces, Crust pide confirmación para sobrescribir. Si cancelas, no se modifica ninguna de las skills seleccionadas. Los conflictos nuevos que surjan durante la instalación se omiten con una advertencia.
+Antes de escribir enlaces, Crust pide confirmación para sobrescribir. Si cancelas, no se modifica ninguna de las habilidades seleccionadas. Los conflictos nuevos que surjan durante la instalación se omiten con una advertencia.
 
 ### Opciones [#options]
 
@@ -84,7 +84,7 @@ global:  ~/.agents/skills/my-cli -> /usr/lib/node_modules/my-cli/skills/my-cli
 
 El enlace compartido en `.agents/skills` apunta a la habilidad empaquetada. Los agentes leen esa carpeta directamente o crean un enlace a ella. Si Crust no puede crear el enlace compartido, omite los enlaces de agente para esa habilidad y ese ámbito.
 
-Al igual que con `npx skills`, los enlaces de proyecto son relativos y los globales, absolutos.
+Los enlaces de proyecto son relativos. Los enlaces globales son absolutos.
 
 Para un [paquete para entorno de ejecución](/es/docs/guide/build-and-distribution#choose-an-artifact-to-ship), un enlace de proyecto sigue a `node_modules/<package>/skills/<name>` entre actualizaciones cuando ese paquete se resuelve en la CLI en ejecución. En caso contrario, Crust usa la ruta del artefacto propio de la CLI.
 
@@ -108,27 +108,16 @@ Incluso con `force`, la instalación no reemplazará nada que esté dentro de `s
 
 ## Agentes compatibles [#supported-agents]
 
-| Ejemplos              | Comportamiento de enlaces                                   |
-| --------------------- | ----------------------------------------------------------- |
-| `codex`, `pi`         | Leen el directorio compartido en ambos ámbitos              |
-| `claude-code`         | Necesita su propio enlace                                   |
-| `cursor`, `goose`     | Usan el directorio compartido solo en el ámbito de proyecto |
-| `eve`, `promptscript` | Solo de proyecto; el ámbito global produce un error         |
+Consulta los IDs y rutas de `--agent` en el [registro de skills upstream](https://github.com/vercel-labs/skills/blob/main/docs/agents.md). Crust usa una instantánea de las rutas POSIX en todas las plataformas. Para ver los IDs exactos de tu versión instalada, revisa el tipo `AgentTarget` de `crustjs/skills`.
 
-Si instalaste una habilidad de proyecto de Goose antes de que pasara a usar la carpeta compartida, es posible que `skills uninstall` deje atrás un enlace antiguo. Compruébalo ejecutando `readlink .goose/skills/my-cli` desde la raíz del proyecto. Si apunta a `../../.agents/skills/my-cli`, elimina solo el enlace antiguo con `unlink .goose/skills/my-cli`. Sustituye `my-cli` por el nombre de la habilidad. No toques los demás destinos ni los directorios reales.
+Usa `--scope project` con los agentes que no tienen un directorio global de skills.
 
-Un agente adicional se detecta cuando existe la carpeta que contiene su directorio global de skills, como `~/.claude` para `~/.claude/skills`. No cuentan las carpetas de proyecto, el propio directorio personal ni la carpeta compartida `~/.agents`.
-
-Consulta la [lista de directorios de agentes](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/agents.generated.ts) para ver los ID compatibles, las rutas y las sobrescrituras, como `CLAUDE_CONFIG_DIR`. Todas las plataformas usan los directorios POSIX indicados.
-
-La detección usa la ruta sobrescrita. Las sobrescrituras vacías se ignoran. A los demás valores se les eliminan los espacios en los extremos, y las rutas relativas se resuelven respecto al directorio de trabajo.
-
-Cuando el directorio de trabajo es el directorio personal, el ámbito de proyecto pasa a ser el ámbito global. Los objetos de resultado incluyen el ámbito efectivo.
+`getUniversalAgents()` enumera los agentes que leen la carpeta compartida en ambos ámbitos. `detectInstalledAgents()` comprueba el directorio padre del directorio global de skills de cada uno de los demás agentes, salvo el directorio personal y `~/.agents`. No analiza el proyecto.
 
 ## Operaciones de enlace de bajo nivel [#low-level-link-operations]
 
 ```ts
-await installSkill({ sourceDir, agents: ["opencode"], scope: "global" });
+await installSkill({ sourceDir, agents: ["claude-code"], scope: "global" });
 const status = await getSkillStatus({ name: "my-cli", sourceDir });
 await uninstallSkill({ name: "my-cli" });
 ```
@@ -159,8 +148,6 @@ Cada resultado incluye una entrada por agente con su `scope` efectivo y su estad
   name="UninstallSkillOptions"
 />
 
-`detectInstalledAgents()` y `getUniversalAgents()` exponen el catálogo de agentes. El [punto de entrada del módulo](https://github.com/chenxin-yan/crust/blob/main/packages/crustjs/src/skills/index.ts) enumera todos los tipos exportados.
-
 ## Flujo de trabajo de skills empaquetadas [#packaged-skills-workflow]
 
 Para generar archivos fuera de `crust build`, pasa el `app` del [ejemplo rápido](#quick-example) a `writeSkills()`. Sus subcomandos `skills` también aparecen en la salida. **Usa un directorio de salida exclusivo:** cada llamada lo reemplaza.
@@ -176,6 +163,8 @@ Para generar archivos fuera de `crust build`, pasa el `app` del [ejemplo rápido
 - Un comando ejecutable con un esquema [`.result()`](/es/docs/api/crust#resultschema) que se pueda convertir a JSON Schema obtiene una sección `Output` con ese JSON Schema en una sola línea, sin su clave `$schema`.
 
 ### Nombres de archivo generados [#generated-file-names]
+
+Usa nombres de comando en minúsculas. Las instrucciones generadas también pasan las invocaciones a minúsculas, por lo que `app Sub` se convierte en `app sub` aunque el enrutamiento distinga entre mayúsculas y minúsculas.
 
 Los nombres de archivo de los comandos se recortan y se convierten a minúsculas: cada comando se genera como `<name>.md` y cada grupo anidado recibe un directorio `<name>`. La generación falla antes de reemplazar la salida si un nombre no es portable entre sistemas de archivos o si coincide con otro tras convertirlo a minúsculas y aplicar la normalización Unicode.
 

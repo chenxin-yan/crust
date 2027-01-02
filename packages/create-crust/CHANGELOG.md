@@ -1,5 +1,20 @@
 # create-crust
 
+## 0.17.0
+
+### Patch Changes
+
+- [#1131](https://github.com/chenxin-yan/crust/pull/1131) [`7cf3648`](https://github.com/chenxin-yan/crust/commit/7cf3648de13e7eae2f50fa0c3b691653d54aa1ff) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Count monthly activity only for `crust` outside CI and include the first reported CLI version that month. `create-crust` reports successful project creation only.
+
+- [#1123](https://github.com/chenxin-yan/crust/pull/1123) [`83d166b`](https://github.com/chenxin-yan/crust/commit/83d166ba47e0a4301ea7c491976f8cd3fc373f7a) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - New projects return greeting data from the action and format it with `.print()`. The terminal greeting stays the same. The starter tests cover both the typed result and the terminal output.
+- Updated dependencies [[`301e174`](https://github.com/chenxin-yan/crust/commit/301e174774853bbe5138d3482212455ae58d605e), [`f8cb327`](https://github.com/chenxin-yan/crust/commit/f8cb3275afa99ea4f60ca0beaf5f2d1a78ca2180), [`a191c19`](https://github.com/chenxin-yan/crust/commit/a191c192939b19445f5f4735690bb0d4e0039d1b), [`3021c51`](https://github.com/chenxin-yan/crust/commit/3021c51a09f43d1d7af70bea198353601168a3f3), [`7cf3648`](https://github.com/chenxin-yan/crust/commit/7cf3648de13e7eae2f50fa0c3b691653d54aa1ff), [`7adf929`](https://github.com/chenxin-yan/crust/commit/7adf92954dd6e29b7b7a3176e01a4809d6e49d45), [`5fa0d55`](https://github.com/chenxin-yan/crust/commit/5fa0d550e6a271d81c94757f6b4812f5adcb071f), [`71e88c6`](https://github.com/chenxin-yan/crust/commit/71e88c6fe18bf2798983b46dfc34fe6494931674), [`19cb12b`](https://github.com/chenxin-yan/crust/commit/19cb12b3a00015c98d793d414fc4dca95a1c9b2d), [`e97bf59`](https://github.com/chenxin-yan/crust/commit/e97bf59e7baff614146c98214258a27dd27fb6fd)]:
+  - @crustjs/cli@0.17.0
+  - crustjs@0.17.0
+  - @crustjs/utils@0.7.0
+  - @crustjs/create@0.4.5
+  - @crustjs/progress@0.4.4
+  - @crustjs/prompts@0.7.3
+
 ## 0.16.0
 
 ### Patch Changes

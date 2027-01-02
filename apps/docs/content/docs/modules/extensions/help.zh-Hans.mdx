@@ -42,18 +42,23 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` 只能在根级使用 (`{ scope: "root" }`) ：请在应用根上注册它。它会占用 `-h`，并为每个命令添加 `--help`。在本示例中，`my-cli help deploy` 和 `my-cli deploy --help` 的输出相同。
+在应用根上安装其中任一扩展，或同时安装两者：
+
+- `help()` 会为每个命令添加 `-h` 和 `--help`，并为没有 action 的命令显示帮助。
+- `helpCommand()` 会添加 `help [command...]`，但不会添加任何 flag。
+
+同时安装两者时，`my-cli help deploy` 和 `my-cli deploy --help` 的输出相同。
 
 ## 选项 [#options]
+
+### `help(options?)` [#helpoptions]
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/help.ts"
   name="HelpOptions"
 />
 
-传入 `command: helpCommand` 即可添加 `help [command...]`。与 `--help` 不同，该命令会运行 [`preRun` 钩子](/zh-Hans/docs/guide/extensions#hooks)。它会返回帮助文本，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其捕获为 `result`，而 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将其输出为单个 JSON 字符串。
-
-设置 `onUnknownCommand: true` 后，遇到未知命令错误时，会将父命令的帮助信息输出到 stderr，退出码仍为 `2`：
+使用 `help({ onUnknownCommand: true })` 后，遇到未知命令错误时，会将父命令的帮助信息输出到 stderr，退出码仍为 `2`：
 
 ```sh
 $ my-cli db migrat
@@ -65,9 +70,18 @@ my-cli db - Manage the database
 
 如果安装了 [`didYouMean()`](/zh-Hans/docs/modules/extensions/did-you-mean)，建议就由它提供。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，则改为输出 JSON 格式的错误。
 
+### `helpCommand(options?)` [#helpcommandoptions]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/help.ts"
+  name="HelpCommandOptions"
+/>
+
+使用 `helpCommand({ commandName: "guide" })` 即可重命名该命令。与 `--help` 不同，该命令会运行 [`preRun` 钩子](/zh-Hans/docs/guide/extensions#hooks)。它会返回帮助文本，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将其捕获为 `result`，而 [`--json`](/zh-Hans/docs/modules/extensions/json) 会将其输出为单个 JSON 字符串。
+
 ## 行为 [#behavior]
 
-没有 action 的命令会在输入检查通过后显示帮助信息，除非有标志处理器接管。不带任何参数的命令组会跳过输入检查，因此即使缺少必需的标志，也会显示帮助信息。
+安装 `help()` 后，没有 action 的命令会在输入检查通过后显示帮助信息，除非有标志处理器接管。不带任何参数的命令组会跳过输入检查，因此即使缺少必需的标志，也会显示帮助信息。
 
 ### 优先级与解析错误 [#precedence-and-parse-errors]
 
@@ -107,7 +121,7 @@ const documentedApp = defineCommand("my-cli", {
 });
 ```
 
-在某个章节的 `only` 或 `except` 列表中传入 `help`，即可让帮助输出包含或排除该章节。参见[章节使用方](/zh-Hans/docs/guide/extensions#section-consumers)。
+在某个章节的 `only` 或 `except` 列表中传入 `help`，即可同时控制 `--help` 和 help 命令。如果你只安装了 `helpCommand()`，在过滤器中引用 `help` 仍会将该标志的处理器打包进来，但不会注册它。若要排除这部分代码，请直接使用[章节使用方 id](/zh-Hans/docs/guide/extensions#section-consumers)：`only: ["crust:help"]` 或 `except: ["crust:help"]`。
 
 ## `renderHelp` [#renderhelp]
 

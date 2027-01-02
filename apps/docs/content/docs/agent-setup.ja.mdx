@@ -3,35 +3,35 @@ title: AI エージェントのセットアップ
 description: CLI を構築する場合やスタンドアロンの Crust ライブラリを使う場合に、バージョンに合ったガイダンスをインストールします。
 ---
 
-Crust パッケージには、コーディングエージェント向けの手順とサンプルが同梱されています。プロジェクトにスキルをインストールすれば、依存関係に含まれる API をエージェントが使えるようになります。
+依存関係からスキルをインストールすれば、エージェントが CLI を**書く**際に役立ちます。エージェントに CLI の**実行**方法を教えるには、[コマンドからスキルを生成](/ja/docs/modules/skills)してください。
 
-エージェントに自分の CLI を**実行**させたい場合は、[エージェント向け CLI の構築](/ja/docs/guide/agents)または[コマンドからスキルを生成する](/ja/docs/modules/skills)を参照してください。
+新規の CLI でも既存の CLI でも、ホームページの [Copy prompt](/ja/#agent-prompt) を選択し、コピーしたプロンプトをコーディングエージェントに貼り付けてください。このプロンプトは[クイックスタート](/ja/docs/quick-start)と [Crust エコシステム](/ja/docs/modules)を案内するもので、フレームワークなしで使えるスタンドアロンのライブラリも対象に含まれています。
 
 ## Crust のスキルのインストール [#install-crust-skills]
 
 ### インストール済みの依存関係から [#from-installed-dependencies]
 
-プロジェクトで使用しているパッケージをインストールしたら、プロジェクトのルートで [スキル CLI の同期プラン](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)をプレビューします。エージェント向けの指示を受け入れる前に、その提供元を確認してください。
+プロジェクトのルートで、[リンクされる内容](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)をプレビューします。同期する前にソースを確認してください。
 
 ```sh
 npx skills sync --dry-run
 npx skills sync
 ```
 
-sync は、推移的な依存関係ではなく、直接依存関係から スキル をリンクします。たとえば `@crustjs/prompts` をインストールすると、`crustjs` がなくても `crust-prompts` を使えます。`crust-style` が選択されることもありません。パッケージをインストールするだけでは、リンクは作成されません。
+`sync` がスキルをリンクするのは、直接の依存関係のみです。たとえば、`@crustjs/prompts` からは `crust-prompts` が追加されますが、`crust-style` は追加されません。パッケージをインストールしただけでは、リンクは作成されません。
 
-チームで再現性のあるインストールを行いたい場合は、`skills-lock.json` をコミットしてください。依存関係を変更したら、もう一度 sync を実行しましょう。CI では、`npx skills sync --frozen-lockfile -y` の前に依存関係をインストールしておくと、プロンプトで止まることなく スキル が復元されます。
+依存関係を変更したら、`sync` を再実行してください。インストールを再現できるようにするには、`skills-lock.json` をコミットしておきましょう。CI では、まず依存関係をインストールしてから `npx skills sync --frozen-lockfile -y` を実行してください。
 
 ### GitHub から [#from-github]
 
-インストールする前にライブラリの中身を確認したい場合は、リポジトリ内のスキルを一覧表示して、1 つ選択します。
+ライブラリをインストールせずにスキルを試すには、次のようにします。
 
 ```sh
 npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-GitHub の内容は、インストール済みのバージョンより新しい場合があります。ソースはスキルごとに1つだけ選択してください。リポジトリから明示的にインストールした場合は、sync よりもそちらが優先されます。[`crust skills install`](/ja/docs/modules/skills) は、エージェントにビルド CLI の操作方法を覚えさせる場合にのみ使用してください。
+GitHub からインストールした場合は sync よりもそちらが優先されます。また、インストール済みのバージョンより新しい場合があります。
 
 ## 利用可能なスキル [#available-skills]
 
@@ -41,7 +41,7 @@ GitHub の内容は、インストール済みのバージョンより新しい�
 | `crust`        | ビルドや公開に使うコマンドとフラグの選択                              | `@crustjs/cli`                        |
 | `crust-<name>` | `crust-prompts` や `crust-mcp` など、個別のライブラリや連携機能の利用 | 対応する `@crustjs/<name>` パッケージ |
 
-`crust` スキルは、`@crustjs/cli` のビルド時に生成されます。GitHub のスキルカタログではなく、パッケージからインストールしてください。
+[`crust skills install`](/ja/docs/modules/skills) を実行すると、ビルド用 CLI 自体が提供する `crust` スキルがインストールされます。このスキルはビルド時に生成されるため、GitHub には掲載されていません。
 
 ## ドキュメントへのアクセス [#access-documentation]
 
@@ -49,6 +49,6 @@ GitHub の内容は、インストール済みのバージョンより新しい�
 - **1ページだけ読む：** URLの末尾に `.md` を付けます (例：<a href="/ja/docs/guide/commands.md">コマンドのMarkdown版</a>) 。
 - **すべてを読む：** <a href="/llms-full.txt">完全版ドキュメント</a>には、全ページが1つのファイルにまとめられています。
 
-エージェントに1つの言語のドキュメントだけを渡したい場合は、いずれかのテキストファイルに `?lang=en`、`?lang=ja`、`?lang=es`、または `?lang=zh-Hans` を付けます。たとえば、<a href="/llms-full.txt?lang=en">英語版ドキュメントをダウンロード</a>できます。
+どちらのテキストファイルも、デフォルトでは英語です。言語を切り替えるには、`?lang=en`、`?lang=ja`、`?lang=es`、または `?lang=zh-Hans` を付けます。たとえば、<a href="/llms.txt?lang=ja">日本語版の目次</a>はこちらです。
 
 エージェントがページを取得できない場合は、**Copy Markdown** を選択し、テキストをエージェントに貼り付けてください。

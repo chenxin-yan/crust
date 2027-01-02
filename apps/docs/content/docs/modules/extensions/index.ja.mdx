@@ -34,7 +34,7 @@ my-cli v0.2.0
 | エクスポート                                                                           | スコープ   | 提供内容                                                                  |
 | -------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------- |
 | [`help(options?)`](/ja/docs/modules/extensions/help)                                   | ルート     | グローバルな `--help` / `-h` フラグとヘルプの描画                         |
-| [`helpCommand`](/ja/docs/modules/extensions/help#options)                              | —          | `help({ command: helpCommand })` に渡すと `help [command...]` を追加      |
+| [`helpCommand(options?)`](/ja/docs/modules/extensions/help#options)                    | ルート     | `help [command...]` コマンド                                              |
 | [`renderHelp(command, path?, options?)`](/ja/docs/modules/extensions/help)             | —          | Command Snapshot のヘルプテキストを解決                                   |
 | [`version(value?, options?)`](/ja/docs/modules/extensions/version)                     | ルート     | ルート専用の `--version` / `-v` フラグ (`-V` またはなしも可)              |
 | [`didYouMean()`](/ja/docs/modules/extensions/did-you-mean)                             | サブツリー | 不明なコマンドやフラグに対する候補の提示                                  |
