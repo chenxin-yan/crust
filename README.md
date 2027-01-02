@@ -4,7 +4,7 @@
     <img src="assets/crust-logo.png" alt="Crust" width="279">
   </picture>
 </h1>
-<p align="center">Define commands once in TypeScript. Run on Node.js or Bun.</p>
+<p align="center">Define commands once in TypeScript for Node.js or Bun. Add agent skills or MCP tools when you need them.</p>
 
 <p align="center">
   <a href="https://github.com/chenxin-yan/crust/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/crustjs" alt="license"></a>
