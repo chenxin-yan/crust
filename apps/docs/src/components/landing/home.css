@@ -112,21 +112,129 @@
 		max-width: min(26em, 49%);
 		text-wrap: balance;
 	}
+	.hero-actions {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		gap: 16px;
+		width: fit-content;
+		max-width: 55%;
+		scroll-margin-top: var(--nav-height);
+	}
 	.install-command {
-		position: relative;
-		gap: 26px;
+		justify-content: space-between;
+		gap: 18px;
 		font: 600 clamp(14px, 1.13vw, 17px) var(--font-mono);
 		background: var(--paper);
-		border: 2px solid var(--fg);
-		border-radius: 13px;
+	}
+	.prompt-copy {
+		display: grid;
+		place-items: center;
+		background: var(--mark);
+		color: var(--fg);
+		font-weight: 700;
+
+		/* Keep the button width steady while showing clipboard feedback. */
+		&::before {
+			grid-area: 1 / 1;
+			content: attr(data-idle);
+			padding-inline-start: 24px;
+			visibility: hidden;
+		}
+		output {
+			grid-area: 1 / 1;
+			display: flex;
+			align-items: center;
+			gap: 7px;
+		}
+	}
+	.install-command,
+	.prompt-copy {
+		position: relative;
 		padding: 15px 18px;
-		box-shadow: 0 4px var(--shadow);
 		max-width: 100%;
 		text-align: left;
+		border: 2px solid var(--fg);
+		border-radius: 13px;
+		box-shadow: 0 4px var(--shadow);
 	}
-	.install-command:active {
+	.install-command:active,
+	.prompt-copy:active {
 		transform: translateY(3px);
 		box-shadow: 0 1px var(--shadow);
+	}
+	@media (width > 960px) {
+		.hero-actions {
+			grid-template-columns: max-content minmax(0, auto);
+			gap: 0;
+			background: var(--paper);
+			border: 2px solid var(--fg);
+			border-radius: 13px;
+			box-shadow: 0 4px var(--shadow);
+		}
+		.hero-actions > button {
+			border: 0;
+			box-shadow: none;
+			outline-offset: -2px;
+		}
+		.hero-actions > button:active {
+			box-shadow: none;
+			transform: none;
+
+			/* The bar owns the raised edge. Press only the icon and label. */
+			> * {
+				transform: translateY(1px);
+			}
+		}
+		.hero-actions .install-command {
+			padding: 12px 16px;
+			border-radius: 11px;
+		}
+		.prompt-copy {
+			margin: 5px;
+			padding: 6px 12px;
+			border-radius: 7px;
+			font-size: 14px;
+			color: var(--link);
+		}
+		.prompt-copy:hover {
+			background: color-mix(in srgb, var(--mark), var(--link) 10%);
+		}
+	}
+	.manual-copy {
+		width: min(90%, 32rem);
+		max-height: 90dvh;
+		margin: auto;
+		padding: 20px;
+		border: 1px solid var(--line);
+		border-radius: 14px;
+		background: var(--paper);
+		color: var(--fg);
+		text-align: left;
+
+		&::backdrop {
+			background: var(--color-fd-overlay);
+		}
+		textarea {
+			display: block;
+			width: 100%;
+			max-height: 48dvh;
+			margin-block: 16px;
+			padding: 12px;
+			border: 1px solid var(--line);
+			border-radius: 8px;
+			background: var(--panel);
+			font-size: 16px;
+			user-select: text;
+		}
+		button {
+			display: block;
+			margin-inline-start: auto;
+			padding: 10px 18px;
+			border-radius: 8px;
+			background: var(--mark);
+			color: var(--link);
+			font-weight: 700;
+		}
 	}
 	.install-command code:before,
 	.shell:before {
@@ -611,16 +719,6 @@
 	}
 	.filebar button {
 		display: none;
-	}
-	.copy-error {
-		position: absolute;
-		right: 0;
-		top: 100%;
-		background: var(--paper);
-		color: var(--fg);
-		white-space: nowrap;
-		padding: 5px;
-		z-index: 1;
 	}
 
 	.demo-source,
@@ -1337,7 +1435,9 @@
 	.beacon {
 		background-image: linear-gradient(165deg, #121b30, #30446d 47%, #bf8274 85%);
 	}
-	.install-command {
+	.hero-actions,
+	.install-command,
+	.prompt-copy {
 		border-color: #646773;
 	}
 	.demo-source .shiki,
@@ -1440,7 +1540,8 @@
 			margin: 16px auto 20px;
 			max-width: min(95%, 27em);
 		}
-		.install-command {
+		.hero-actions {
+			max-width: 100%;
 			margin-inline: auto;
 		}
 		.guide-sprite .star-invite {

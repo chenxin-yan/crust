@@ -2,7 +2,7 @@ import { createFromSource } from "fumadocs-core/search/server";
 import { llms, loader } from "fumadocs-core/source";
 
 import { docs } from "@/lib/collections";
-import { uiMessages } from "@/lib/i18n";
+import { homeMessages, uiMessages } from "@/lib/i18n";
 import { catalogs, i18n } from "@/lib/locales";
 import { absoluteUrl, siteConfig } from "@/lib/seo";
 
@@ -56,6 +56,16 @@ export const docsLlms = llms(source, {
 		const name = typeof node.name === "string" ? node.name : "";
 		return node.type === "root" || !node.type ? `${siteConfig.name} ${name}` : name;
 	},
+	renderDescription(node, { lang }) {
+		if (!node.type || node.type === "root") {
+			const locale = i18n.languages.find((code) => code === lang);
+			if (locale && locale !== "en") {
+				return homeMessages[locale].description;
+			}
+			return "Build TypeScript CLIs with Crust. See Quick start for new or existing projects, AI agent setup for bundled skills, and Modules for extensions and standalone libraries.";
+		}
+		return typeof node.description === "string" ? node.description : "";
+	},
 	renderUrl: (node) => absoluteUrl(node.url),
 	renderPage: async (page) => `# ${page.data.title} (${absoluteUrl(page.url)})
 
@@ -64,9 +74,9 @@ ${await page.data.getText("processed")}`,
 
 export async function serveDocsText(request: Request) {
 	const { pathname, searchParams } = new URL(request.url);
-	const lang = searchParams.get("lang");
-	if (lang !== null && !i18n.languages.some((locale) => locale === lang)) {
+	const lang = searchParams.get("lang") ?? i18n.defaultLanguage;
+	if (!i18n.languages.some((locale) => locale === lang)) {
 		return new Response("Unsupported language", { status: 400 });
 	}
-	return (await docsLlms.serve(pathname, lang ?? undefined)) ?? new Response(null, { status: 404 });
+	return (await docsLlms.serve(pathname, lang)) ?? new Response(null, { status: 404 });
 }

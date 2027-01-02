@@ -108,6 +108,24 @@ const expand = (children: Array<Content>) => {
 	return tree.children;
 };
 
+it("keeps setup choices and links readable without MDX controls in agent Markdown", async () => {
+	const quick = await docs.getPage("quick-start.mdx")?.getText("processed");
+	expect(quick).not.toMatch(/<\/?(?:Steps?|Tabs?)\b/);
+	expect(quick).toContain("**Node.js**");
+	expect(quick).toContain("**Bun**");
+	expect(quick).toContain("npx --yes create-crust@latest my-cli");
+	expect(quick).toContain("defineCommand(");
+	const overview = await docs.getPage("index.mdx")?.getText("processed");
+	expect(overview).toContain(
+		"[Modules](/docs/modules): Choose Extensions and standalone libraries",
+	);
+	expect(overview).not.toContain("<Card");
+	const effect = await docs.getPage("modules/effect.mdx")?.getText("processed");
+	expect(effect).toContain("**Warning: Single copy of effect**");
+	const flags = await docs.getPage("guide/arguments-and-flags.mdx")?.getText("processed");
+	expect(flags).not.toContain("{/*");
+});
+
 describe("remarkPackageTable", () => {
 	it("distinguishes exported framework subpaths from installable packages in sidebar order", () => {
 		const overview = readFileSync(`${modulesDir}index.mdx`, "utf8");

@@ -19,6 +19,8 @@ export function twoslashHovers(explicitTrigger = true, jsdoc = true): Array<Shik
 			explicitTrigger,
 			rendererRich: { jsdoc },
 			twoslashOptions: {
+				// Resolve example imports from the docs package even when tests run at the repo root.
+				cwd: import.meta.dirname,
 				handbookOptions: { noStaticSemanticInfo: true },
 			},
 			// Separate from the old automatic-hover cache, whose keys include code but not options.

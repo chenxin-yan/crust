@@ -282,10 +282,11 @@ it("fits the largest build target set, publish metadata and single search outcom
 		{ locale: "es", action: { event: "search_completed", result_count: 0, selected: false } },
 		{ locale: "ja", action: { event: "ai_open", service: "claude", page: "/docs" } },
 		{ locale: "en", action: { event: "markdown_copy_click", page: "/docs" } },
+		{ locale: "es", action: { event: "agent_prompt_copy", page: "/" } },
 	]) {
 		expect((await receive(data)).status).toBe(204);
 	}
-	expect(send).toHaveBeenCalledTimes(7);
+	expect(send).toHaveBeenCalledTimes(8);
 });
 
 it("accepts known failure stages but not diagnostic messages", async () => {
@@ -349,6 +350,8 @@ it("drops unknown fields, private paths, oversized bodies and disabled or thrott
 		{ locale: "en", action: { ...selection, selected: false } },
 		{ locale: "en", action: { ...selection, selected_page: "/docs?q=test" } },
 		{ locale: "en", action: { event: "ai_open", service: "unknown", page: "/docs" } },
+		{ locale: "en", action: { event: "agent_prompt_copy", page: "/", prompt: "private" } },
+		{ locale: "en", action: { event: "agent_prompt_copy", page: "/docs" } },
 		{ ...command, os: "linux-x64" },
 		{ ...command, duration: "1-5s" },
 		{ ...command, duration_ms: "123" },

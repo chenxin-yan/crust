@@ -50,6 +50,7 @@ const docs = z.union([
 			({ placement, page: path, destination }) =>
 				!placement || (path === "/" && destination === "github"),
 		),
+	z.strictObject({ event: z.literal("agent_prompt_copy"), page: z.literal("/") }),
 	z.strictObject({ event: z.literal("code_copy"), page }),
 	z.strictObject({ event: z.literal("markdown_copy_click"), page }),
 	z.strictObject({

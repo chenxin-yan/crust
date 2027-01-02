@@ -27,6 +27,14 @@ it.each(i18n.languages)("prerenders the %s search index", (locale) => {
 	expect(file.isFile() && file.size > 0, path).toBe(true);
 });
 
+it("offers one-click agent setup next to the install command in the hero", () => {
+	const html = readFileSync(join(root, "index.html"), "utf8");
+	const doc = new DOMParser().parseFromString(html, "text/html");
+	expect(doc.querySelector(".beacon button.prompt-copy")?.getAttribute("aria-label")).toBe(
+		"Copy prompt",
+	);
+});
+
 it("matches the collector allowlist and resolves links against the rendered heading IDs", () => {
 	const pages = new Map<string, Set<string>>();
 	const titles = new Map<string, string>();
@@ -40,6 +48,14 @@ it("matches the collector allowlist and resolves links against the rendered head
 			Array.from(canonical, (link) => link.getAttribute("href")),
 			path,
 		).toEqual([absoluteUrl(path)]);
+		const locale = localeFromPath(path);
+		expect(doc.head.querySelector('link[rel="describedby"]')?.getAttribute("href"), path).toBe(
+			absoluteUrl(locale === "en" ? "/llms.txt" : `/llms.txt?lang=${locale}`),
+		);
+		const markdown = doc.head.querySelector('link[rel="alternate"][type="text/markdown"]');
+		expect(markdown?.getAttribute("href"), path).toBe(
+			localizedPath(path, "en").startsWith("/docs") ? absoluteUrl(`${path}.md`) : undefined,
+		);
 		expect(doc.head.querySelectorAll("title"), path).toHaveLength(1);
 		const title = doc.title.trim();
 		expect(title, path).not.toBe("");

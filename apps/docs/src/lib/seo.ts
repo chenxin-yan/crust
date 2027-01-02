@@ -30,7 +30,8 @@ export function buildPageMeta({
 	description?: string;
 	canonical: string;
 }) {
-	const home = homeMessages[localeFromPath(canonical)];
+	const locale = localeFromPath(canonical);
+	const home = homeMessages[locale];
 	const resolvedTitle = title ? `${title} | ${home.siteName}` : home.title;
 	const resolvedDescription = description ?? home.description;
 	const resolvedCanonical = absoluteUrl(canonical);
@@ -61,6 +62,13 @@ export function buildPageMeta({
 	];
 	const links = [
 		{ rel: "canonical", href: resolvedCanonical },
+		{
+			rel: "describedby",
+			href: absoluteUrl(locale === "en" ? "/llms.txt" : `/llms.txt?lang=${locale}`),
+		},
+		...(localizedPath(canonical, "en").startsWith("/docs")
+			? [{ rel: "alternate", type: "text/markdown", href: `${resolvedCanonical}.md` }]
+			: []),
 		...i18n.languages.map((lang) => ({
 			rel: "alternate",
 			hrefLang: lang,

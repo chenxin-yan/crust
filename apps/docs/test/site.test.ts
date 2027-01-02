@@ -14,7 +14,7 @@ import gt from "../gt.config.json";
 import { MODULE_PAGES } from "../package-pages";
 import docsConfig from "../source.config";
 import { serveGithubStars } from "../src/lib/github-stars";
-import { homeMessages, uiMessages } from "../src/lib/i18n";
+import { homeMessages } from "../src/lib/i18n";
 import { redirectToPreferredLocale } from "../src/lib/layout.shared";
 import { localeFromPath } from "../src/lib/locales";
 
@@ -74,7 +74,7 @@ vi.mock("../src/lib/collections", () => ({
 }));
 
 const { Route: sitemap } = await import("../src/routes/sitemap[.]xml");
-const { SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
+const { AGENT_PROMPT, SCAFFOLD_COMMANDS } = await import("../src/routes/{-$lang}/index");
 const { docsLlms, serveDocsText, serveSearchIndex, source } = await import("../src/lib/source");
 const { absoluteUrl, buildPageMeta } = await import("../src/lib/seo");
 
@@ -202,12 +202,23 @@ it("sitemap lists each Fumadocs page once, including the docs index", async () =
 	expect(new Set(locations).size).toBe(locations.length);
 });
 
+it("points the setup prompt at published Markdown pages and the English index", async () => {
+	const index = absoluteUrl("/llms.txt?lang=en");
+	const text = await (await serveDocsText(new Request(index))).text();
+	const urls = AGENT_PROMPT.match(/https?:\/\/\S+/g) ?? [];
+	expect(urls).toContain(index);
+	expect(new Set(urls).size).toBe(4);
+	for (const url of urls.filter((href) => href !== index)) {
+		expect(text).toContain(`](${url})`);
+	}
+});
+
 it("links only the individual Markdown routes from /llms.txt", async () => {
 	const index = await serveDocsText(new Request(absoluteUrl("/llms.txt")));
 	const text = await index.text();
-	expect(text).toContain(`# Crust ${uiMessages.es.docs}\n`);
+	expect(text).toContain("AI agent setup");
 	const links = Array.from(text.matchAll(/\]\(([^)]+)\)/g), (match) => match[1]);
-	const pages = source.getPages().map((page) => absoluteUrl(`${page.url}.md`));
+	const pages = source.getPages("en").map((page) => absoluteUrl(`${page.url}.md`));
 	links.sort();
 	pages.sort();
 	expect(links).toEqual(pages);
@@ -215,6 +226,8 @@ it("links only the individual Markdown routes from /llms.txt", async () => {
 
 it.each(["/llms.txt", "/llms-full.txt"])("limits %s to the requested language", async (file) => {
 	const get = (lang: string) => serveDocsText(new Request(absoluteUrl(`${file}?lang=${lang}`)));
+	const defaultText = await (await serveDocsText(new Request(absoluteUrl(file)))).text();
+	expect(defaultText).toBe(await (await get("en")).text());
 	const text = await (await get("ja")).text();
 	expect(text).toContain(absoluteUrl("/ja/docs/quick-start"));
 	expect(text).not.toContain(absoluteUrl("/docs/quick-start"));

@@ -34,5 +34,18 @@ export const docs = defineDocs({
 	docs: {
 		schema: packagePageSchema,
 		lastModified: true,
+		// Keep remark's Markdown replacements instead of rendering the UI components again.
+		postprocess: {
+			includeProcessedMarkdown: {
+				output: "string",
+				filterElement(node) {
+					// MDX comments parse as empty expressions, not instructions for readers.
+					if (node.type === "mdxFlowExpression" || node.type === "mdxTextExpression") {
+						return node.data?.estree?.body.length !== 0;
+					}
+					return true;
+				},
+			},
+		},
 	},
 });
