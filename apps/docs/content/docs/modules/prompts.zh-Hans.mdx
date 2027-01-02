@@ -26,7 +26,7 @@ npm install @crustjs/prompts
 
 交互式提示函数接受 `(options, io?)` 参数，其中 `input()`、`password()` 和 `editor()` 可以省略 `options`。选择类交互式提示会保留选项值的字面量类型，选项可以是普通字符串，也可以是 `{ label, value }` 对象 (非字符串值必须使用 `{ label, value }`) 。
 
-提前键入的按键会被缓冲，留给同一输入源上的后续交互式提示使用 (因此粘贴 `my-app⏎n⏎` 即可连续回答两个交互式提示，而按下 Ctrl+C 或 Ctrl+D 则会取消其对应的交互式提示) 。如果某个交互式提示被取消，它会丢弃粘贴内容中剩余的部分，以免后续问题误用这些答案。
+同一输入源上的交互式提示共享缓冲的按键。按下 Ctrl+C 或 Ctrl+D 会取消当前的交互式提示，并丢弃粘贴内容中剩余的部分。请勿在确认步骤中一次粘贴多个答案：在同时发送 CR 和 LF 的流上，第二个按键可能会直接接受下一个默认值。
 
 ### `input(options?, io?)` [#inputoptions-io]
 
@@ -202,7 +202,7 @@ const runtime = flags.runtime ?? (canPrompt() ? await select({ choices: ["bun", 
 `runPrompt()` 负责渲染、输入、提交、取消 (Ctrl+C、Ctrl+D、输入结束以及已解析的 `signal`) 、窗口尺寸变化时的重绘以及主题合并。自定义交互式提示应接受 `(options, io?)`，并将 `io` 传给 `runPrompt()`，以便调用方和测试注入流。可选的 `renderSubmitted` 和 `renderCancelled` 用于绘制最终状态；若未提供，最后一帧会保留在屏幕上。
 
 - 同一时间，一个输入或输出流只能由一个交互式提示使用。
-- 渲染、按键处理和输出过程中出现的错误，会在清理完成后以拒绝 (reject) 的形式抛出。如果清理也失败，则会抛出 `SuppressedError`，其中 `suppressed` 为原始错误，`error` 为清理时的错误。
+- 渲染、按键处理和同步写入过程中出现的错误，会在清理完成后以拒绝 (reject) 的形式抛出。自定义输出流上的异步 `error` 事件需要自行处理。如果清理也失败，则会抛出 `SuppressedError`，其中 `suppressed` 为原始错误，`error` 为清理时的错误。
 - `handleTextEdit()` 提供光标编辑功能，遇到未处理的按键时返回 `null`。根模块还导出了模糊匹配、列表渲染、格式化和字形等辅助函数；参见 [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts)。
 
 ### 测试自定义交互式提示 [#testing-custom-prompts]

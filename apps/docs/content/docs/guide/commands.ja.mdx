@@ -5,7 +5,7 @@ description: コマンドは1つのファイルにまとめて定義すること
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-ルート CLI を含むあらゆるコマンドは、`defineCommand(name, meta?)` と `.action()` で定義します。ルートの定義を `execute(app)` に渡すと、ターミナルで実行できます。
+`defineCommand()` でコマンドを定義し、`execute()` で実行します。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -24,9 +24,11 @@ Hello!
   [Terminal I/O](/ja/docs/guide/terminal-io) を参照してください。
 </Callout>
 
+人とプログラムの両方が利用するコマンドでは、結果を直接書き込むのではなく、[データを返して `.print()` でフォーマットしましょう](/ja/docs/guide/results-and-output)。
+
 ## 1つのファイルで拡張する [#grow-in-one-file]
 
-`defineCommand(name, meta?)` でサブコマンドを作成し、`.add()` で親コマンドに追加します。さらに階層を深くするには、サブコマンド内で `.add()` をチェーンします。
+`.add()` でサブコマンドを追加します。さらに `.add()` をネストすると、より深い階層のコマンドツリーを作れます。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -201,13 +203,13 @@ Exit codes:
 
 ## ストリームイベント [#stream-events]
 
-コマンドの実行中にプログラムへ進捗を報告するには、アクションを `async function*` として記述します。`yield` のたびにイベントが発行され、`return` の値が結果になります。
+コマンドの実行中にプログラムへ進捗を報告するには、action を `async function*` として記述します。`yield` のたびにイベントが発行され、`return` の値が結果になります。
 
 <include lang="ts" meta="title=&#x22;src/script.ts&#x22;">
   ../../../examples/guide/commands-stream.ts
 </include>
 
-テキストモードでは、リアルタイムのメッセージには `stdout()` または `stderr()` を、最終結果には [`.print()`](/ja/docs/api/crust#printprinter) を使ってください。[`run()`](/ja/docs/api/crust#runapp-path-input-options) は、アクションが失敗した場合でもイベントを収集します。[`--json`](/ja/docs/modules/extensions/json#generator-actions) を指定すると、イベントが NDJSON としてストリーミングされます。
+デフォルトでは、`yield` は何も出力しません。`run()` は stderr をキャプチャします。この例ではさらに、stderr をリアルタイムで転送しています。人間向けには、リアルタイムの更新に `stderr()` または[進行状況インジケーター](/ja/docs/modules/progress)を、最終結果には [`.print()`](/ja/docs/api/crust#printprinter) を使ってください。[`run()`](/ja/docs/api/crust#runapp-path-input-options) は、action が失敗した場合でもイベントを収集します。[`--json`](/ja/docs/modules/extensions/json#generator-actions) を指定すると、イベントが NDJSON としてストリーミングされます。
 
 非同期ジェネレーターは、Promise でラップせずに直接返してください。キャンセル時に停止できるよう、yield 間の処理に `signal` を渡してください。配信とクリーンアップについて詳しくは、[`.action()`](/ja/docs/api/crust#actionaction) を参照してください。
 

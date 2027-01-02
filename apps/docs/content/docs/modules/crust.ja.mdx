@@ -2,24 +2,26 @@
 title: "Crust CLI"
 ---
 
-`@crustjs/cli` は、`crust` CLI と、そのライブラリである [`build()`](#programmatic-api) を提供します。ワークフローの流れについては[ビルドと配布ガイド](/ja/docs/guide/build-and-distribution)で解説しています。このページはリファレンスとしてご利用ください。
+`crust` で [CLI をビルド・公開](/ja/docs/guide/build-and-distribution)できます。TypeScript から [`build()`](#programmatic-api) を呼び出すことも可能です。
 
 ## インストール [#install]
 
-`@crustjs/cli` には、ピア依存関係として `crustjs` が必要です。フレームワークはアプリの依存関係として、ビルドツールは開発依存関係としてインストールしてください。
+`crustjs` (必須のピア依存関係) とビルドツールをインストールします。
 
 ```npm
 npm install crustjs
 npm install -D @crustjs/cli typescript
 ```
 
-以下はビルドマシンの要件であり、バイナリを実行するユーザー側の要件ではありません。
+`crust` は Node.js 24 以降で動作します。ローカル環境と CI に以下のツールをインストールしてください。
 
-- **ランタイム:** `@crustjs/cli` は単一の Node.js パッケージとして提供されます。`crust` には Node.js 24 以上が必要です。プラットフォーム固有のバイナリはインストールされず、Bun もバンドルされていません。
-- **`PATH` 上の Bun:** `crust build` と [`build()`](#programmatic-api) では、Node.js を含む**すべての**ターゲットで、`PATH` 上に [Bun](https://bun.com/docs/installation) 1.4 以上が必要です (ローカル環境でも、CI の各ビルドジョブでも同様です) 。AOT とトリミングには Bun 1.5 以上が必要です。
-- **結合と公開:** `crust combine` と `crust publish` には Bun は不要です。公開には `PATH` 上の `npm` が使われます。
-- **[Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries):** `PATH` 上で Node.js 26 以上を使用し、`tsdown` と `@tsdown/exe` を、`crust build` が要求するバージョンと完全に一致する形で devDependencies としてインストールしてください。CLI はこれらを自動ではインストールしません。CLI のアップグレード後にバージョンの不一致が報告された場合は、両方をあわせて更新してください。
-- **TypeScript:** `crust build` は、プロジェクトにインストールされている TypeScript (5.9 以上) を使って `tsc --noEmit` を実行します。`typescript` やルートの `tsconfig.json` が見つからない場合、`--no-typecheck` を指定しない限りビルドは失敗します。
+| タスク                                                                             | 追加要件                                                                                                                                                     |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crust build` または [`build()`](#programmatic-api) (**Node.js ターゲットを含む**) | `PATH` 上の [Bun](https://bun.com/docs/installation) 1.4 以降 (AOT またはトリミングを使う場合は 1.5 以降)                                                    |
+| 型チェック (デフォルトで有効)                                                      | TypeScript 5.9 以降と、`tsc --noEmit` で使用するルートの `tsconfig.json`。`--no-typecheck` でスキップできます。                                              |
+| [Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)          | `PATH` 上の Node.js 26 以降。`tsdown` と `@tsdown/exe` を、CLI が要求するバージョンと完全に一致させて、devDependenciesとして一緒にインストールしてください。 |
+| `crust combine`                                                                    | なし                                                                                                                                                         |
+| `crust publish`                                                                    | `PATH` 上の `npm`                                                                                                                                            |
 
 ## 簡単な例 [#quick-example]
 
@@ -87,9 +89,10 @@ crust publish --dry-run
 
 `crust publish` は、`PATH` 上の `npm` を使用してステージ済みパッケージを公開します (CI からの [trusted publishing](https://docs.npmjs.com/trusted-publishers) にも対応しています)。
 
-- **ステージの検証:** `.crust/manifest.json` が存在し、`package.json` と一致していること (`name`、`version`、設定されている場合は `crust.artifact`、バイナリの場合はさらに `crust.targets` が過不足なく揃っていること。バイナリでは `crust.targets` の設定が必須) を確認します。ステージが存在しない、古い、または不完全な場合は、アップロード前にエラーになります。
-- **アップロード前の安全チェック:** 無効または重複したパッケージ、存在しないファイル、パッケージ外を指すパス、そして npm 自体の `dry-run` 設定を検出すると停止します (設定を解除するか、`crust publish --dry-run` でプレビューしてください)。
-- **再開可能な公開:** `npm view` で `name@version` を確認し、そのバージョンがまだ存在しない場合にのみ `npm publish` を実行します。公開済みのバージョンはスキップされ、タグが付け直されることもないため、再実行すれば安全に続きから処理されます。`--dry-run` はオフラインで動作します。
+- **ステージのチェック:** `.crust/manifest.json` は、プロジェクトの `name`、`version`、`crust.artifact` (設定されている場合)、および `crust.targets` (バイナリでは必須) と完全に一致している必要があります。Crust はパッケージのパス、ランチャー、バイナリをチェックします。ステージを転送した場合は、エクスポートされたファイルと man ページを別途確認してください。
+- **プレビュー:** `--dry-run` を指定すると npm コマンドは実行されません。`crust` がインストール済みの環境でオフラインのプレビューを行うには、`CRUST_TELEMETRY=0 NO_UPDATE_NOTIFIER=1 crust publish --dry-run` を実行してください。
+- **再開:** Crust は `npm view` で `name@version` を確認し、まだ公開されていないバージョンのみを公開します。既存のバージョンにタグが付け直されることはありません。公開する前に、npm 自体の `dry-run` 設定を解除してください。
+- **キャンセル:** CLI を中断しても、後続のアップロードが止まらない場合があります。再試行する前にレジストリを確認してください。
 - **端末と出力:** stdin が TTY の場合、ブラウザ認証や OTP 認証のために npm が端末を占有し、npm の出力は stderr に送られます。stdout には `crust publish` 自身の出力だけが表示され、`--json` を指定した場合は何も出力されません。
 - **アクセスと認証情報:** npm は、各ステージ済み `package.json` (プロジェクトからコピーされたもの) の `publishConfig.access` を読み込みます。スコープ付きのパッケージを公開パッケージとして配布するには `"publishConfig": { "access": "public" }` が必要です。認証情報については [CI からの公開](/ja/docs/guide/build-and-distribution#publishing-from-ci) を参照してください。
 
@@ -346,7 +349,9 @@ npx @crustjs/cli telemetry disable
 
 - **ビルド、結合、公開:** コマンド、バージョン、プラットフォーム、ランタイム、CI の状態、ビルド設定、パフォーマンス、出力サイズ、結果。失敗した場合は、失敗したステージも含まれます。Crust 自体で予期しないエラーが発生した場合は、診断コード、エラーの種類、Crust のコード内の発生箇所も送信することがあります。
 - **プロジェクトの作成:** ひな形の生成に成功した場合のみ、ツールのバージョンと CI の状態だけを送信します。
-- **月間アクティビティ:** CI 以外の環境では、両ツールがローカルの月マーカーを共有し、インストール ID を送信せずに、アクティブなインストールを UTC の月ごとに 1 回だけカウントします。
+- **月間アクティビティ:** CI 以外の環境では、UTC の各月で最初にアクティビティを送信した `crust build`、`crust combine`、`crust publish` のいずれかが、インストール ID なしで CLI のバージョンを送信します。ローカルのマーカーにより、同じ月に重複して送信されることはありません。`create-crust` は CLI のアクティビティとしてカウントされません。
+
+Crust が内部例外を送信するのは、最初のスタックフレームがインストール済みの CLI 内の既知の関数を指している場合のみです。対象となるのは、Node.js および Bun 上の `TypeError`、`ReferenceError`、`RangeError` です。型チェックの失敗など、通常のビルドエラーは内部例外には該当しません。
 
 イベントは永続的なユーザー ID を付けずに 1 年間保管します。IP アドレスはレート制限に使用しますが、イベントと一緒に保存することはありません。送信内容には、引数そのもの、パス、プロジェクト名、ソースコード、環境変数の値、エラーメッセージ、スタックトレース全体は含まれません。
 

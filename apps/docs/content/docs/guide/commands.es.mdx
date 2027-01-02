@@ -5,7 +5,7 @@ description: Define los comandos en un solo archivo o divídelos en módulos.
 
 import { Step, Steps } from "fumadocs-ui/components/steps";
 
-Define cualquier comando —incluido el comando raíz de tu CLI— con `defineCommand(name, meta?)` y `.action()`. Pasa la definición raíz a `execute(app)` para ejecutarla en la terminal.
+Define un comando con `defineCommand()` y luego ejecútalo con `execute()`.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22;">
   ../../../examples/guide/hello.ts
@@ -24,9 +24,11 @@ Hello!
   las escrituras directas, stdin y la detección de terminal.
 </Callout>
 
+Si un comando está pensado tanto para personas como para programas, [devuelve los datos y dales formato con `.print()`](/es/docs/guide/results-and-output) en lugar de escribir la respuesta directamente.
+
 ## Crecer en un solo archivo [#grow-in-one-file]
 
-Crea un subcomando con `defineCommand(name, meta?)` y vincúlalo a un comando padre con `.add()`. Encadena `.add()` dentro de un subcomando para anidar otro nivel.
+Usa `.add()` para vincular un subcomando. Anida otro `.add()` para crear un árbol de comandos más profundo.
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../../examples/guide/commands.ts
@@ -207,7 +209,7 @@ Para informar del progreso a los programas mientras se ejecuta un comando, escri
   ../../../examples/guide/commands-stream.ts
 </include>
 
-En modo texto, usa `stdout()` o `stderr()` para los mensajes en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final. [`run()`](/es/docs/api/crust#runapp-path-input-options) recopila los eventos aunque la acción falle. [`--json`](/es/docs/modules/extensions/json#generator-actions) los transmite como NDJSON.
+De forma predeterminada, `yield` no imprime nada. `run()` captura stderr; el ejemplo, además, lo reenvía en tiempo real. Para usuarios humanos, usa `stderr()` o un [indicador de progreso](/es/docs/modules/progress) para las actualizaciones en tiempo real y [`.print()`](/es/docs/api/crust#printprinter) para el resultado final. [`run()`](/es/docs/api/crust#runapp-path-input-options) recopila los eventos aunque la acción falle. [`--json`](/es/docs/modules/extensions/json#generator-actions) los transmite como NDJSON.
 
 Devuelve directamente un generador asíncrono, no una promesa de uno. Pasa `signal` al trabajo que se realiza entre yields para que la cancelación pueda detenerlo. Consulta [`.action()`](/es/docs/api/crust#actionaction) para ver los detalles sobre la entrega y el cleanup.
 

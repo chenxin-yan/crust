@@ -179,7 +179,7 @@ const history = createStore({
 
 <auto-type-table path="../../../../../packages/store/src/types.ts" name="FieldDef" />
 
-- 核心字段的 `validate` 回调会在读取和变更时运行，通过抛出异常来拒绝值；返回 `{ value }` 则仅在变更时对值进行转换。
+- 在 `validate` 中抛出异常即可拒绝某个值。返回 `{ value }` 则仅在写入时对值进行转换。对于数组，请返回一个副本，例如 `{ value: items.toSorted() }`。直接修改输入可能会导致已保存的文件失效。
 - 未设置 `default` 的核心字段均为可选，除非标记为 [`required`](#reading-without-throwing)。
 - schema 字段会将校验、转换、默认值和可选性交由其 Standard Schema v1 `schema` 处理，且不能再设置 `default`、`required` 或 `validate`。`read()` 返回 schema 的输出，但不会写入。schema 的输出必须是兼容 JSON 的值 (`Date` 等非 JSON 输出会在编译时被拒绝) 。
 - 字符串字段 (标量或数组) 可以设置 `choices`；使用字面量元组会收窄字段的类型，若 `default` 不在 `choices` 范围内，则会抛出 `DEFINITION`。

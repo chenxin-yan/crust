@@ -3,7 +3,7 @@ title: 検索
 description: 大規模な CLI を扱うエージェント向けに、タスクに合ったコマンドを探します。
 ---
 
-`--llms` は表示対象のすべてのコマンドを一覧表示しますが、OpenAPI 仕様から生成された CLI のようにコマンドが数百個にもなると、エージェントのコンテキストに収まりきらなくなります。`search()` を使うと、タスクに合致する少数のコマンドだけを返すコマンドを追加できます。
+タスクに合ったコマンドを探すには `search()` を使います。コマンドの全一覧を表示するには、[`schema()`](/ja/docs/modules/extensions/schema#--llms) を登録して `my-cli --llms` を実行します。
 
 ## 使い方 [#usage]
 
@@ -49,7 +49,7 @@ defineCommand("my-cli").extend(search({ commandName: "find" }));
 
 インデックスの対象は、グループコマンドや拡張が追加するコマンド (`search` 自体など) を含む、すべての表示対象のコマンドです。非表示のコマンドとその配下はすべて除外されます。タスクに何も一致しない場合は `No command matches "<task>".` を出力して `[]` を返し、終了コードは `0` になります。
 
-このコマンドは [`.result()`](/ja/docs/api/crust#resultschema) スキーマを宣言して一致を返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) はそれを `outcome.result` で受け取ります。また [`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は JSON 配列のみを出力します。
+[`json()`](/ja/docs/modules/extensions/json) を使うと、`--json` は配列のみを出力します。コード内で[型付きの一致](/ja/docs/api/crust#resultschema)を読み取るには、[`run()`](/ja/docs/api/crust#runapp-path-input-options) を使用します。
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 

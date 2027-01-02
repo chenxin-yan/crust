@@ -52,7 +52,7 @@ Los recursos gestionados por el contexto no necesitan `try`/`finally` en cada ac
 
 ## Define clases de error [#define-error-classes]
 
-Cuando el mismo error se lanza desde varios sitios, o cuando las pruebas y el código que lo invoca necesitan reconocerlo, crea una clase para él:
+Usa [`defineError()`](/es/docs/api/errors#defineerrorcode-make) cuando el código que lo invoca necesite reconocer un error o leer sus detalles. Devuelve un constructor de `Error`. Defínelo una sola vez y compártelo con el código que lo invoca:
 
 <include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
 
@@ -63,8 +63,8 @@ Error: No app.config.json found. Run `app init` to create one.
 ```
 
 - Identifícalo con `instanceof`, nunca por el texto del mensaje, en los [resultados de `run()`](#handle-errors-in-code), en las pruebas y en los [hooks `onError`](#customize-error-output).
-- Pasa el fallo subyacente como `{ cause }` para conservarlo de cara a la [depuración](#print-stack-traces). Crust solo muestra el mensaje.
-- Crust solo inspecciona `AbortError` ([cancelación](#cancellation)) y un `exitCode` entero de `1` a `255` ([estado de salida](#exit-status)). Asigna al error un `code` con formato de identificador (como `NOT_FOUND`) cuando uses [`json()`](/es/docs/modules/extensions/json#behavior) o MCP, para que los agentes puedan ramificar su lógica según ese valor.
+- Elige un `code` estable para [`--json`](/es/docs/modules/extensions/json#behavior) y MCP. Incluye solo datos públicos en `message` y `details`. Conserva el fallo subyacente como `cause` de cara a la [depuración](#print-stack-traces).
+- El error sale con el código de estado 1. Para cambiarlo, devuelve un `exitCode` junto con `message`.
 
 ## Estado de salida [#exit-status]
 
@@ -96,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - Para establecer un valor predeterminado común a todos los comandos, devuelve `{ exitCode: n }` desde un [hook `onResult`](/es/docs/guide/extensions#handle-command-results). El código explícito de una acción tiene prioridad, incluso si es `0`.
-- Para fallar con un estado personalizado, lanza un error con un `exitCode` entero entre `1` y `255`, como `Object.assign(new Error("Container exited"), { exitCode: 137 })`. Los códigos no válidos de los valores lanzados se ignoran para que nunca oculten el error original.
+- Usa un `exitCode` entero entre `1` y `255` para los fallos. Los errores creados con `defineError()` rechazan los códigos no válidos al construirlos. Crust ignora los códigos no válidos de otros valores lanzados para que nunca oculten el error original.
 - Establecer `process.exitCode` en una acción o un hook no tiene ningún efecto: `execute()` lo sobrescribe. Los hooks `onError` cambian cómo se muestra un fallo, pero nunca su estado.
 - Los [resultados de `run()`](#handle-errors-in-code) y [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) informan del mismo `exitCode`. Una llamada a una herramienta [MCP](/es/docs/modules/mcp#results) cuyo código de salida no sea 0 se considera un error de herramienta (`isError`), aunque se haya completado.
 
@@ -114,7 +114,7 @@ Crust solo muestra el mensaje. Para ver la pila y la cadena de `cause` al depura
 
 ```sh
 $ app --debug
-ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+Error: No app.config.json found. Run `app init` to create one.
     at loadConfig (cli.ts:…)
     …
 Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
@@ -158,7 +158,7 @@ Consulta [`execute()`](/es/docs/api/crust#cancellation-and-repeated-signals) par
 
 <include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
 
-El resultado conserva el error original, salvo que la liberación de recursos también falle; en ese caso, un `SuppressedError` reúne ambos fallos.
+`outcome.error` es `unknown`: una dependencia puede lanzar cualquier valor. El resultado conserva el error original, salvo que la liberación de recursos también falle; en ese caso, un `SuppressedError` reúne ambos fallos.
 
 Para verificar los mensajes mostrados y los códigos de salida, usa [`captureExecute()`](/es/docs/guide/testing#capture-terminal-behavior) de `crustjs/testing`.
 

@@ -1,25 +1,27 @@
 ---
-title: "Crust CLI"
+title: "Crust interfaz de línea de comandos"
 ---
 
-`@crustjs/cli` proporciona la CLI `crust` y su biblioteca [`build()`](#programmatic-api). La [guía de compilación y distribución](/es/docs/guide/build-and-distribution) explica el flujo de trabajo paso a paso; esta página sirve como referencia.
+Usa `crust` para [compilar y publicar tu interfaz de línea de comandos](/es/docs/guide/build-and-distribution) o llama a [`build()`](#programmatic-api) desde TypeScript.
 
 ## Instalación [#install]
 
-`@crustjs/cli` requiere `crustjs` como dependencia de pares (peer dependency). Instala el framework como dependencia de la aplicación y las herramientas de compilación como dependencias de desarrollo:
+Instala `crustjs` (una dependencia peer obligatoria) y las herramientas de compilación:
 
 ```npm
 npm install crustjs
 npm install -D @crustjs/cli typescript
 ```
 
-Estos son requisitos de la máquina de compilación, no de los usuarios que ejecutan tus binarios:
+`crust` se ejecuta en Node.js 24+. Instala estas herramientas en local y en CI:
 
-- **Entorno de ejecución:** `@crustjs/cli` se distribuye como un único paquete de Node.js. `crust` requiere Node.js 24+ y no instala ningún binario específico de plataforma ni incluye Bun en el bundle.
-- **Bun en el `PATH`:** `crust build` y [`build()`](#programmatic-api) requieren [Bun](https://bun.com/docs/installation) 1.4+ en el `PATH` para **todos** los destinos, incluido Node.js (tanto en local como en cada trabajo de compilación de CI). AOT y el recorte (trimming) requieren Bun 1.5+.
-- **Combinar y publicar:** `crust combine` y `crust publish` no requieren Bun. Para publicar se usa `npm` del `PATH`.
-- **[Binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries):** Usa Node.js 26+ en el `PATH` e instala `tsdown` y `@tsdown/exe` como dependencias de desarrollo en las versiones exactas que solicita `crust build`. La CLI no las instala por ti. Si al actualizar la CLI se notifica una discrepancia de versiones, actualiza ambas a la vez.
-- **TypeScript:** `crust build` ejecuta la versión de TypeScript del propio proyecto (5.9+) mediante `tsc --noEmit`. Si falta `typescript` o no hay un `tsconfig.json` en la raíz, la compilación falla, salvo que pases `--no-typecheck`.
+| Tarea                                                                                 | Requisitos adicionales                                                                                                                                              |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crust build` o [`build()`](#programmatic-api), **incluidos los destinos de Node.js** | [Bun](https://bun.com/docs/installation) 1.4+ en `PATH` (1.5+ para AOT o recorte)                                                                                   |
+| Comprobación de tipos (activada de forma predeterminada)                              | TypeScript 5.9+ y un `tsconfig.json` en la raíz para `tsc --noEmit`. Puedes omitirla con `--no-typecheck`.                                                          |
+| [Binarios de Node.js](/es/docs/guide/build-and-distribution#nodejs-binaries)          | Node.js 26+ en `PATH`. Instala `tsdown` y `@tsdown/exe` juntos como dependencias de desarrollo, en las versiones exactas que pide la interfaz de línea de comandos. |
+| `crust combine`                                                                       | Ninguno                                                                                                                                                             |
+| `crust publish`                                                                       | `npm` en `PATH`                                                                                                                                                     |
 
 ## Ejemplo rápido [#quick-example]
 
@@ -87,17 +89,19 @@ crust publish --dry-run
 
 `crust publish` publica los paquetes preparados con el `npm` del `PATH` (incluida la [publicación de confianza](https://docs.npmjs.com/trusted-publishers) desde CI):
 
-- **Verificación del área de preparación:** comprueba que `.crust/manifest.json` exista y coincida con `package.json` (`name`, `version`, `crust.artifact` si está definido y, en el caso de los binarios, el conjunto exacto de `crust.targets`; los binarios requieren `crust.targets`). Si el área de preparación no existe, está desactualizada o está incompleta, el comando falla antes de la subida.
-- **Comprobaciones de seguridad previas a la subida:** rechaza paquetes no válidos o duplicados, archivos que faltan, rutas fuera de su paquete y la configuración `dry-run` propia de npm (desactívala o usa `crust publish --dry-run` para previsualizar).
-- **Publicación reanudable:** comprueba `name@version` con `npm view` y ejecuta `npm publish` solo si esa versión no existe. Las versiones ya publicadas se omiten y nunca se vuelven a etiquetar, así que volver a ejecutarlo reanuda el proceso de forma segura. `--dry-run` no se conecta a la red.
+- **Comprobaciones del área de preparación:** el archivo `.crust/manifest.json` debe coincidir con `name`, `version`, `crust.artifact` (si está definido) y el conjunto exacto de `crust.targets` (obligatorio para los binarios) del proyecto. Crust comprueba las rutas de los paquetes, los lanzadores y los binarios. Después de transferir un área de preparación, verifica por separado los archivos exportados y las páginas man.
+- **Vista previa:** `--dry-run` omite los comandos de npm. Para obtener una vista previa sin conexión con `crust` ya instalado, ejecuta `CRUST_TELEMETRY=0 NO_UPDATE_NOTIFIER=1 crust publish --dry-run`.
+- **Reanudación:** Crust comprueba `name@version` con `npm view` y publica solo las versiones que faltan. Nunca vuelve a etiquetar versiones existentes. Desactiva la configuración `dry-run` propia de npm antes de publicar.
+- **Cancelación:** es posible que interrumpir la interfaz de línea de comandos no detenga las subidas posteriores. Comprueba el registro antes de volver a intentarlo.
 - **Terminal y salida:** cuando stdin es un TTY, npm conserva el control del terminal para la autenticación por navegador u OTP y escribe en stderr. Stdout solo contiene las líneas propias de `crust publish`, y nada en absoluto con `--json`.
 - **Acceso y credenciales:** npm lee `publishConfig.access` de cada `package.json` preparado (que se copia de tu proyecto). Los paquetes públicos con scope necesitan `"publishConfig": { "access": "public" }`. Consulta [Publicar desde CI](/es/docs/guide/build-and-distribution#publishing-from-ci) para configurar las credenciales.
 
 <Callout type="warn">
   La consulta de versión aplica a `npm view` la configuración de registro de `publishConfig` del
-  área de preparación con la precedencia de npm 10.6+, en la que los flags de la CLI sobrescriben
-  `publishConfig`. npm 9 da prioridad a `publishConfig`, así que un `--registry` en conflicto puede
-  hacer que la consulta y la subida usen registros distintos. Evita esa combinación o actualiza npm.
+  área de preparación con la precedencia de npm 10.6+, en la que los flags de la interfaz de línea
+  de comandos sobrescriben `publishConfig`. npm 9 da prioridad a `publishConfig`, así que un
+  `--registry` en conflicto puede hacer que la consulta y la subida usen registros distintos. Evita
+  esa combinación o actualiza npm.
 </Callout>
 
 ## API programática [#programmatic-api]
@@ -344,14 +348,16 @@ npx @crustjs/cli telemetry disable
 
 Ejecuta `npx @crustjs/cli telemetry` para comprobar tu ajuste. Usa `enable` en lugar de `disable` para volver a activarla. `CRUST_TELEMETRY=1` anula una desactivación guardada. `DO_NOT_TRACK=1` desactiva siempre la telemetría.
 
-### Qué datos envía la CLI [#what-the-cli-reports]
+### Qué datos envía la interfaz de línea de comandos [#what-the-cli-reports]
 
 - **Compilación, combinación y publicación:** comando, versión, plataforma, entorno de ejecución, estado de CI, ajustes de compilación, rendimiento, tamaño de la salida y resultado. Los fallos incluyen el área de preparación. En caso de errores inesperados en el propio Crust, también podemos enviar un código de diagnóstico, el tipo de error y su ubicación en el código de Crust.
 - **Creación de proyectos:** generaciones de la estructura completadas correctamente, solo con la versión de la herramienta y el estado de CI.
-- **Actividad mensual:** fuera de CI, ambas herramientas comparten un marcador mensual local para contar las instalaciones activas una vez por mes UTC sin enviar un ID de instalación.
+- **Actividad mensual:** fuera de CI, el primer `crust build`, `crust combine` o `crust publish` que registra actividad en cada mes UTC envía la versión de la interfaz de línea de comandos sin ningún ID de instalación. Un marcador local evita que se repitan los informes. `create-crust` no cuenta como actividad de la interfaz de línea de comandos.
+
+Crust solo informa de una excepción interna cuando el primer marco de la pila apunta a una función reconocida de la interfaz de línea de comandos instalada. Los informes cubren `TypeError`, `ReferenceError` y `RangeError` en Node.js y Bun. Un fallo de compilación normal, como una comprobación de tipos fallida, no es una excepción interna.
 
 Conservamos los eventos durante un año sin ID de usuario persistentes. Usamos las direcciones IP para limitar la frecuencia de solicitudes, pero no las almacenamos junto con los eventos. Los informes excluyen argumentos sin procesar, rutas, nombres de proyectos, código fuente, valores del entorno, mensajes de error y trazas de pila completas.
 
 Establece `CRUST_TELEMETRY_DEBUG=1` para previsualizar los eventos en stderr en lugar de enviarlos. Las previsualizaciones respetan las exclusiones voluntarias y no modifican el marcador mensual.
 
-Los comandos de ayuda, versión y telemetría no envían datos de uso. Ni la API programática `build()` ni las CLI que compiles con Crust nos envían telemetría.
+Los comandos de ayuda, versión y telemetría no envían datos de uso. Ni la API programática `build()` ni las interfaces de línea de comandos que compiles con Crust nos envían telemetría.

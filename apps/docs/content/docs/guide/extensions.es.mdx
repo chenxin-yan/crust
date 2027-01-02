@@ -50,7 +50,7 @@ Error: Pass --approved under "acme billing"
 ```
 
 - **Subárbol (valor predeterminado):** `.flags()`, los comandos que aporta, las secciones y los handlers locales pertenecen al comando al que se adjunta (`billing` o `replica`). Las flags globales, los valores predeterminados del proveedor y los hooks llegan a descendientes como `invoice`, pero no a hermanos como `status`.
-- **Solo raíz:** usa `{ scope: "root" }` para políticas que abarcan toda la CLI y para los metadatos de la raíz. Un [renderer](#renderers) hace que su extensión sea automáticamente exclusiva de la raíz. Instala estas extensiones en la CLI anfitriona para que el comando siga siendo reutilizable.
+- **Solo raíz:** usa `{ scope: "root" }` para políticas que abarcan toda la CLI, incluidos los [renderers](#renderers) y los [metadatos obligatorios de la raíz](#required-root-metadata). Instala estas extensiones en la CLI anfitriona para que el comando siga siendo reutilizable.
 - **Reutilización:** las ramas hermanas pueden compartir un id de extensión, pero una misma ruta no puede contenerlo dos veces. Consulta [comprobaciones de ubicación y colisiones](/es/docs/api/crust#extendextensions).
 
 ## Usar los Contexts de una extensión desde un comando [#use-an-extensions-contexts-from-a-command]
@@ -98,7 +98,7 @@ Para aceptar opciones, encadena `.factory()`:
   ../../../examples/guide/extensions-factory.ts
 </include>
 
-Devuelve una cadena de llamadas sobre la extensión recibida para conservar su id. Consulta [`ExtensionBuilder` y `ExtensionFactory`](/es/docs/api/types#extension-types) para ver los contratos completos.
+Devuelve una cadena de llamadas sobre la extensión recibida para conservar su id y su ámbito. Consulta [`ExtensionBuilder` y `ExtensionFactory`](/es/docs/api/types#extension-types) para ver los contratos completos.
 
 ### IDs y builders [#ids-and-builders]
 
@@ -169,7 +169,8 @@ $ deploy
 deploying to the default region
 ```
 
-- Una vez importada, la clave queda tipada en todas las definiciones y se transmite sin cambios a las instantáneas, así que tu extensión puede leer `flag.hint` sin conversiones de tipo.
+- Importar el paquete hace que la clave esté disponible en todo el proyecto de TypeScript, pero no instala la extensión. Crust transmite la clave sin cambios a las instantáneas, así que tu extensión puede leer `flag.hint` sin conversiones de tipo.
+- Instala la extensión propietaria en el comando o en un ancestro. Puedes definir un hijo antes de adjuntarlo. En `execute()`, `run()`, `at()` o `snapshot()`, TypeScript rechaza la ausencia de una extensión propietaria conocida. Una extensión propietaria instalada en un hermano no cuenta.
 - Mantén las claves propias como opcionales y haz que solo las lea la extensión a la que pertenecen: una extensión puede completar los valores que falten mediante [`bindText()` o `bindInput()`](#bind-values), pero nunca cambiar cómo se analiza o se tipa un valor concreto.
 
 Consulta [`ArgExtras`, `FlagExtras`, `ValueFlagExtras` y `CommandExtras`](/es/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) y [`.owns()`](/es/docs/api/types#extensionbuilder) para obtener más información sobre los validadores, la propiedad compartida y las reglas de nombres reservados.
@@ -197,7 +198,7 @@ Solo ejecutan hooks las extensiones asociadas a lo largo de la ruta del comando 
 
 - **Fallo en `setup`:** si el `setup` de una extensión exterior lanza un error, nunca se entra en los ámbitos descendientes: `onError` y `postRun` solo se ejecutan en los ámbitos situados en el nivel del `setup` fallido o por encima, y los cleanups de `defer()` se deshacen en orden LIFO.
 - **Fallo de enrutamiento o de argv:** `onError` se ejecuta de exterior a interior para las extensiones del prefijo de comando coincidente, sin ejecutar `setup` ni adquirir Contexts.
-- **Comandos de extensiones:** `preRun` también se ejecuta para los comandos que aporta una extensión (como `help deploy`). Compara `command.extension` con el `id` de la extensión para que uno de ellos supere el filtro:
+- **Comandos de extensiones:** `preRun` también se ejecuta para los comandos que aporta una extensión (como `help deploy`). Compara `command.extension` con el `id` de la extensión que aporta el comando para que uno de ellos supere el filtro. Por ejemplo, `helpCommand.id` identifica el comando de ayuda aunque se haya renombrado; la flag `--help` de `help()` omite `preRun` por completo:
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -297,13 +298,13 @@ Consulta [`ExtensionDefaults`](/es/docs/api/types#extensiondefaults) para conoce
 
 ### Renderers [#renderers]
 
-Cada app puede tener una sola extensión a nivel raíz que controle cómo se renderiza la salida de las acciones y de Context, devolviendo un [`Renderer`](/es/docs/api/types#renderer) desde `.renderer(select)` (o `undefined` para conservar el valor predeterminado de Core):
+Declara `{ scope: "root" }` en `defineExtension()` antes de llamar a `.renderer(select)`. Devuelve un [`Renderer`](/es/docs/api/types#renderer) para controlar la salida de las acciones y de Context, o `undefined` para conservar el valor predeterminado de Core:
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-Definir `.renderer()` hace que una extensión sea automáticamente exclusiva de la raíz: adjuntarla a un comando que no sea la raíz falla con `DEFINITION` (`root-only-extension`), incluso sin `{ scope: "root" }`. Solo una extensión de la aplicación, como máximo, puede definir `.renderer()` (`duplicate-renderer`).
+Instala la extensión en la raíz de la aplicación. Solo una extensión puede definir `.renderer()`, aunque su selector a veces devuelva `undefined`.
 
 Devuelve `interactive: false` en un renderer para desactivar los prompts durante la invocación, como hace [JSON](/es/docs/modules/extensions/json). Lanza las preguntas en un callback `preRun` diferido o en la acción, nunca en `setup`: mientras haya una decisión de renderer pendiente, [`canPrompt()`](/es/docs/modules/prompts#non-interactive-environments) devuelve `false`.
 
@@ -375,7 +376,7 @@ Consulta [`ExtensionSectionContribution`](/es/docs/api/types#extensionsectioncon
 
 ## Hooks de compilación [#build-hooks]
 
-Un hook de compilación recibe `{ snapshot, scope }` —la Command Snapshot raíz completa e inmutable y el [`scope`](/es/docs/api/types#extensionscope) de la extensión (`{ path, command }`) dentro de ese árbol— y devuelve los archivos que Crust debe escribir:
+Un hook de compilación recibe la Command Snapshot raíz completa e inmutable, el [`scope`](/es/docs/api/types#extensionscope) de la extensión (`{ path, command }`) dentro de ese árbol y `stderr`. Usa `stderr(message)` para las notas de texto que se muestran cuando la preparación de la instantánea termina correctamente. Este callback recibe mensajes completos, no escrituras sin procesar. Lanza una excepción con el motivo para que la compilación falle. Devuelve los archivos que Crust debe escribir:
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts

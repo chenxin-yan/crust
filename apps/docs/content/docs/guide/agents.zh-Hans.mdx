@@ -1,27 +1,35 @@
 ---
 title: 为智能体构建 CLI
-description: 打造一个编程智能体和脚本无需猜测就能驱动的 CLI。
+description: 打造一个编程智能体和脚本无需猜测即可直接操控的 CLI。
 ---
 
-设计时要假定调用方无法回应交互式提示：接受明确的输入，返回结构化数据，并让不同的失败能通过退出状态和错误码加以区分。
+智能体应当能够直接运行 `my-cli deploy staging --json`，而无需回应任何交互式提示。CLI 应接受明确的输入、返回数据，并通过退出码报告失败。
 
-如需借助编程智能体来**编写**你的 CLI，请参阅 [AI 智能体设置](/zh-Hans/docs/agent-setup)。
+如需借助编程智能体来**编写**你的 CLI，请参阅 [AI 智能体配置](/zh-Hans/docs/agent-setup)。
 
-下面每一项都是按需启用的扩展或命令声明。在根构建器上注册面向智能体的扩展，顺序不限：
+在根级注册所需的扩展即可，顺序不限：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/agents.ts#app
 </include>
 
-下文用到的命令位于 [`examples/guide/agents.ts`](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)。
+[完整可运行示例](https://github.com/chenxin-yan/crust/blob/main/apps/docs/examples/guide/agents.ts)
 
 ## 智能体如何使用你的 CLI [#how-agents-use-your-cli]
-
-各种接口都使用同一套命令定义：
 
 - **Shell：** 让智能体按需[发现命令](#discovery)。适用于需要 stdin、管道或扩展 flag 的场景。
 - **[Skill](#skills)：** 提前为 shell 智能体提供使用说明，包括何时调用该 CLI。智能体仍需能访问可执行文件。
 - **[MCP](#mcp)：** 将选定的 action 作为工具开放给没有 shell 的客户端。调用时 stdin 为空，也无法传递扩展 flag。
+
+## 用一条命令完成重复性任务 [#give-a-recurring-task-one-command]
+
+先从智能体经常需要回答的问题入手。例如，要回答“上一次生产环境发布恢复正常了吗？”，可能需要列出版本、找到最新的部署，再检查它的失败情况和流量。如果调用方总在重复这一系列步骤，可以考虑提供一个只读命令，例如 `my-cli rollout-check prod --json`。
+
+- **只解析一次部署。** 两次读取都使用同一个部署 ID，这样即使出现新的部署，你检查的版本也不会随之改变。在 action 中借助共享的 [Context](/zh-Hans/docs/guide/contexts) 或 [OpenAPI 客户端](/zh-Hans/docs/modules/openapi#the-api-client)合并这些读取。一次 CLI 调用可以发出多个请求。
+- **返回支撑决策的证据。** 包括部署 ID、时间窗口、请求数和失败数。如果没有收到任何请求，应返回 `inconclusive`，而不是 `healthy`。即使你同时在 stderr 上[报告了局限性](/zh-Hans/docs/guide/terminal-io#report-advice)，也要在结果中保留结论。
+- **把下一步决策留给调用方。** [建议一条命令](#next-steps)供其检查失败情况。不要在检查部署时顺带将其回滚。
+
+保留各个独立的操作，供回答其他问题使用。如果调用方每次需要的组合都不同，应改进[发现](#discovery)机制，而不是为每种组合都添加一条命令。
 
 ## 结构化输入 [#structured-input]
 
@@ -39,7 +47,7 @@ Deploying v2 to staging             # stderr
 
 本身带有结构的值 (例如请求体) 应定义为[带 schema 的 `json` 标志](/zh-Hans/docs/guide/arguments-and-flags#validation)：在 argv 上写作 `--body '{"name":"ada"}'`，在 `--input` 和 MCP 工具调用中是一个对象，并在 `schema` 中加以描述。
 
-## JSON 输出 [#json-output]
+## JSON output [#json-output]
 
 从 `.action()` 返回数据，并用 [`.print()`](/zh-Hans/docs/api/crust#printprinter) 输出给人看的内容。[`json()`](/zh-Hans/docs/modules/extensions/json) 会添加 `--json`，将返回值以单行 JSON 形式输出到 stdout (已打印文本的处理方式请参阅其[约定](/zh-Hans/docs/modules/extensions/json#behavior))。
 
@@ -49,9 +57,7 @@ Deploying v2 to staging             # stderr
 $ my-cli deploy staging --json
 Deploying latest to staging                              # stderr
 {"target":"staging","release":"latest","dryRun":false}   # stdout
-Next steps:                                              # stderr, see below
-  Watch the rollout:
-    my-cli status staging
+{"type":"diagnostic","code":"NEXT_STEPS",…}              # stderr, abbreviated
 ```
 
 - 失败时会向 stderr 输出[一条 JSON 错误](/zh-Hans/docs/modules/extensions/json#behavior)。请为你的错误设置稳定的 `code` (例如 `NOT_FOUND`) ，这样智能体就能据此进行分支判断，而不必解析错误消息。
@@ -67,11 +73,7 @@ Next steps:                                              # stderr, see below
   ../../../examples/guide/agents.ts#deploy
 </include>
 
-只需一次声明，即可同时实现：
-
-- **类型：** TypeScript 会检查 action 的返回值，[`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会将 `outcome.result` 的类型推断为该 schema 的输出类型。
-- **校验：** 运行时若结构不匹配，会以 `OUTPUT` 错误码失败，而不会输出结构错误的结果。
-- **文档：** 如果 schema 库能够生成 JSON Schema，该 schema 会同步到 `schema`、MCP 和 skills 中。
+TypeScript 会检查 action 的返回值，并推断 [`outcome.result`](/zh-Hans/docs/api/crust#runapp-path-input-options) 的类型。运行时若结构不匹配，会以 `OUTPUT` 失败。如果该库能够生成 JSON Schema，它会同步到 `schema`、MCP 和 skills 中。
 
 ## 流式输出 [#streaming]
 
@@ -79,7 +81,7 @@ Next steps:                                              # stderr, see below
 
 <include lang="ts">../../../examples/guide/agents.ts#status</include>
 
-用户只能看到 action 写入的内容。使用 `--json` 时，[`json()` 会在 stdout 上流式输出 NDJSON](/zh-Hans/docs/modules/extensions/json#generator-actions)，最后以一行结果或错误收尾。显式调用 `stdout()` 输出的文本会改为写入 stderr：
+使用默认的文本输出时，`yield` 不会输出任何内容。action 会通过 `stderr()` 向关注发布进展的用户输出信息。使用 `--json` 时，[`json()` 会在 stdout 上流式输出 NDJSON](/zh-Hans/docs/modules/extensions/json#generator-actions)，最后一条记录包含结果或错误：
 
 ```sh
 $ my-cli status prod --json
@@ -90,7 +92,7 @@ ship: done                                                # stderr
 {"type":"result","data":{"target":"prod","healthy":true}} # stdout
 ```
 
-调用被取消时，流会直接结束，不会输出最后那一行 (参见 [`json()` 的局限](/zh-Hans/docs/modules/extensions/json#limitations)) 。请检查退出状态，不要等待这一行。
+请始终检查退出状态。在结果之后发生的失败 (例如清理错误) 会写入 stderr，不会改变 stdout 上的最后一条记录。[取消调用](/zh-Hans/docs/modules/extensions/json#limitations)可能会使流直接结束，不输出最终记录。
 
 同样的事件也会传递给 `run()` 的 `onEvent` 回调。在 MCP 下，如果客户端请求了进度，每次 yield 都会发送一条[进度通知](/zh-Hans/docs/modules/mcp#progress)：通知中携带一个计数，字符串事件则作为通知的消息。
 
@@ -150,7 +152,7 @@ Deploying latest to prod           # stderr
 - 成功时，使用了 `.use(nextSteps)` 的命令会等待 `ctx.nextSteps`，并传入命令定义调用 `.add(command, input, description)`，就像上文的 `deploy` 那样。
 - 失败时，`nextSteps({ onError })` 会针对你用 `instanceof` 识别出的错误返回恢复命令。
 
-这些步骤会以可直接运行的命令行形式输出到 stderr：
+使用 `--json` 时，可从 stderr 中读取 `NEXT_STEPS` 诊断信息的 `details.steps`。不使用 `--json` 时，stderr 会显示可直接运行的命令行：
 
 ```sh
 $ my-cli deploy staging
@@ -209,6 +211,7 @@ $ my-cli skills install --agent claude-code --skill my-cli --scope project
 
 在无终端环境下测试 [CLI 边界](/zh-Hans/docs/guide/testing#capture-terminal-behavior)：
 
+- 运行一个答案已知的常见任务。确认带有续页游标的空页面不会被误判为列表末尾，且在缺少证据时不会报告成功。
 - 解析 stdout，并与声明的 schema 进行比对。另行检查 stderr 中的诊断信息，并确认其中没有泄露机密信息。
 - 省略必需的输入和确认，验证命令执行失败、未出现交互式提示，且未发生任何变更。
 - 预览一个破坏性操作，确认没有任何内容被修改。取消一个耗时较长的操作，验证清理已正常完成。

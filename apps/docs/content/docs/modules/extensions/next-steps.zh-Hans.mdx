@@ -10,7 +10,7 @@ description: 在命令执行成功或失败后，推荐接下来可运行的命�
 </include>
 
 ```sh
-$ my-cli deploy prod
+$ MY_CLI_TOKEN=example my-cli deploy prod
 Deployed to prod
 Next steps:
   Follow the logs:
@@ -45,11 +45,14 @@ Next steps:
 
 ## 行为 [#behavior]
 
-调用完成或失败后，`nextSteps()` 会以纯文本形式向 stderr 输出一个 `Next steps:` 块，即使在 [`json()`](/zh-Hans/docs/modules/extensions/json) 下也不例外。
+调用完成或失败后，仅当至少有一个步骤可以显示时，`nextSteps()` 才会报告一条 `NEXT_STEPS` 通知。默认情况下，它会向 stderr 输出一个 `Next steps:` 块。使用 [`--json`](/zh-Hans/docs/modules/extensions/json) 时，stderr 会收到一条诊断记录，其中的 `details.steps` 按顺序列出每个已显示步骤的 `command` 字符串以及可选的 `description`。
 
-- 失败时，先列出 `onError` 步骤，再列出 action 在失败前添加的步骤。在 `execute()` 中，该块紧跟在错误消息之后。
-- 如果没有任何步骤，或者调用已由 flag 处理程序或 `noAction` 钩子处理，则不会输出任何内容。
-- 在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 下，该块会被捕获到 `outcome.stderr` 中。
+请只建议可以安全公开的命令。Crust 不会附加本次调用的 argv，但你传给步骤的值会出现在该步骤的命令行中。
+
+- 失败时，`onError` 步骤排在最前面，其后是 action 在失败前添加的步骤。在 `execute()` 中，该块紧跟在错误消息之后。
+- 如果所有步骤都被[跳过](#skipped-steps)，stderr 上只会出现 `nextSteps():` 提示，不会生成 `NEXT_STEPS` 记录。
+- 如果没有任何步骤，或者调用已由标志处理器或 `noAction` 钩子处理，则不会输出任何内容。
+- 在 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 下，该通知会被捕获到 `outcome.diagnostics` 中，其渲染后的内容则位于 `outcome.stderr` 中。
 
 ### 命令行 [#command-lines]
 
@@ -57,7 +60,7 @@ Next steps:
 
 ### 跳过的步骤 [#skipped-steps]
 
-每个定义都按引用标识 (`commandPathOf`) 在 `nextSteps()` 所挂载的子树中查找，并以绝对命令行的形式输出：通过 [`.as()`](/zh-Hans/docs/api/crust#definecommandname-meta) 得到的副本属于另一个定义；同一定义若在该子树中被多次添加，则输出其最浅的路径。凡是该子树之外的定义、无法表示的输入或会抛出异常的 `onError`，都会被跳过，并在 stderr 中输出一条 `nextSteps():` 提示，但不影响本次调用的退出码或结果。
+每个定义都按引用标识 (`commandPathOf`) 在 `nextSteps()` 所挂载的子树中查找，并以绝对命令行的形式输出：通过 [`.as()`](/zh-Hans/docs/api/crust#definecommandname-meta) 得到的副本属于另一个定义；同一定义若在该子树中被多次添加，则输出其最浅的路径。凡是该子树之外的定义、无法表示的输入或会抛出异常的 `onError`，都会被跳过，并在 stderr 中输出一条 `nextSteps():` 提示，但不影响本次调用的退出码或结果。即使提示写入失败，`run()` 仍会将有效的步骤记录在 `outcome.diagnostics` 中。
 
 ## 限制 [#limitations]
 

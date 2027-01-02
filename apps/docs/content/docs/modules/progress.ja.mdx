@@ -26,7 +26,7 @@ npm install @crustjs/progress
 
 ### `spinner(options)` [#spinneroptions]
 
-`spinner({ task })` はタスクの結果で解決されます。失敗した場合は `✗ <message>` を出力したうえで、そのタスクのエラーで reject されます。[非対話型のストリーム](#non-interactive-behavior)では、最終行のみが表示されます。
+`spinner({ task })` はタスクの結果で解決されます。失敗した場合は `✗ <message>` を出力したうえで reject されます。[非対話型のストリーム](#non-interactive-behavior)では、最終行のみが表示されます。カスタムの `theme` 関数や `output.write()` が例外をスローしないようにしてください。再描画時のエラーがタスクの Promise の外に漏れたり、タスクのエラーを覆い隠したりするおそれがあります。
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 

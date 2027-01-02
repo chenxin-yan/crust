@@ -10,7 +10,7 @@ description: Sugiere comandos adicionales cuando un comando se ejecuta correctam
 </include>
 
 ```sh
-$ my-cli deploy prod
+$ MY_CLI_TOKEN=example my-cli deploy prod
 Deployed to prod
 Next steps:
   Follow the logs:
@@ -45,11 +45,14 @@ El comando o uno de sus ancestros debe llamar a `.extend(nextSteps())` para cual
 
 ## Comportamiento [#behavior]
 
-Cuando la invocación termina o falla, `nextSteps()` imprime un bloque `Next steps:` en stderr como texto plano, incluso con [`json()`](/es/docs/modules/extensions/json).
+Cuando la invocación finaliza o falla, `nextSteps()` emite un único aviso `NEXT_STEPS` solo si puede mostrar al menos un paso. De forma predeterminada, imprime un bloque `Next steps:` en stderr. Con [`--json`](/es/docs/modules/extensions/json), stderr recibe un registro de diagnóstico. Su campo `details.steps` enumera, en orden, cada cadena `command` mostrada y su `description` opcional.
 
-- En caso de fallo, primero aparecen los pasos de `onError` y después los pasos que la acción añadió antes de fallar. En `execute()`, el bloque aparece después del mensaje de error.
-- No se imprime nada si no hay pasos o si un controlador de flag o un hook `noAction` se encargó de la invocación.
-- Con [`run()`](/es/docs/api/crust#runapp-path-input-options), el bloque se captura en `outcome.stderr`.
+Sugiere solo comandos que se puedan publicar sin riesgo. Crust no adjunta el argv de la invocación, pero los valores que pases a un paso aparecen en su línea de comandos.
+
+- Si hay un fallo, primero aparecen los pasos de `onError` y luego los que la acción añadió antes de fallar. En `execute()`, el bloque aparece después del mensaje de error.
+- Si se [omiten](#skipped-steps) todos los pasos, en stderr solo aparecen las notas de `nextSteps():`. No se genera ningún registro `NEXT_STEPS`.
+- No se imprime nada si no hay pasos o si un handler de flag o un hook `noAction` ya gestionó la invocación.
+- Con [`run()`](/es/docs/api/crust#runapp-path-input-options), el aviso se captura en `outcome.diagnostics` y su forma renderizada, en `outcome.stderr`.
 
 ### Líneas de comandos [#command-lines]
 
@@ -57,7 +60,7 @@ Cada paso se representa como un argv entrecomillado para shell (primero los flag
 
 ### Pasos omitidos [#skipped-steps]
 
-Cada definición se busca por identidad (`commandPathOf`) en el subárbol al que está asociado `nextSteps()` y se muestra como una línea de comandos absoluta: una copia creada con [`.as()`](/es/docs/api/crust#definecommandname-meta) es una definición distinta, y si una misma definición se añade más de una vez en ese subárbol, se muestra su ruta menos profunda. Cualquier definición fuera de ese subárbol, entrada no representable u `onError` que lance una excepción se omite y se deja una nota `nextSteps():` en stderr, sin que esto afecte al código de salida ni al resultado de la invocación.
+Cada definición se busca por identidad (`commandPathOf`) en el subárbol al que está asociado `nextSteps()` y se muestra como una línea de comandos absoluta: una copia creada con [`.as()`](/es/docs/api/crust#definecommandname-meta) es una definición distinta, y si una misma definición se añade más de una vez en ese subárbol, se muestra su ruta menos profunda. Cualquier definición fuera de ese subárbol, entrada no representable u `onError` que lance una excepción se omite y se deja una nota `nextSteps():` en stderr, sin que esto afecte al código de salida ni al resultado de la invocación. Si falla la escritura de una nota, `run()` sigue capturando los pasos válidos en `outcome.diagnostics`.
 
 ## Limitaciones [#limitations]
 

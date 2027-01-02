@@ -1,5 +1,17 @@
 # @crustjs/crust
 
+## 0.17.0
+
+### Patch Changes
+
+- [#1134](https://github.com/chenxin-yan/crust/pull/1134) [`301e174`](https://github.com/chenxin-yan/crust/commit/301e174774853bbe5138d3482212455ae58d605e) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Fix missing internal exception reports when running `crust` with Bun. Recognize failures in more CLI helpers on Node.js and Bun without sending error messages, file paths or raw stacks.
+
+- [#1131](https://github.com/chenxin-yan/crust/pull/1131) [`7cf3648`](https://github.com/chenxin-yan/crust/commit/7cf3648de13e7eae2f50fa0c3b691653d54aa1ff) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Count monthly activity only for `crust` outside CI and include the first reported CLI version that month. `create-crust` reports successful project creation only.
+- Updated dependencies [[`f8cb327`](https://github.com/chenxin-yan/crust/commit/f8cb3275afa99ea4f60ca0beaf5f2d1a78ca2180), [`a191c19`](https://github.com/chenxin-yan/crust/commit/a191c192939b19445f5f4735690bb0d4e0039d1b), [`3021c51`](https://github.com/chenxin-yan/crust/commit/3021c51a09f43d1d7af70bea198353601168a3f3), [`7adf929`](https://github.com/chenxin-yan/crust/commit/7adf92954dd6e29b7b7a3176e01a4809d6e49d45), [`5fa0d55`](https://github.com/chenxin-yan/crust/commit/5fa0d550e6a271d81c94757f6b4812f5adcb071f), [`71e88c6`](https://github.com/chenxin-yan/crust/commit/71e88c6fe18bf2798983b46dfc34fe6494931674), [`19cb12b`](https://github.com/chenxin-yan/crust/commit/19cb12b3a00015c98d793d414fc4dca95a1c9b2d), [`e97bf59`](https://github.com/chenxin-yan/crust/commit/e97bf59e7baff614146c98214258a27dd27fb6fd)]:
+  - crustjs@0.17.0
+  - @crustjs/utils@0.7.0
+  - @crustjs/store@0.8.4
+
 ## 0.16.0
 
 ### Minor Changes

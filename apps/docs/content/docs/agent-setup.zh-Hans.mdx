@@ -3,35 +3,35 @@ title: AI 智能体设置
 description: 安装与版本匹配的指南，用于构建 CLI 或使用独立的 Crust 库。
 ---
 
-Crust 包内含面向编码智能体的说明和示例。在项目中安装这些 skills 后，你的智能体就能使用依赖项中附带的 API。
+从依赖项安装 skills，帮助智能体**编写** CLI。如果想让它学会**运行**你的 CLI，请[根据你的命令生成 skills](/zh-Hans/docs/modules/skills)。
 
-如果你希望的是让智能体**运行**你的 CLI，请参阅[为智能体构建 CLI](/zh-Hans/docs/guide/agents)，或[根据你的命令生成 skills](/zh-Hans/docs/modules/skills)。
+无论是新建 CLI 还是现有 CLI，都可以在首页点击[复制提示词](/zh-Hans/#agent-prompt)，然后将提示词粘贴到你的编程智能体中。该提示词会引导它查阅[快速入门](/zh-Hans/docs/quick-start)和 [Crust 生态系统](/zh-Hans/docs/modules)，其中包括无需框架即可单独使用的独立库。
 
 ## 安装 Crust skills [#install-crust-skills]
 
-### 从已安装的依赖安装 [#from-installed-dependencies]
+### 从已安装的依赖项安装 [#from-installed-dependencies]
 
-先安装项目所用的软件包，然后在项目根目录下预览 [skills CLI 的同步计划](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)。在采纳智能体指令之前，请先检查这些来源。
+在项目根目录下，先预览[将要链接的内容](https://github.com/vercel-labs/skills/blob/main/docs/commands.md#skills-sync)。同步前请检查这些来源。
 
 ```sh
 npx skills sync --dry-run
 npx skills sync
 ```
 
-同步只会链接直接依赖中的 skills，不会链接传递依赖中的 skills。例如，安装 `@crustjs/prompts` 即可获得 `crust-prompts`，既无需安装 `crustjs`，也不会选中 `crust-style`。仅安装软件包不会创建任何链接。
+`sync` 只会链接来自直接依赖的 skills。例如，`@crustjs/prompts` 会添加 `crust-prompts`，但不会添加 `crust-style`。仅安装软件包并不会创建任何链接。
 
-如果希望团队安装结果可复现，请提交 `skills-lock.json`。更改依赖后，请重新运行同步。在 CI 中，请先安装依赖，再运行 `npx skills sync --frozen-lockfile -y`，这样该命令就能直接恢复 skills，无需等待交互提示。
+依赖变更后，请重新运行 `sync`。若要确保安装可复现，请提交 `skills-lock.json`。在 CI 中，请先安装依赖，再运行 `npx skills sync --frozen-lockfile -y`。
 
 ### 从 GitHub 安装 [#from-github]
 
-如果想在安装某个库之前先了解一下，可以列出该仓库中的 skills，再从中选择一个：
+如果想在不安装该库的情况下试用某个 skill：
 
 ```sh
 npx skills add chenxin-yan/crust --list
 npx skills add chenxin-yan/crust --skill crust-prompts
 ```
 
-GitHub 上的内容可能比你已安装的版本更新。每个 skill 只选择一个来源：显式的仓库安装优先于同步。[`crust skills install`](/zh-Hans/docs/modules/skills) 仅用于让智能体学会如何操作构建 CLI。
+从 GitHub 安装的版本优先于同步，并且可能比你已安装的版本更新。
 
 ## 可用的 skills [#available-skills]
 
@@ -41,7 +41,7 @@ GitHub 上的内容可能比你已安装的版本更新。每个 skill 只选择
 | `crust`        | 选择用于构建和发布的命令及 flag                         | `@crustjs/cli`              |
 | `crust-<name>` | 使用特定的库或集成，例如 `crust-prompts` 或 `crust-mcp` | 对应的 `@crustjs/<name>` 包 |
 
-`crust` skill 会在构建 `@crustjs/cli` 时生成。请从该包安装，不要从 GitHub skill 目录安装。
+[`crust skills install`](/zh-Hans/docs/modules/skills) 会安装构建 CLI 自带的 `crust` skill。该 skill 在构建时生成，不会在 GitHub 上列出。
 
 ## 访问文档 [#access-documentation]
 
@@ -49,6 +49,6 @@ GitHub 上的内容可能比你已安装的版本更新。每个 skill 只选择
 - **阅读单个页面：** 在页面 URL 后加上 `.md`，例如 <a href="/zh-Hans/docs/guide/commands.md">Markdown 格式的“命令”页面</a>。
 - **阅读全部内容：** <a href="/llms-full.txt">完整文档</a>将所有页面汇总在一个文件中。
 
-如果只想向智能体提供一种语言的内容，可以在任一文本文件的地址后加上 `?lang=en`、`?lang=ja`、`?lang=es` 或 `?lang=zh-Hans`。例如，<a href="/llms-full.txt?lang=en">下载英文文档</a>。
+这两个文本文件默认均为英文。在地址后加上 `?lang=en`、`?lang=ja`、`?lang=es` 或 `?lang=zh-Hans` 即可选择语言。例如，打开<a href="/llms.txt?lang=ja">日文索引</a>。
 
 如果智能体无法抓取某个页面，请选择 **Copy Markdown**，再将文本粘贴给智能体。

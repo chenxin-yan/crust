@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras` [#argextras-flagextras-valueflagextras-and-commandextras]
 
-[モジュール拡張](/ja/docs/guide/extensions#own-a-definition-key)を使うと、定義に任意のプロパティを追加できます。キーは、それを読み取る拡張機能で [`.owns()`](#extensionbuilder) を使って登録してください。
+[モジュール拡張](/ja/docs/guide/extensions#own-a-definition-key)を使うと、定義に任意のプロパティを追加できます。キーは、それを読み取る拡張機能で [`.owns()`](#extensionbuilder) を使って登録してください。TypeScript は所有権をコマンドパスと定義の種類ごとにチェックします。引数に対してキーを所有していても、フラグには適用されません。`strictNullChecks` が有効な場合、定義のどの分岐でも定義済みの値を持つキーには、所有者となり得る拡張機能が必要です。省略可能な値、条件付きの登録、ランタイムでのみ決まるパス、ワイドニングされた型などがある場合は、チェックが準備段階に委ねられることがあります。`strictNullChecks` が無効な場合は、準備段階で所有権がチェックされます。
 
 | インターフェース  | キーを指定できる場所                                                                       |
 | ----------------- | ------------------------------------------------------------------------------------------ |
@@ -249,7 +249,7 @@ Command Snapshot は、action、パーサー、実行可能なスキーマ、Con
 
 Command Action、拡張機能 のフック、`COMMAND_NOT_FOUND` の詳細から取得したスナップショットでは、[`.defer()`](/ja/docs/api/crust#defercallback) コマンドは読み取られた時点で初めて展開されます。遅延された子コマンドの `meta` (`meta.sections` を除く) は、`.defer()` を呼び出さずに `defineCommand()` のメタデータから取得されます。`meta.sections` や `meta` 以外のフィールドを読み取ると子コマンドが展開され、遅延された宣言でエラーが発生した場合はそのままスローされます。`snapshot(app)` はツリー全体をあらかじめ展開します。
 
-`flags` には、有効なローカルフラグと Context が所有するフラグが含まれます。継承されたフラグには `inherited: true` が設定されます。デシリアライズした JSON から `snapshot.subCommands` や `snapshot.flags` のキーを参照する場合は、`Object.hasOwn()` を使用してください。`groups` には、コマンドの [`.group()`](/ja/docs/api/crust#grouptitle-block) の見出しがコードに記述された順に並び、それぞれに `commands` または `flags` が含まれます。`meta.sections` は、コマンドで定義したセクション、Context が所有するセクション、拡張機能 が追加したセクションを、レンダラーが同じタイトルのものをマージするまで別々に保持します。
+`flags` には、ローカル、Context、拡張機能 のフラグが含まれます。継承されたフラグには `inherited: true` が設定されます。デシリアライズした JSON から `snapshot.subCommands` や `snapshot.flags` のキーを参照する場合は、`Object.hasOwn()` を使用してください。`groups` には、コマンドの [`.group()`](/ja/docs/api/crust#grouptitle-block) の見出しがコードに記述された順に並び、それぞれに `commands` または `flags` が含まれます。`meta.sections` は、コマンドで定義したセクション、Context が所有するセクション、拡張機能 が追加したセクションを、レンダラーが同じタイトルのものをマージするまで別々に保持します。
 
 ### `ArgSnapshot` [#argsnapshot]
 
@@ -311,7 +311,7 @@ Crust は、フックに渡す前に JSON入力をコピーします。スキー
 
 ### `RunOutcome<Result, Events>` [#runoutcomeresult-events]
 
-`run()` の戻り値として推論される型です。どのブランチも、キャプチャされた読み取り専用の `stdout` と `stderr`、および同じ呼び出しで `execute()` を実行した場合の終了時の `exitCode` を持ちます ([終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照。キャンセルされた `run()` は `130` を返します) 。ブランチ固有のフィールドを読み取る前に、`status` で型を絞り込んでください。
+`run()` の戻り値として推論される型です。どのブランチも、キャプチャされた `stdout`、`stderr`、読み取り専用の `diagnostics` 配列、および同じ呼び出しで `execute()` を実行した場合の終了時の `exitCode` を持ちます ([終了ステータス](/ja/docs/guide/error-handling#exit-status)を参照。キャンセルされた `run()` は `130` を返します) 。ブランチ固有のフィールドを読み取る前に、`status` で型を絞り込んでください。
 
 - `completed`: `result`。コマンドの [`.result()`](/ja/docs/api/crust#resultschema) スキーマを await した出力、スキーマがない場合は action の戻り値を await したもの (非同期ジェネレーターの場合は `return` の値) です。
 - `handled`: 処理を担った 拡張機能 の id である `by`。
@@ -331,7 +331,7 @@ Crust は、フックに渡す前に JSON入力をコピーします。スキー
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationIO" />
 
-1回の呼び出しの中では、Command Action、すべてのContextセットアップ、すべての拡張フックに同じストリームが渡されます。拡張フックは[`Renderer`](#renderer)を介さずに直接書き込みます。詳しくは[ターミナルI/O](/ja/docs/guide/terminal-io)を参照してください。
+I/Oを受け取るCommand Action、Contextセットアップ、拡張機能フックには、ストリームとあわせて`report(record)`も渡されます。この関数は、[`defineDiagnostic`](/ja/docs/api/crust#definediagnosticcode-make)で作成した`Diagnostic`を引数に取ります。拡張機能によるストリームへの書き込みは[レンダラー](#renderer)を介しませんが、レポートはレンダラーを経由します。詳しくは[ターミナルI/O](/ja/docs/guide/terminal-io#report-advice)を参照してください。
 
 ### `OutputStream` [#outputstream]
 
@@ -471,15 +471,15 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
   name="ExtensionBuilder"
 />
 
-`defineExtension(id, options?)` はイミュータブルな fluent 定義を開始します。デフォルト値は `{ scope: "subtree" }` です。エントリーのみの動作にするには `{ scope: "root" }` を渡します。[ルートメタデータ](#rootmetakey)を要求する場合は、このスコープが必須です。`.factory()` 以外のすべてのメソッドは新しい凍結済みハンドルを返し、どのハンドルも `.extend()` に渡せる `Extension` です。最後にビルドするステップはありません。
+`defineExtension(id, options?)` はイミュータブルな fluent 定義を開始します。デフォルト値は `{ scope: "subtree" }` です。エントリのみの動作にするには `{ scope: "root" }` を渡します。これには `.renderer()` や必須の[ルートメタデータ](#rootmetakey)も含まれます。スコープは宣言時に確定します。動的なスコープは、`defineExtension()` を呼び出す前に絞り込んでください。`.factory()` 以外のすべてのメソッドは新しい凍結済みハンドルを返し、どのハンドルも `.extend()` に渡せる `Extension` です。最後にビルドするステップはありません。
 
 - コレクション系のメソッドは、呼び出すたびに追加されていきます。`.add()` はアタッチ先のコマンドにサブコマンドを追加します。`.flags(record)` はアタッチ先のコマンドのみに適用されるフラグを、`.globalFlags(record)` はアタッチ先のコマンドとその子孫に適用されるフラグを宣言します。同じ表記を両方のスコープに含めることはできません。
 - `.provide()` は、アタッチ先のコマンドとそのサブツリーにデフォルトの Context を提供します。フックが参照できるのは `.use()` で宣言した Context のみです。どのコマンドがそれらのフラグをパースするかについては、[依存性注入](/ja/docs/guide/extensions#dependency-injection)を参照してください。
-- ライフサイクル系のセッターは、以前のコールバックを置き換えます。`.setup()`、`.renderer()` (自動的にルート専用)、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()`、`.onError()` は[フック](#extensionhooks)を設定します。`.handle(flag, run, options)` は所有する 1 つのフラグの[ハンドラー](#extensionhandleoptions)を設定します。`.sections(snapshot)` は[セクションへの寄与](#extensionsectioncontribution)を返します。`.build(ctx)` は、ビルドツールが書き出す [`BuildArtifacts`](#buildartifacts) を返します。
+- ライフサイクル系のセッターは、以前のコールバックを置き換えます。`.setup()`、`.renderer()`、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()`、`.onError()` は[フック](#extensionhooks)を設定します。`.handle(flag, run, options)` は所有する 1 つのフラグの[ハンドラー](#extensionhandleoptions)を設定します。`.sections(snapshot)` は[セクションへの寄与](#extensionsectioncontribution)を返します。`.build(ctx)` は、ビルドツールが書き出す [`BuildArtifacts`](#buildartifacts) を返します。
 - 各コールバックの型は、チェーン内でそれより前に行われた宣言によって決まります。
-- [定義チェック](/ja/docs/api/crust#definition-checks)により、フラグの表記はメソッドの実行時に衝突がないか、追加されたコマンド名とスコープのルールはアプリの準備時に、それぞれ検査されます。
+- Crust は、フラグの表記と `.renderer()` のスコープをビルダーの呼び出し時に、追加されたコマンド名とルート専用の配置場所をアプリの準備時に、それぞれ検査します。
 - `.owns(...keys)` または `.owns({ args?, flags?, commands? })` は[カスタム定義キー](#argextras-flagextras-valueflagextras-and-commandextras)を宣言します。オブジェクト形式では各キーの適用先を特定の定義に限定できます。ルールには `true`、バリデーター、または `{ validate?, shared?: true }` を指定します。コマンドパス上の同じサーフェスで同じキーを所有するすべての所有者が、共有を明示的に有効にする必要があります。
-- [定義チェック](/ja/docs/api/crust#definition-checks)は、予約名 (`toJSON`、`inputSchema`、`extension`、`inherited`)、所有者の重複、ルートより下にアタッチされたルート専用の拡張 (`root-only-extension`)、所有者のいないキーを拒否します。
+- [定義チェック](/ja/docs/api/crust#definition-checks)は、予約名 (`toJSON`、`inputSchema`、`extension`、`inherited`)、所有者の重複、ルートより下にアタッチされたルート専用の拡張機能 (`root-only-extension`)、所有者のいないキーを拒否します。
 
 `OwnedKeyValidator` は、ソースからの実行時と `crust build` の実行中に同期的に実行されます。定義を拒否するには、`DEFINITION` の [`CrustError`](/ja/docs/api/errors) をスローしてください。Crust はバリデーターが返す Promise を待機しません。
 
@@ -494,11 +494,13 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 ファクトリーはハンドルの `id` を持ちます。引数は `.factory((extension, ...args) => ...)` における `extension` 以降の引数と一致し、省略可能なパラメーターやデフォルト値が設定されたパラメーターも含まれます。フラグ、依存関係、プロバイダー、コマンドは TypeScript によって推論されます。
 
-同じ id を持つ拡張機能を返してください。通常は、ハンドルのメソッドをチェーンして作成します。異なる id を返すと `DEFINITION` エラー (`factory-id-mismatch`) が発生します。
+ビルダーのスコープは TypeScript の推論に任せてください。`ExtensionBuilder` だけの型注釈を付けると、`.factory()` が戻り値をチェックするのに必要なスコープが失われます。渡されたハンドルのメソッドをチェーンして、同じ id とスコープを持つ拡張機能を返してください。いずれかを変更すると `DEFINITION` エラー (`factory-id-mismatch` または `factory-scope-mismatch`) が発生します。
 
-ファクトリーを公開する場合は、型付きで呼び出せるようにリテラルタプルを維持してください。エントリー専用の `Extension` または `ExtensionFactory` に明示的に型注釈を付ける場合は、[配置チェック](/ja/docs/api/crust#adddefinitions)が機能するよう、最後の `Scope` 引数に `"root"` を渡してください。Context を持たないルート専用のファクトリーの場合、戻り値の型は `NamedRootExtension<Id, Commands, Flags, MetaKeys>` で表せます。コマンドがない場合は `[]` を指定します。`Commands` を省略すると、コマンドのセットは固定されません。たとえば、一部の呼び出しでのみ[ルートメタデータが必要](/ja/docs/guide/extensions#required-root-metadata)な場合は、オーバーロードを宣言します。
+ファクトリーを公開する場合は、型付きで呼び出せるようにリテラルタプルを維持してください。エントリ専用の `Extension` または `ExtensionFactory` に明示的に型注釈を付ける場合は、[配置チェック](/ja/docs/api/crust#adddefinitions)が機能するよう、`Scope` 引数に `"root"` を渡してください。Context を持たないルート専用のファクトリーの場合、戻り値の型は `NamedRootExtension<Id, Commands, Flags, MetaKeys, Owned>` で表せます。コマンドがない場合は `[]` を指定します。`Commands` を省略すると、コマンドのセットは固定されません。たとえば、一部の呼び出しでのみ[ルートメタデータが必要](/ja/docs/guide/extensions#required-root-metadata)な場合は、オーバーロードを宣言します。
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
+
+`.owns()` を呼び出す拡張機能では、型推論に任せることをおすすめします。ルールオブジェクトを別途定義する場合は、その宣言で `satisfies OwnedKeysConfig` を使用すると、`.owns()` に渡す前にキーのスペルミスを検出できます。`Extension`、`ExtensionFactory`、`NamedRootExtension` に明示的に型注釈を付ける場合は、所有するキーを最後の型引数 `Owned` として渡してください。たとえば、`.owns({ flags: { hint: true } })` は `"flags:hint"` を追加します。省略形の `.owns("hint")` は、3 つの対象すべて (`"args:hint" | "flags:hint" | "commands:hint"`) を所有します。
 
 ### `Extension` [#extension]
 
@@ -585,7 +587,7 @@ setup は、呼び出しごとの `stdout`、`stderr`、`signal`、`defer(cleanu
 
 ライフサイクル全体の流れについては[呼び出し順序](/ja/docs/api/crust#invocation-order)を、失敗時にフックが実行されるタイミングについては[伝播の境界](/ja/docs/api/errors#propagation-boundaries)を参照してください。
 
-- `renderer` は自動的にルート専用となり (ルートより下では `root-only-extension`) 、設定できるのは 1 つのアプリケーションにつき 1 つの拡張機能までです (`duplicate-renderer`) 。`noAction` を設定できるのは、任意のコマンドパス上で 1 つの拡張機能までです (`duplicate-no-action`。互いに重ならない兄弟サブツリーでは、それぞれ 1 つずつ設定できます) 。`noAction` がない場合、サブコマンドを持ち action を持たないコマンドは `VALIDATION` (`Missing command. Available: …`) で失敗し、action を持たないリーフコマンドは `undefined` で完了します。
+- `renderer` には `{ scope: "root" }` が必要です (`renderer-scope`) 。設定できるのは 1 つのアプリケーションにつき 1 つの拡張機能までです (`duplicate-renderer`) 。`noAction` を設定できるのは、任意のコマンドパス上で 1 つの拡張機能までです (`duplicate-no-action`。互いに重ならない兄弟サブツリーでは、それぞれ 1 つずつ設定できます) 。`noAction` がない場合、サブコマンドを持ち action を持たないコマンドは `VALIDATION` (`Missing command. Available: …`) で失敗し、action を持たないリーフコマンドは `undefined` で完了します。
 - `setup`、`renderer`、フラグハンドラー、`defaults`、`preRun` は検証より前に実行されます。そのため、これらの `ctx` にはフラグを所有する Context が含まれません (取得しようとすると reject されます) 。また、不正な argv や環境変数の値は、検証が行われるまで `undefined` として読み取られます。
 - ネストしたスコープ間では、`setup`、`preRun`、`onError` は外側から内側の順に実行され、`defaults` と `onResult` は内側から外側の順に実行されます。これら 5 つはいずれも、同じスコープ内では登録順に実行されます。`postRun` は内側から外側の順に、かつ登録の逆順で実行されます。`setup` が例外をスローした場合、まだ入っていない子孫スコープでは `onError` も `postRun` も実行されません。
 - [`onResult(result, ctx)`](/ja/docs/guide/extensions#handle-command-results) は、検証済みの値を `unknown` 型として受け取るとともに、入出力を持たない読み取り専用のコンテキストを受け取ります。結果も読み取り専用として扱ってください。変更を加えると、`run()` が保証している型が崩れるおそれがあります。内側から外側の順 (同じスコープ内では `.extend()` で登録された順) で最初に返された [`ResultDecision`](#resultdecision) が採用されます。処理を見送るには `undefined` を返します。
@@ -625,7 +627,9 @@ Missing required flag "--region". You can also:
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-ルートレベルの拡張機能のうち 1 つが、action や Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択します。`.renderer()` を定義した拡張機能は、自動的にルート専用になります。選択が完了するまで、Crust はそれらの書き込みをバッファリングします。拡張機能自身の書き込みはレンダラーを経由しません。
+ルート専用の拡張機能は、action や Context の出力に使う[レンダラー](/ja/docs/guide/extensions#renderers)を選択できます。選択が完了するまで、Crust はそれらの書き込みをバッファリングします。拡張機能自身の書き込みはレンダラーを経由しません。
+
+拡張機能のフックからのレポートは、引き続きレンダラーを経由します。Crust は、コマンドラインの非推奨通知を含むレポートを、バッファリングされた書き込みと一緒にキューに入れます。構造化されたアドバイスを表示するには、`diagnostic(record)` を実装してください。これを省略した場合や、同期的に例外がスローされた場合、Crust はメッセージと改行を渡して `diag` を試します。どちらのコールバックも同期的に実装してください。Crust は reject された Promise を await することも、再試行することもありません。アドバイスの表示に失敗しても、呼び出しのステータスは変わりません。
 
 レンダラーの `error` は、ルーティングエラーや構文エラーの場合も含め、`onError` の出力関数よりも優先されます。[キャンセル](/ja/docs/api/errors#cancellation)の場合はどちらも実行されません。省略したメソッドにはコアのデフォルト実装が使われます。終了コードは変わりません。
 

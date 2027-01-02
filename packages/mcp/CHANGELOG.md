@@ -1,5 +1,23 @@
 # @crustjs/mcp
 
+## 0.7.0
+
+### Minor Changes
+
+- [#1116](https://github.com/chenxin-yan/crust/pull/1116) [`3021c51`](https://github.com/chenxin-yan/crust/commit/3021c51a09f43d1d7af70bea198353601168a3f3) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - Rename the MCP server with `mcp({ commandName: "serve-mcp" })`. The `config` subcommand moves with it and uses the new name in generated launches. Explicit `launch` arguments are unchanged.
+  
+  **Type change:** Options annotated as `McpExtensionOptions` can now include a dynamic command name, so `run()` no longer checks command paths for that app. Pass options inline or use `as const satisfies McpExtensionOptions` to preserve a literal or omitted name.
+
+- [#1119](https://github.com/chenxin-yan/crust/pull/1119) [`5fa0d55`](https://github.com/chenxin-yan/crust/commit/5fa0d550e6a271d81c94757f6b4812f5adcb071f) Thanks [@chenxin-yan](https://github.com/chenxin-yan)! - **Breaking:** With `strictNullChecks` enabled, TypeScript now reports known missing Extension owners when you pass a command tree to `execute()`, `run()`, `at()` or `snapshot()`. With it disabled, Crust checks ownership during preparation. An import makes a custom definition key visible across the project, but only an Extension on the command or an ancestor can own it. For example, install `prompts()` above a command that sets `prompt` on a flag, or `mcp()` on the root for `mcp` metadata. You can still define reusable commands before installing the owner.
+  
+  If you explicitly annotate an Extension that calls `.owns()`, preserve its inferred return type or pass the claimed keys as the final `Owned` type argument. For example, use `"flags:hint"` for `.owns({ flags: { hint: true } })`.
+
+### Patch Changes
+
+- Updated dependencies [[`f8cb327`](https://github.com/chenxin-yan/crust/commit/f8cb3275afa99ea4f60ca0beaf5f2d1a78ca2180), [`a191c19`](https://github.com/chenxin-yan/crust/commit/a191c192939b19445f5f4735690bb0d4e0039d1b), [`3021c51`](https://github.com/chenxin-yan/crust/commit/3021c51a09f43d1d7af70bea198353601168a3f3), [`7adf929`](https://github.com/chenxin-yan/crust/commit/7adf92954dd6e29b7b7a3176e01a4809d6e49d45), [`5fa0d55`](https://github.com/chenxin-yan/crust/commit/5fa0d550e6a271d81c94757f6b4812f5adcb071f), [`71e88c6`](https://github.com/chenxin-yan/crust/commit/71e88c6fe18bf2798983b46dfc34fe6494931674), [`19cb12b`](https://github.com/chenxin-yan/crust/commit/19cb12b3a00015c98d793d414fc4dca95a1c9b2d), [`e97bf59`](https://github.com/chenxin-yan/crust/commit/e97bf59e7baff614146c98214258a27dd27fb6fd)]:
+  - crustjs@0.17.0
+  - @crustjs/utils@0.7.0
+
 ## 0.6.1
 
 ### Patch Changes

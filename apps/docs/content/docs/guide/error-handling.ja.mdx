@@ -52,7 +52,7 @@ Context で管理されるリソースであれば、action 内で `try`/`finall
 
 ## エラークラスを定義する [#define-error-classes]
 
-同じエラーが複数の箇所からスローされる場合や、テストや呼び出し元でそのエラーを識別する必要がある場合は、専用のクラスを用意しましょう。
+呼び出し元でエラーを識別したり、その詳細を読み取ったりする必要がある場合は、[`defineError()`](/ja/docs/api/errors#defineerrorcode-make) を使いましょう。`defineError()` は `Error` コンストラクターを返します。一度定義しておけば、呼び出し元と共有できます。
 
 <include lang="ts">../../../examples/guide/error-handling.ts#error-class</include>
 
@@ -63,8 +63,8 @@ Error: No app.config.json found. Run `app init` to create one.
 ```
 
 - [`run()` の結果](#handle-errors-in-code)、テスト、[`onError` フック](#customize-error-output)では、メッセージのテキストではなく、必ず `instanceof` で判別してください。
-- 根本原因となったエラーは `{ cause }` として渡すと、[デバッグ](#print-stack-traces)用に保持できます。Crust が表示するのはメッセージのみです。
-- Crust が検査するのは `AbortError` ([キャンセル](#cancellation)) と、`1` から `255` までの整数の `exitCode` ([終了ステータス](#exit-status)) だけです。[`json()`](/ja/docs/modules/extensions/json#behavior) や MCP を使う場合は、エージェントがそれに応じて処理を分岐できるよう、エラーに識別子形式の `code` (`NOT_FOUND` など) を付けてください。
+- [`--json`](/ja/docs/modules/extensions/json#behavior) や MCP 向けに、安定した `code` を付けてください。`message` と `details` には公開してよいデータだけを入れます。根本原因となったエラーは、[デバッグ](#print-stack-traces)用に `cause` として保持してください。
+- このエラーは終了ステータス 1 で終了します。これをオーバーライドするには、`message` と一緒に `exitCode` を返してください。
 
 ## 終了ステータス [#exit-status]
 
@@ -96,7 +96,7 @@ Error: Missing required argument "<pattern>"
 ```
 
 - コマンド全体に共通するデフォルトの終了コードを設定するには、[`onResult` フック](/ja/docs/guide/extensions#handle-command-results)から `{ exitCode: n }` を返します。action が明示的に指定したコードは、たとえ `0` でもこちらより優先されます。
-- 独自のステータスで失敗させるには、`Object.assign(new Error("Container exited"), { exitCode: 137 })` のように、`1`～`255` の範囲の整数 `exitCode` を持つエラーをスローします。スローされた値に含まれる無効なコードは無視されるため、元のエラーが隠れることはありません。
+- 失敗時には `1`～`255` の範囲の整数 `exitCode` を使用してください。`defineError()` で作成したエラーは、生成時点で無効なコードを拒否します。それ以外のスローされた値に含まれる無効なコードは Crust が無視するため、元のエラーが隠れることはありません。
 - action やフックの中で `process.exitCode` を設定しても効果はありません。`execute()` によって上書きされるためです。`onError` フックで変えられるのは失敗の表示方法だけで、ステータスは変わりません。
 - [`run()` の結果](#handle-errors-in-code)と [`captureExecute()`](/ja/docs/guide/testing#capture-terminal-behavior) は同じ `exitCode` を報告します。[MCP](/ja/docs/modules/mcp#results) のツール呼び出しで終了コードが 0 以外の場合は、呼び出しが完了していてもツールエラー (`isError`) として扱われます。
 
@@ -114,7 +114,7 @@ Crust が出力するのはメッセージのみです。デバッグ時にス�
 
 ```sh
 $ app --debug
-ConfigNotFoundError: No app.config.json found. Run `app init` to create one.
+Error: No app.config.json found. Run `app init` to create one.
     at loadConfig (cli.ts:…)
     …
 Caused by: Error: ENOENT: no such file or directory, open 'app.config.json'
@@ -158,7 +158,7 @@ Crust のプロンプトで Ctrl+C または Ctrl+D を押すと、`AbortError` 
 
 <include lang="ts">../../../examples/guide/error-handling.ts#tests</include>
 
-結果には元のエラーがそのまま保持されます。ただし、破棄処理も失敗した場合は、両方の失敗を含む `SuppressedError` になります。
+`outcome.error` の型は `unknown` です。依存関係はどんな値でもスローする可能性があるためです。結果には元のエラーがそのまま保持されます。ただし、破棄処理も失敗した場合は、両方の失敗を含む `SuppressedError` になります。
 
 表示されるメッセージや終了コードを検証するには、`crustjs/testing` の [`captureExecute()`](/ja/docs/guide/testing#capture-terminal-behavior) を使ってください。
 

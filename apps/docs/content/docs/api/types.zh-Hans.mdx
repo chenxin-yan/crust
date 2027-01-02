@@ -198,7 +198,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 
 ### `ArgExtras`、`FlagExtras`、`ValueFlagExtras` 和 `CommandExtras` [#argextras-flagextras-valueflagextras-and-commandextras]
 
-通过[模块扩充](/zh-Hans/docs/guide/extensions#own-a-definition-key)为定义添加可选属性。在读取该键的扩展上，用 [`.owns()`](#extensionbuilder) 注册该键。
+通过[模块扩充](/zh-Hans/docs/guide/extensions#own-a-definition-key)为定义添加可选属性。在读取该键的扩展上，用 [`.owns()`](#extensionbuilder) 注册该键。TypeScript 会按命令路径和定义类型检查所有权：在参数上拥有某个键，并不意味着在 flag 上也拥有它。启用 `strictNullChecks` 时，如果某个键在定义的每个分支上都存在且值已定义，就必须有一个可能的所有者。可选值、条件注册、仅在运行时存在的路径以及被拓宽的类型，都可能使该检查推迟到准备阶段。未启用 `strictNullChecks` 时，所有权由准备阶段检查。
 
 | 接口              | 可使用该键的位置                                                           |
 | ----------------- | -------------------------------------------------------------------------- |
@@ -207,7 +207,7 @@ type SharedFlags = InferFlags<typeof shared>; // { region: "us" | "eu" }
 | `ValueFlagExtras` | 接受值的 flag，包括 schema 字符串 flag、JSON flag，以及非布尔值的互斥成员  |
 | `CommandExtras`   | 命令元数据，包括[根元数据](/zh-Hans/docs/api/crust#definecommandname-meta) |
 
-TypeScript 不允许在布尔值 flag、计数 flag 以及互斥组本身上使用仅适用于值的键。Crust 会将额外的值原样传递给 `ArgSnapshot`、`FlagSnapshot` 和 `CommandSnapshot.meta`。
+TypeScript 不允许在布尔值 flag、计数标志以及互斥组本身上使用仅适用于值的键。Crust 会将额外的值原样传递给 `ArgSnapshot`、`FlagSnapshot` 和 `CommandSnapshot.meta`。
 
 ### `CommandSectionInput` [#commandsectioninput]
 
@@ -249,7 +249,7 @@ Command Snapshot 用于描述命令树，但不包含其中的 action、解析�
 
 来自 Command Action、扩展钩子以及 `COMMAND_NOT_FOUND` 详情的快照，仅在读取时才会展开 [`.defer()`](/zh-Hans/docs/api/crust#defercallback) 命令。延迟子命令的 `meta` (`meta.sections` 除外) 直接取自其 `defineCommand()` 元数据，无需调用 `.defer()`。读取 `meta.sections` 或 `meta` 之外的任何字段都会展开该子命令，延迟声明中的错误也会随之抛出。`snapshot(app)` 则会预先展开完整的命令树。
 
-`flags` 包含生效的本地 flag 和归属于 Context 的 flag；继承而来的 flag 带有 `inherited: true`。在反序列化得到的 JSON 中查找 `snapshot.subCommands` 或 `snapshot.flags` 上的键时，请使用 `Object.hasOwn()`。`groups` 按代码中的顺序列出该命令的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题，每个标题附带其对应的 `commands` 或 `flags`。`meta.sections` 会分别保存由命令定义、归属于 Context 以及由扩展提供的章节，直到 renderer 将标题相同的章节合并。
+`flags` 包含本地 flag、Context flag 和扩展 flag。继承而来的 flag 带有 `inherited: true`。在反序列化得到的 JSON 中查找 `snapshot.subCommands` 或 `snapshot.flags` 上的键时，请使用 `Object.hasOwn()`。`groups` 按代码中的顺序列出该命令的 [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 标题，每个标题附带其对应的 `commands` 或 `flags`。`meta.sections` 会分别保存由命令定义、归属于 Context 以及由扩展提供的章节，直到 渲染器 将标题相同的章节合并。
 
 ### `ArgSnapshot` [#argsnapshot]
 
@@ -311,7 +311,7 @@ Crust 会在钩子拿到 JSON 输入之前先复制一份。除非 schema 对其
 
 ### `RunOutcome<Result, Events>` [#runoutcomeresult-events]
 
-`run()` 的推断返回值。每个分支都带有只读的已捕获 `stdout` 和 `stderr`，以及同一调用在 `execute()` 下最终会得到的 `exitCode` (参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)；被取消的 `run()` 会报告 `130`) 。读取各分支特有的字段之前，请先收窄 `status`：
+`run()` 的推断返回值。每个分支都带有已捕获的 `stdout`、`stderr`、一个只读的 `diagnostics` 数组，以及同一调用在 `execute()` 下最终会得到的 `exitCode` (参见[退出状态](/zh-Hans/docs/guide/error-handling#exit-status)；被取消的 `run()` 会报告 `130`) 。读取各分支特有的字段之前，请先收窄 `status`：
 
 - `completed`：`result`，即命令的 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 经 await 后的输出；若没有该 schema，则为 action 经 await 后的返回值 (对于异步生成器，即其 `return` 值) 。
 - `handled`：处理该调用的扩展 id，即 `by`。
@@ -331,7 +331,7 @@ Crust 会在钩子拿到 JSON 输入之前先复制一份。除非 schema 对其
 
 <auto-type-table path="../../../../../packages/crustjs/src/types.ts" name="InvocationIO" />
 
-在同一次调用中，Command Action、每个 Context 设置以及每个扩展钩子都会收到同一组流；扩展钩子写入时会绕过 [`Renderer`](#renderer)。请参阅[终端 I/O](/zh-Hans/docs/guide/terminal-io)。
+Command Action、Context 设置以及带有 I/O 的扩展钩子除了流之外，还会收到 `report(record)`。它接受一个由 [`defineDiagnostic`](/zh-Hans/docs/api/crust#definediagnosticcode-make) 创建的 `Diagnostic`。扩展直接写入流时会绕过[渲染器](#renderer)，但报告不会。请参阅[终端 I/O](/zh-Hans/docs/guide/terminal-io#report-advice)。
 
 ### `OutputStream` [#outputstream]
 
@@ -471,13 +471,13 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
   name="ExtensionBuilder"
 />
 
-`defineExtension(id, options?)` 会开始一个不可变的链式定义，默认为 `{ scope: "subtree" }`。传入 `{ scope: "root" }` 可使其仅作用于入口命令；请求[根元数据](#rootmetakey)时必须使用此作用域。除 `.factory()` 外，每个方法都会返回一个新的冻结 handle，而每个 handle 都是 `.extend()` 可接受的 `Extension`。没有最终的构建步骤。
+`defineExtension(id, options?)` 会开始一个不可变的链式定义，默认为 `{ scope: "subtree" }`。传入 `{ scope: "root" }` 可使其仅作用于入口命令，`.renderer()` 以及必需的[根元数据](#rootmetakey)都需要此作用域。作用域在声明时即已固定，因此请在调用 `defineExtension()` 之前先确定动态作用域。除 `.factory()` 外，每个方法都会返回一个新的已冻结 handle，而每个 handle 都是 `.extend()` 可接受的 `Extension`。没有最终的构建步骤。
 
-- 集合类方法会追加内容。`.add()` 向挂载命令贡献子命令。`.flags(record)` 用于声明仅作用于挂载命令的 flag，`.globalFlags(record)` 则用于声明作用于挂载命令及其所有后代命令的 flag。同一书写形式不能同时出现在这两个范围中。
-- `.provide()` 会向挂载命令及其子树提供默认的 Context。钩子只能读取通过 `.use()` 声明的 Context。至于哪些命令会解析它们的 flag，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
-- 生命周期设置方法会替换先前的回调：`.setup()`、`.renderer()` (自动仅限根命令) 、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()` 和 `.onError()` 用于设置[钩子](#extensionhooks)；`.handle(flag, run, options)` 为某个自身拥有的 flag 设置[处理器](#extensionhandleoptions)；`.sections(snapshot)` 返回[章节贡献](#extensionsectioncontribution)；`.build(ctx)` 返回 [`BuildArtifacts`](#buildartifacts)，供构建工具写入。
+- 集合类方法会追加内容。`.add()` 向挂载命令贡献子命令。`.flags(record)` 用于声明仅作用于挂载命令的标志，`.globalFlags(record)` 则用于声明作用于挂载命令及其所有后代命令的标志。同一书写形式不能同时出现在这两个范围中。
+- `.provide()` 会向挂载命令及其子树提供默认的 Context。钩子只能读取通过 `.use()` 声明的 Context。至于哪些命令会解析它们的标志，请参阅[依赖注入](/zh-Hans/docs/guide/extensions#dependency-injection)。
+- 生命周期设置方法会替换先前的回调：`.setup()`、`.renderer()`、`.noAction()`、`.defaults()`、`.preRun()`、`.onResult()`、`.postRun()` 和 `.onError()` 用于设置[钩子](#extensionhooks)；`.handle(flag, run, options)` 为某个自身拥有的标志设置[处理器](#extensionhandleoptions)；`.sections(snapshot)` 返回[章节贡献](#extensionsectioncontribution)；`.build(ctx)` 返回 [`BuildArtifacts`](#buildartifacts)，供构建工具写入。
 - 每个回调的类型都由链中在它之前的声明决定。
-- [定义检查](/zh-Hans/docs/api/crust#definition-checks)会在方法运行时检查 flag 书写形式是否冲突，并在应用准备阶段检查所贡献的命令名称是否冲突以及是否符合作用域规则。
+- Crust 会在调用构建器方法时检查标志书写形式以及 `.renderer()` 的作用域，并在应用准备阶段检查所贡献的命令名称以及仅限根命令的挂载位置。
 - `.owns(...keys)` 或 `.owns({ args?, flags?, commands? })` 用于声明[自定义定义键](#argextras-flagextras-valueflagextras-and-commandextras)。对象形式会将每个键限定在特定的定义上。其规则可设为 `true`、验证器或 `{ validate?, shared?: true }`。在同一命令路径上，同一作用面上同一个键的所有拥有者都必须选择共享。
 - [定义检查](/zh-Hans/docs/api/crust#definition-checks)会拒绝保留名称 (`toJSON`、`inputSchema`、`extension`、`inherited`) 、重复的拥有者、挂载在根命令之下的仅限根命令的扩展 (`root-only-extension`) 以及无人拥有的键。
 
@@ -494,11 +494,13 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 该工厂带有 handle 的 `id`。其参数与 `.factory((extension, ...args) => ...)` 中 `extension` 之后的参数一致，包括可选参数和已设默认值的参数。TypeScript 会自动推断 flag、依赖、提供者和命令。
 
-工厂应返回一个 id 相同的扩展，通常通过在 handle 上链式调用方法来实现。如果 id 不同，则会引发 `DEFINITION` 错误 (`factory-id-mismatch`) 。
+请让 TypeScript 自行推断构建器的作用域。仅使用 `ExtensionBuilder` 作为类型注解会丢失 `.factory()` 检查其返回值所需的作用域。工厂应在传入的 handle 上链式调用方法，返回一个 id 和作用域均相同的扩展。更改其中任何一项都会引发 `DEFINITION` 错误 (`factory-id-mismatch` 或 `factory-scope-mismatch`) 。
 
-发布工厂时，请保留字面量元组，以便进行类型化调用。如果你为仅限入口的 `Extension` 或 `ExtensionFactory` 显式添加了类型注解，请将 `"root"` 作为最后一个 `Scope` 参数传入，以保留[位置检查](/zh-Hans/docs/api/crust#adddefinitions)。对于不含 Context、仅限根的工厂，可以用 `NamedRootExtension<Id, Commands, Flags, MetaKeys>` 描述其返回类型。没有命令时使用 `[]`；省略 `Commands` 则命令集合保持开放。例如，当只有部分调用[需要根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)时，可以声明重载：
+发布工厂时，请保留字面量元组，以便进行类型化调用。如果你为仅限入口的 `Extension` 或 `ExtensionFactory` 显式添加了类型注解，请将 `"root"` 作为 `Scope` 参数传入，以保留[挂载位置检查](/zh-Hans/docs/api/crust#adddefinitions)。对于不含 Context、仅限根的工厂，可以用 `NamedRootExtension<Id, Commands, Flags, MetaKeys, Owned>` 描述其返回类型。没有命令时使用 `[]`；省略 `Commands` 则命令集合保持开放。例如，当只有部分调用[需要根元数据](/zh-Hans/docs/guide/extensions#required-root-metadata)时，可以声明重载：
 
 <include lang="ts">../../../examples/guide/extensions-metadata-optional.ts</include>
+
+对于调用 `.owns()` 的扩展，建议优先使用类型推断。如果单独定义规则对象，请在声明处使用 `satisfies OwnedKeysConfig`，这样在传给 `.owns()` 之前就能发现拼写错误的键。在显式的 `Extension`、`ExtensionFactory` 或 `NamedRootExtension` 类型注解中，请将所拥有的键作为最后一个类型参数 `Owned` 传入。例如，`.owns({ flags: { hint: true } })` 会添加 `"flags:hint"`。简写形式 `.owns("hint")` 则会同时占用全部三个范围：`"args:hint" | "flags:hint" | "commands:hint"`。
 
 ### `Extension` [#extension]
 
@@ -585,7 +587,7 @@ Setup 还会接收本次调用的 `stdout`、`stderr`、`signal` 和 `defer(clea
 
 完整的生命周期顺序请参阅[调用顺序](/zh-Hans/docs/api/crust#invocation-order)，失败时各钩子的触发时机请参阅[传播边界](/zh-Hans/docs/api/errors#propagation-boundaries)。
 
-- `renderer` 自动仅限在根级注册 (在根以下注册会报 `root-only-extension`) ，且每个应用中最多只能由一个扩展设置 (`duplicate-renderer`) 。在任意一条命令路径上，`noAction` 最多只能由一个扩展设置 (`duplicate-no-action`；互不相交的同级子树可以各自设置一个) 。如果未设置 `noAction`，带有子命令但没有 action 的命令会以 `VALIDATION` (`Missing command. Available: …`) 失败，而没有 action 的叶子命令则以 `undefined` 结束。
+- `renderer` 要求设置 `{ scope: "root" }` (`renderer-scope`) 。每个应用中最多只能由一个扩展设置它 (`duplicate-renderer`) 。在任意一条命令路径上，`noAction` 最多只能由一个扩展设置 (`duplicate-no-action`；互不相交的同级子树可以各自设置一个) 。如果未设置 `noAction`，带有子命令但没有 action 的命令会以 `VALIDATION` (`Missing command. Available: …`) 失败，而没有 action 的叶子命令则以 `undefined` 结束。
 - `setup`、`renderer`、标志 处理器、`defaults` 和 `preRun` 在校验之前运行，因此它们的 `ctx` 中不包含持有 标志 的 Context (获取此类 Context 会被拒绝) ；在校验完成之前，无效的 argv 或环境变量值均读取为 `undefined`。
 - 在嵌套作用域之间，`setup`、`preRun` 和 `onError` 按由外到内的顺序运行，`defaults` 和 `onResult` 按由内到外的顺序运行。在同一作用域内，这五者均遵循注册顺序。`postRun` 则按由内到外、注册顺序倒序运行。如果某个 `setup` 抛出异常，尚未进入的后代作用域既不会运行 `onError`，也不会运行 `postRun`。
 - [`onResult(result, ctx)`](/zh-Hans/docs/guide/extensions#handle-command-results) 接收经过校验的值 (类型为 `unknown`) ，以及一个只读且不含 I/O 的上下文。结果同样应视为只读：对其进行变更可能会破坏 `run()` 所承诺的类型。按由内到外 (其次按 `.extend()`) 的顺序，第一个返回的 [`ResultDecision`](#resultdecision) 生效。返回 `undefined` 即表示不处理。
@@ -625,7 +627,9 @@ Missing required flag "--region". You can also:
 
 <auto-type-table path="../../../../../packages/crustjs/src/api/extension.ts" name="Renderer" />
 
-由一个根级扩展为 action 和 Context 的输出选择一个[渲染器](/zh-Hans/docs/guide/extensions#renderers)；定义了 `.renderer()` 的扩展会自动变为仅限根级。在选择完成之前，Crust 会先缓冲它们写入的内容。扩展自身的写入则不经过渲染器。
+仅限根级的扩展可以为 action 和 Context 的输出选择一个[渲染器](/zh-Hans/docs/guide/extensions#renderers)。在选择完成之前，Crust 会先缓冲它们写入的内容。扩展自身的写入则不经过渲染器。
+
+来自扩展钩子的报告仍会经过渲染器。Crust 会将报告 (包括命令行弃用提示) 与缓冲的写入内容一同排队。实现 `diagnostic(record)` 即可呈现结构化的建议。如果未提供该方法，或其同步抛出异常，Crust 会尝试以消息加换行符调用 `diag`。请保持这两个回调为同步：Crust 不会 await 被拒绝的 Promise，也不会对其进行重试。呈现建议失败不会改变本次调用的状态。
 
 渲染器的 `error` 优先于 `onError` 输出器，路由错误和语法错误也不例外。[取消](/zh-Hans/docs/api/errors#cancellation)时两者都会跳过。未提供的方法会使用 Core 的默认实现。退出码不受影响。
 

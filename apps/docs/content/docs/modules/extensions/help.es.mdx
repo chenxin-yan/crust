@@ -42,18 +42,23 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` solo se puede registrar en la raíz (`{ scope: "root" }`): regístralo en la raíz de la aplicación. Reserva `-h` y añade `--help` a todos los comandos. En este ejemplo, `my-cli help deploy` y `my-cli deploy --help` imprimen el mismo texto.
+Instala una de las dos extensiones, o ambas, en la raíz de la aplicación:
+
+- `help()` añade `-h` y `--help` a todos los comandos y muestra la ayuda de los comandos que no tienen una acción.
+- `helpCommand()` añade `help [command...]` sin añadir ningún flag.
+
+Con ambas instaladas, `my-cli help deploy` y `my-cli deploy --help` imprimen el mismo texto.
 
 ## Opciones [#options]
+
+### `help(options?)` [#helpoptions]
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/help.ts"
   name="HelpOptions"
 />
 
-Pasa `command: helpCommand` para añadir `help [command...]`. A diferencia de `--help`, este comando ejecuta los [hooks `preRun`](/es/docs/guide/extensions#hooks). Devuelve el texto de ayuda, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` y [`--json`](/es/docs/modules/extensions/json) lo imprime como una única cadena JSON.
-
-Establece `onUnknownCommand: true` para mostrar la ayuda del comando padre en stderr después de un error de comando desconocido. El código de salida sigue siendo `2`:
+Usa `help({ onUnknownCommand: true })` para mostrar la ayuda del comando padre en stderr después de un error de comando desconocido. El código de salida sigue siendo `2`:
 
 ```sh
 $ my-cli db migrat
@@ -65,9 +70,18 @@ my-cli db - Manage the database
 
 La sugerencia la proporciona [`didYouMean()`](/es/docs/modules/extensions/did-you-mean) si está instalado. Con [`--json`](/es/docs/modules/extensions/json), se imprime en su lugar el error en formato JSON.
 
+### `helpCommand(options?)` [#helpcommandoptions]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/help.ts"
+  name="HelpCommandOptions"
+/>
+
+Cambia el nombre del comando con `helpCommand({ commandName: "guide" })`. A diferencia de `--help`, este comando ejecuta los [hooks `preRun`](/es/docs/guide/extensions#hooks). Devuelve el texto de ayuda, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) lo recibe como `result` y [`--json`](/es/docs/modules/extensions/json) lo imprime como una única cadena JSON.
+
 ## Comportamiento [#behavior]
 
-Un comando sin acción muestra la ayuda tras superar las comprobaciones de entrada, a menos que un handler de flag tome el control. Un grupo invocado sin nada más se salta las comprobaciones de entrada, así que muestra la ayuda aunque falte un flag obligatorio.
+Con `help()` instalado, un comando sin acción muestra la ayuda tras superar las comprobaciones de entrada, a menos que un handler de flag tome el control. Un grupo invocado sin nada más se salta las comprobaciones de entrada, así que muestra la ayuda aunque falte un flag obligatorio.
 
 ### Precedencia y errores de análisis [#precedence-and-parse-errors]
 
@@ -107,7 +121,7 @@ const documentedApp = defineCommand("my-cli", {
 });
 ```
 
-Añade `help` a la lista `only` o `except` de una sección para incluirla en la salida de la ayuda o excluirla de ella. Consulta [consumidores de secciones](/es/docs/guide/extensions#section-consumers).
+Añade `help` a la lista `only` o `except` de una sección para controlar tanto `--help` como el comando de ayuda. Si solo instalas `helpCommand()`, hacer referencia a `help` en un filtro igualmente incluye en el bundle el handler del flag, aunque sin registrarlo. Para dejar ese código fuera, usa directamente el [id del consumidor de secciones](/es/docs/guide/extensions#section-consumers): `only: ["crust:help"]` o `except: ["crust:help"]`.
 
 ## `renderHelp` [#renderhelp]
 

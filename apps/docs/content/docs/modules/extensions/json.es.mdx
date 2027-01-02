@@ -28,6 +28,14 @@ Con `--json`, Crust nunca hace preguntas, ni siquiera en una terminal. Proporcio
 
 En una acción normal, Crust escribe en stdout una única línea de JSON con el valor de retorno, o nada si es `undefined`. El progreso, los spinners y los diagnósticos van a stderr. Las [acciones generadoras](#generator-actions) usan NDJSON. Los códigos de salida no cambian.
 
+Cada [report](/es/docs/guide/terminal-io#report-advice) escribe una línea independiente en stderr, incluso durante un stream:
+
+```text
+{"type":"diagnostic","code":"TRUNCATED","level":"warning","message":"Showing only the first 2 items.","details":{"limit":2}}
+```
+
+`details` es opcional. Los avisos de obsolescencia de la línea de comandos usan `DEPRECATED_COMMAND` o `DEPRECATED_FLAG`. Crust empieza cada registro en una línea nueva después de las escrituras en el stream de la invocación, incluidas las que hacen los hooks de las extensiones. El texto sin formato, los bytes y otros escritores pueden seguir compartiendo stderr. No trates todo el stream como JSON.
+
 Si se produce un fallo, Crust escribe en stderr una única línea de JSON en lugar de la línea `Error:` habitual:
 
 | Valor lanzado                       | Campos JSON                                                                                                                             |
@@ -36,7 +44,7 @@ Si se produce un fallo, Crust escribe en stderr una única línea de JSON en lug
 | Otro `Error`                        | `message` (o el nombre del error si está vacío), un `code` con forma de identificador si existe, y `details` opcional de `errorDetails` |
 | Otro valor                          | `message` con el valor `String(value)`                                                                                                  |
 
-Una propiedad `details` normal en el error de otra biblioteca puede contener secretos, así que Crust la ignora. Para exponer detalles seguros, usa [`errorDetails`](/es/docs/api/errors#errordetails):
+Usa [`defineError()`](/es/docs/api/errors#defineerrorcode-make) para los errores de la aplicación. Publica `details` sin exponer la `cause`. Crust ignora una propiedad `details` simple en otros errores porque puede contener secretos. Para habilitar esta opción en una clase existente, usa [`errorDetails`](/es/docs/api/errors#errordetails):
 
 ```ts
 import { errorDetails } from "crustjs";
@@ -106,12 +114,13 @@ $ tool sync --json
 Pasa `{ flags: { json: true } }` a [`run()`](/es/docs/api/crust#runapp-path-input-options):
 
 - `outcome.stdout` contiene el resultado JSON. En una acción generadora, contiene las líneas de eventos y la línea de resultado, pero no la línea de error.
+- Lee los informes en `outcome.diagnostics` sin tener que hacer el análisis sintáctico de `outcome.stderr`.
 - Los fallos no se muestran; léelos en `outcome.error`.
 - Las escrituras explícitas de la acción y de Context en `stdout` se capturan en `outcome.stderr`.
 
 ## Limitaciones [#limitations]
 
-- `json()` establece el [renderizador](/es/docs/guide/extensions#renderers) de la invocación, por lo que queda restringida automáticamente a la raíz (`root-only-extension` si se usa por debajo de la raíz) y no se puede combinar con otra extensión que establezca `.renderer()`.
+- Instala `json()` en la raíz de la aplicación. Establece el [renderizador](/es/docs/guide/extensions#renderers) de la invocación, por lo que no se puede combinar con otra extensión que establezca `.renderer()`.
 - Los errores `PARSE` y `COMMAND_NOT_FOUND` anteriores al enlace siguen imprimiendo JSON en stderr cuando la línea de comandos incluye `--json` como flag, y no después de `--` ni como argumento de paso (incluidas las sugerencias de [`didYouMean()`](/es/docs/modules/extensions/did-you-mean), si está instalado).
 - Con `--json`, el error JSON se imprime en lugar del fallo que imprimiría el hook `onError` de otra extensión, sea cual sea el orden de `.extend()`: `--json --help --regoin` imprime el error JSON, no la ayuda.
 - Una invocación cancelada (código de salida 130, 143 tras `SIGTERM` o 141 tras cerrarse stdout) no se renderiza, por lo que su stream también termina sin línea final.

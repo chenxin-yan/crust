@@ -50,7 +50,7 @@ Error: Pass --approved under "acme billing"
 ```
 
 - **サブツリー(デフォルト):** `.flags()`、提供されるコマンド、セクション、ローカルのハンドラーは、アタッチ先コマンド(`billing` または `replica`)に属します。グローバルフラグ、プロバイダーのデフォルト値、フックは `invoice` などの子孫には適用されますが、`status` などの兄弟には適用されません。
-- **ルート専用:** CLI 全体のポリシーやルートのメタデータには `{ scope: "root" }` を使用してください。[レンダラー](#renderers)を持つ拡張機能は、自動的にルート専用になります。こうした拡張はホスト側にインストールし、コマンドを再利用可能な状態に保ってください。
+- **ルート専用:** [レンダラー](#renderers)や[必須のルートメタデータ](#required-root-metadata)を含む CLI 全体のポリシーには `{ scope: "root" }` を使用してください。こうした拡張はホスト側にインストールし、コマンドを再利用可能な状態に保ってください。
 - **再利用:** 兄弟ブランチ間では同じ拡張機能 id を共有できますが、1 つの経路上に同じ id を 2 回含めることはできません。詳しくは[配置場所と衝突のチェック](/ja/docs/api/crust#extendextensions)を参照してください。
 
 ## コマンドから 拡張機能 の Context を使用する [#use-an-extensions-contexts-from-a-command]
@@ -90,7 +90,7 @@ nothing changed
 - 他のフラグの値が無効でもハンドラーの実行は妨げられません。一方、処理対象のフラグの値が無効な場合や否定された場合、ハンドラーは起動しません。
 - `{ eager: true }` を渡すと、`help()` や `version()` と同じように、eager でないハンドラーより優先されます (`deploy --preview --help` ではヘルプが表示されます) 。優先順位の詳しいルールについては [`ExtensionHandleOptions`](/ja/docs/api/types#extensionhandleoptions) を参照してください。
 
-### 設定可能な拡張 [#configurable-extensions]
+### 設定可能な拡張機能 [#configurable-extensions]
 
 オプションを受け取れるようにするには、`.factory()` をチェーンします。
 
@@ -98,7 +98,7 @@ nothing changed
   ../../../examples/guide/extensions-factory.ts
 </include>
 
-id を維持するには、渡された拡張にチェーンしたものを返してください。完全な型定義については、[`ExtensionBuilder` と `ExtensionFactory`](/ja/docs/api/types#extension-types) を参照してください。
+id とスコープを維持するには、渡された拡張機能にチェーンしたものを返してください。完全な型定義については、[`ExtensionBuilder` と `ExtensionFactory`](/ja/docs/api/types#extension-types) を参照してください。
 
 ### IDとビルダー [#ids-and-builders]
 
@@ -169,7 +169,8 @@ $ deploy
 deploying to the default region
 ```
 
-- インポートすると、そのキーはすべての定義で型付けされ、スナップショットにもそのまま渡されます。そのため、拡張機能はキャストなしで `flag.hint` を読み取れます。
+- パッケージをインポートすると、そのキーは TypeScript プロジェクト全体で使えるようになります。ただし、拡張機能がインストールされるわけではありません。Crust はそのキーをスナップショットにそのまま渡すため、拡張機能はキャストなしで `flag.hint` を読み取れます。
+- 所有元の拡張機能は、そのコマンドか祖先コマンドにインストールしてください。子コマンドは、アタッチする前に定義しておいてもかまいません。`execute()`、`run()`、`at()`、`snapshot()` の時点で所有元が欠けていることが判明している場合、TypeScript はエラーを出します。兄弟コマンドにインストールされた所有元は対象外です。
 - 所有するキーは省略可能にし、読み取るのは所有元の拡張機能だけにしてください。拡張機能は [`bindText()` または `bindInput()`](#bind-values) で欠けている値を補うことはできますが、ある値の解析方法や型を変えてはいけません。
 
 バリデーター、共有所有権、予約名のルールについては、[`ArgExtras`、`FlagExtras`、`ValueFlagExtras`、`CommandExtras`](/ja/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) と [`.owns()`](/ja/docs/api/types#extensionbuilder) を参照してください。
@@ -193,11 +194,11 @@ deploying to the default region
 | `postRun`   | フックに到達したすべての呼び出しの後に、進入したスコープについて内側から外側の順(スコープ内では `.extend()` の逆順)で実行                                                 | 結果のレポートや監査                                                                       |
 | `onError`   | `execute()` の失敗時(ルーティングや argv の構文エラーを含む)に、進入またはマッチしたスコープについて外側から内側の順で実行。描画後のクリーンアップは `ctx.defer()` で登録 | 独自のエラー出力。[エラー処理](/ja/docs/guide/error-handling#customize-error-output)を参照 |
 
-フックが実行されるのは、ルーティングされたコマンドのパス上に接続された拡張機能だけです。兄弟サブツリー上の拡張機能が実行されることはありません。
+フックが実行されるのは、ルーティングされたコマンドのパス上に接続された拡張だけです。兄弟サブツリー上の拡張が実行されることはありません。
 
-- **セットアップの失敗:** 外側の拡張機能の `setup` が例外をスローすると、子孫のスコープには進入しません。`onError` と `postRun` は失敗したセットアップと同じかそれより上のスコープでのみ実行され、`defer()` のクリーンアップは LIFO 順で巻き戻されます。
-- **ルーティングまたは argv の失敗:** マッチしたコマンドプレフィックス上の拡張機能について、`onError` が外側から内側の順で実行されます。`setup` の実行や Context の取得は行われません。
-- **拡張機能のコマンド:** `preRun` は 拡張機能 が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を 拡張機能 の `id` と照合します。
+- **セットアップの失敗:** 外側の拡張の `setup` が例外をスローすると、子孫のスコープには進入しません。`onError` と `postRun` は失敗したセットアップと同じかそれより上のスコープでのみ実行され、`defer()` のクリーンアップは LIFO 順で巻き戻されます。
+- **ルーティングまたは argv の失敗:** マッチしたコマンドプレフィックス上の拡張について、`onError` が外側から内側の順で実行されます。`setup` の実行や Context の取得は行われません。
+- **拡張のコマンド:** `preRun` は 拡張 が追加したコマンド(`help deploy` など)でも実行されます。特定のコマンドだけゲートを通過させるには、`command.extension` を、そのコマンドを追加した拡張の `id` と照合します。たとえば、`helpCommand.id` を使えば、名前が変更されていても help コマンドを識別できます。なお、`help()` が提供する `--help` フラグでは、`preRun` 自体がスキップされます。
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -296,13 +297,13 @@ Error: Missing required flag "--token". You can also:
 
 ### レンダラー [#renderers]
 
-1つのアプリにつき1つのルートレベルの拡張機能だけが、`.renderer(select)` から [`Renderer`](/ja/docs/api/types#renderer) を返すことで、action と Context の出力のレンダリング方法を制御できます (Core のデフォルト値を維持する場合は `undefined` を返します) ：
+`.renderer(select)` を呼び出す前に、`defineExtension()` で `{ scope: "root" }` を宣言してください。[`Renderer`](/ja/docs/api/types#renderer) を返すと action と Context の出力を制御でき、`undefined` を返すと Core のデフォルト値が維持されます：
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-`.renderer()` を設定した拡張機能は、自動的にルート専用になります。`{ scope: "root" }` を指定していなくても、ルート以外のコマンドにアタッチすると `DEFINITION` (`root-only-extension`) で失敗します。アプリケーション内で `.renderer()` を設定できる拡張機能は1つまでです (`duplicate-renderer`)。
+この拡張機能はアプリケーションのルートにインストールしてください。`.renderer()` を設定できる拡張機能は1つだけです。セレクターが `undefined` を返す場合があっても、この制限は変わりません。
 
 [JSON](/ja/docs/modules/extensions/json) と同様に、レンダラーで `interactive: false` を返すと、その呼び出しでのプロンプトを無効にできます。質問は `setup` では決して行わず、遅延実行される `preRun` コールバックか action の中で行ってください。レンダラーが決まるまでの間、[`canPrompt()`](/ja/docs/modules/prompts#non-interactive-environments) は `false` を返します。
 
@@ -374,7 +375,7 @@ Environment:
 
 ## ビルドフック [#build-hooks]
 
-ビルドフックは `{ snapshot, scope }` を受け取ります。これは凍結済みのルート Command Snapshot 全体と、そのツリー内における拡張機能の [`scope`](/ja/docs/api/types#extensionscope) (`{ path, command }`) です。ビルドフックは、Crust に書き出させるファイルを返します。
+ビルドフックは、凍結済みのルート Command Snapshot 全体、そのツリー内における拡張機能の [`scope`](/ja/docs/api/types#extensionscope) (`{ path, command }`)、および `stderr` を受け取ります。スナップショットの準備が成功した後に表示するテキストの通知には `stderr(message)` を使用してください。このコールバックには、生の書き込みではなく、完結したメッセージを渡します。ビルドを失敗させるには、理由を添えて例外をスローしてください。ビルドフックは、Crust に書き出させるファイルを返します。
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts
@@ -388,8 +389,8 @@ Generated · my-cli
 ```
 
 - ファイルは拡張機能固有のディレクトリ (`acme-manifest/` など) の下に配置してください。トップレベルに直接置いたファイルは、ステージされたパッケージにコピーされません。
-- すべてのビルドフックは、同じ初期ルートスナップショットを受け取ります。ビルドフックはコマンドツリー内の配置ごとに 1 回実行されます。コマンド定義が複数回アタッチされている場合 (たとえば `.as()` を使用した場合) も同様です。
-- 同じ拡張機能が複数の配置で実行され、パスもバイト列も完全に同一の成果物を返した場合、Crust はそれを重複排除し、ファイルを 1 回だけ書き込みます。1 つの配置内でのパスの重複、同じパスでの内容の相違、大文字・小文字を区別しない比較での衝突、ファイルとディレクトリの重複のいずれかがある場合は、書き込み前にビルドが失敗します。
+- すべてのビルドフックは、同じ初期ルートスナップショットを受け取ります。ビルドフックはコマンドツリー内の配置場所ごとに 1 回実行されます。コマンド定義が複数回アタッチされている場合 (たとえば `.as()` を使用した場合) も同様です。
+- 同じ拡張機能が複数の配置場所で実行され、パスもバイト列も完全に同一の成果物を返した場合、Crust はそれを重複排除し、ファイルを 1 回だけ書き込みます。1 つの配置場所内でのパスの重複、同じパスでの内容の相違、大文字・小文字を区別しない比較での衝突、ファイルとディレクトリの重複のいずれかがある場合は、書き込み前にビルドが失敗します。
 
 [`ExtensionBuildContext`](/ja/docs/api/types#extensionbuildcontext) と [`BuildFile`](/ja/docs/api/types#buildfile) を参照してください。
 

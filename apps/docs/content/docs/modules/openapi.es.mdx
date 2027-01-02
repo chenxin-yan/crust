@@ -255,8 +255,10 @@ Los enums numéricos se mantienen como `number`/`integer` simples, y `minimum`/`
 Los comandos generados envían las solicitudes a través del cliente y heredan `baseUrl`, `.auth()`, la gestión de redirecciones y el reintento ante errores 401. Antes del envío:
 
 1. [`bind`](#overrides) calcula los valores una vez por solicitud para las entradas coincidentes (esas entradas no aparecen en la CLI).
-2. Los flags de los campos del cuerpo se combinan con `--request-body` y tienen prioridad sobre este. Además, se validan los campos del cuerpo obligatorios o con tipo de flag (error `VALIDATION` si no coinciden; los cuerpos opcionales vacíos se omiten).
-3. [`confirm`](#confirmation) se ejecuta después de la validación, así que las solicitudes no válidas nunca llegan a mostrar la pregunta.
+2. Los flags del cuerpo sobrescriben los campos de `--request-body`. Crust comprueba los campos obligatorios y con tipo de flag declarados en `properties` e informa de las discrepancias como `VALIDATION`. Solo omite un cuerpo opcional cuando no proporcionas ni un cuerpo ni valores de campo. `--request-body '{}'` envía un objeto vacío si supera la validación.
+3. [`confirm`](#confirmation) se ejecuta después de estas comprobaciones.
+
+En los cuerpos de tipo objeto, declara todos los campos obligatorios en `properties`. Los comandos generados pueden rechazar un objeto anulable que se pase como `null` o exigir un campo `readOnly` incluido en `required`. En esos casos, usa el cliente directamente.
 
 ### Salida [#output]
 
@@ -300,7 +302,9 @@ Configura `paginate` en `defineApi()` o en una sobrescritura de operación para 
 
 ### Colisiones y operaciones excluidas [#collisions-and-left-out-operations]
 
-Las operaciones que entran en conflicto con otra operación, con un comando `.add()`, con el comando/grupo `api` (cuando se establece `command: apiCommand`) o con las flags integradas (`--request-body`, `--paginate`) se omiten en tiempo de ejecución (aparecen marcadas como `[unavailable: …]` en `api --list`) y hacen que `crust build` falle hasta que se resuelvan:
+Una compilación validada con `crust build` rechaza las colisiones entre operaciones, comandos `.add()`, el comando o grupo opcional `api` y las flags integradas (`--request-body`, `--paginate`).
+
+Resuelve las colisiones **antes de ejecutar desde el código fuente**. Si dos operaciones se asignan a un mismo comando, la primera puede seguir ejecutándose. `api --list` marca las operaciones omitidas como `[unavailable: …]`.
 
 - Rutas de comando duplicadas: establece `group` o `name` (o `exclude: true` para sustituirlas intencionadamente por un comando `.add()`).
 - Colisiones de flags con `--request-body` o `--paginate`: cambia el nombre con `flagName` (o con `bind` cuando dos parámetros comparten nombre en la especificación).
@@ -317,13 +321,25 @@ Forma compartida para `.each(op)` y `.override({ [operationId]: … })`:
 
 - **Valores predeterminados y combinación:** en `.each()`, si se omite un campo o se devuelve `undefined`, se conserva el valor predeterminado. En `.override()`, `undefined` mantiene el valor de `.each()` (o el valor predeterminado si `.each()` también lo omite), mientras que un valor definido reemplaza por completo el campo de `.each()` (por ejemplo, `bind: {}` elimina las vinculaciones de reglas).
 - **Validación:** `.each()` debe ser síncrono y puro. Los nombres de parámetros desconocidos en `flagName`, `bind` o `positional` de `.each()` se ignoran; los nombres desconocidos en `.override()` hacen que `crust build` falle.
-- **Especificaciones desactualizadas:** las entradas de `.override()` pueden definir `expect: { method, path }` para que `crust build` falle si la operación cambia de ubicación.
+- **Especificaciones desactualizadas:** define `expect: { method, path }` en una entrada de `.override()` para que `crust build` falle si una operación generada cambia de ubicación. Una discrepancia no hace fallar la compilación si se trata de una operación excluida o de una que Crust omite porque no puede generar un comando.
 - **Ubicación de la entrada:** `positional` solo acepta nombres de parámetros (nunca campos del cuerpo); los posicionales obligatorios deben ir antes que los opcionales, y un parámetro de lista debe ir al final. `flagName` y `bind` aceptan nombres de parámetros y de campos de nivel superior del cuerpo (`bind` puede ser asíncrono y recibe `ctx`).
 - **Claves de paquetes:** las claves adicionales de los paquetes instalados (como `mcp` de [`@crustjs/mcp`](/es/docs/modules/mcp#the-mcp-key)) se copian en los metadatos del comando generado. Usa datos JSON para que las CLI compiladas las conserven.
 
 ## Qué comprueba `crust build` [#what-crust-build-checks]
 
-Cuando una CLI incluye `acme.command()`, `crust build` expande el servicio, comprueba los comandos generados y las sobrescrituras, y escribe en `<id>/` los datos de la especificación basada en archivos (las apps que usan `.extend(acme.extension)` de forma independiente no pasan por las comprobaciones de comandos generados, pero siguen escribiendo los datos de la especificación para `call()` y `api`):
+Cuando `crust build` se valida correctamente, muestra en stderr el número de operaciones de cada ubicación de `acme.command()`. Por ejemplo:
+
+```text
+OpenAPI · acme: 1 generated, 1 excluded by policy, 1 deprecated, 2 skipped
+  missing-operation-id (1): GET /unmapped has no operationId, so it gets no command
+    fix: Add a unique operationId to the operation in the spec
+  unsupported-body-type (1): POST /upload: the request body is multipart/form-data; only JSON bodies are generated
+    fix: Set `exclude: true` in its override, or write a command with the API client's `fetch()`
+```
+
+Crust cuenta cada método y ruta una sola vez. Las operaciones obsoletas omitidas se cuentan como obsoletas, aunque no tengan ID. Las demás operaciones que `.each()` o `.override()` dejan fuera se cuentan como excluidas. Una operación puede omitirse por varios motivos. Cada motivo indica el número de operaciones afectadas y un ejemplo con su solución. Ninguna de estas omisiones hace que falle la compilación.
+
+Usado de forma independiente, `.extend(acme.extension)` escribe los datos de la especificación basada en archivos para `call()` y `api` sin generar comandos ni informar de la cobertura.
 
 - **Documento no compatible** (`unsupported-version`): convierte la especificación a OpenAPI 3.0 o 3.1. Una sobrescritura de operación no puede solucionarlo.
 - **Colisiones de ID de artefactos:** si montas el mismo servicio varias veces, se reutilizan sus archivos `<id>/`; si varios servicios independientes basados en archivos comparten un `id`, `crust build` falla. Define `id`s distintos en `defineApi()`.
@@ -332,13 +348,13 @@ Cuando una CLI incluye `acme.command()`, `crust build` expande el servicio, comp
   - Nombres no válidos de comandos, grupos, argumentos o flags (`unusable-name`, `unflaggable-name`) u orden no válido de `positional` (`positional-order`)
   - Entradas o parámetros de `.override()` desconocidos u obsoletos (`override-unknown-operation`, `override-stale`, `override-unknown-param`)
   - `confirm` sin `.onConfirm()` (`confirm-without-handler`), o `paginate` en una sobrescritura aplicada a algo que no es un array/tupla (`paginate-needs-array`)
-- **Se omiten automáticamente:** compara `snapshot()` con los comandos esperados. Con `command: apiCommand`, `api --list` marca las operaciones no disponibles y `api <path>` sigue pudiendo acceder a los endpoints:
+- **Se omiten automáticamente:** con `command: apiCommand`, `api --list` marca las operaciones no disponibles y `api <path>` sigue pudiendo acceder a los endpoints:
   - `operationId` ausente o duplicado, o ninguna respuesta 2xx (`missing-operation-id`, `duplicate-operation-id`, `no-success-response`)
   - Entradas obligatorias no compatibles: cuerpo que no es JSON, parámetro de cookie, parámetro descrito con `content` o estilo/forma de parámetro no compatible (`unsupported-body-type`, `required-cookie-param`, `content-param`, `unsupported-param-style`)
 
 ## La superficie de la CLI en un test [#the-clis-surface-in-a-test]
 
-Usa [`snapshot(app)`](/es/docs/api/crust#snapshotapp) en los tests para revisar los cambios de la CLI cada vez que se actualice la especificación fijada:
+Para exigir comandos concretos, comprueba sus rutas en [`snapshot(app)`](/es/docs/api/crust#snapshotapp). El `expect` de una sobrescritura verifica la ruta HTTP, no si Crust generó el comando. Para revisar toda la CLI cuando cambie la especificación fijada, guarda una instantánea:
 
 <include lang="ts">../../../examples/modules/openapi-surface.ts#surface</include>
 

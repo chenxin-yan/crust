@@ -12,7 +12,7 @@ npm install @crustjs/auth
 
 Bun では `Bun.secrets` を使用します。Node.js で OS キーリングを使うには、`@napi-rs/keyring` を依存関係としてインストールしてください。Node.js 向けのランタイムパッケージでは、[`crust.external`](/ja/docs/guide/build-and-distribution#keep-dependencies-external) にも追加してください。[Node.js バイナリ](/ja/docs/guide/build-and-distribution#nodejs-binaries)はネイティブアドオンに対応していません。
 
-キーリングがない場合、新しいログイン情報が**平文で**保存されることがあります。暗号化を必須にするには `strict: true` を設定し、ユーザーに警告するには `onWarning` を使用してください。詳しくは[暗号化と OS キーリング](#encryption-and-the-os-keyring)を参照してください。
+キーリングがない場合、新しいログイン情報が**平文で**保存されることがあります。書き込み時の暗号化を必須にするには `strict: true` を設定し、ユーザーに警告するには `onWarning` を使用してください。詳しくは[暗号化と OS キーリング](#encryption-and-the-os-keyring)を参照してください。
 
 ## 簡単な例 [#quick-example]
 
@@ -30,13 +30,17 @@ Bun では `Bun.secrets` を使用します。Node.js で OS キーリングを�
 
 - `apiOrigins` は環境変数から読み込まず、必ずコード内で宣言してください。`baseUrl` を指定した場合、保存済みのトークンも `env` のトークンも、それらのオリジンに対してのみ返されます。`resource` (RFC 8707) はログイン時とリフレッシュ時に送信され、`apiOrigins` から導出されることはありません。
 - `env` が設定されていて空でない場合、`token()` はその値をトリムしてそのまま返し、保存・リフレッシュ・失効は行いません (ただし `baseUrl` と `apiOrigins` の照合は引き続き行われます) 。
-- `credentials.json` はアプリの[状態ディレクトリ](/ja/docs/modules/store#storage-paths)に保存されます。`strict: true` の場合、キーリングが利用できないと `CredentialKeyError` が発生します。
+- `credentials.json` はアプリの[状態ディレクトリ](/ja/docs/modules/store#storage-paths)に保存されます。`strict: true` の場合、トークンを平文で保存することになる書き込みは `CredentialKeyError` で失敗します。既存の平文トークンは引き続き読み取れます。
 
 <include lang="ts">../../../examples/modules/auth.ts#storage</include>
 
 ### サインイン [#signing-in]
 
-`auth.login(options)` はサーバーを検出し (検出結果はプロセスごとにキャッシュされます) 、ブラウザフローまたはデバイスフローを実行して、トークンを保存します。`flow: "auto"` (デフォルト) の場合は、[ログイン方法の選択](#choosing-a-login)に従ってフローを選び、結果が `"refuse"` のときは `LoginRequiresInteractionError` をスローします。サインインの待機中に別のログアウトやログインが確定した場合、このログインは `StaleCommitError` で失敗し、何も保存されません。
+`auth.login(options)` はサーバーを検出し、ブラウザフローまたはデバイスフローを実行して、トークンを保存します。検出結果はプロセスごとにキャッシュされます。デフォルトの [`flow: "auto"`](#choosing-a-login) では、結果が `"refuse"` のときに `LoginRequiresInteractionError` をスローします。
+
+検出後、`auth.login()` はプロフィールの状態を記録します。このログインがトークンを保存する前に、同じプロフィールに対して別のログインやログアウトが確定した場合、このログインは `StaleCommitError` で失敗します。検出中にサインアウトしても、保留中のログインが停止しない場合があります。
+
+1つのプロセス内で、同じ認証情報に対する最初のログインが開いている間に2つ目のログインを開始すると、`LoginInProgressError` がスローされます。
 
 <auto-type-table path="../../../../../packages/auth/src/types.ts" name="LoginOptions" />
 
@@ -315,6 +319,8 @@ Crust は `CredentialStoreCorruptError` を自動で修復しません。`create
 
 ## キャンセル [#cancellation]
 
-- **シグナルのサポート:** ネットワークやファイルI/Oを行う非同期メソッドはすべて `{ signal }` を受け取り (引数を取らない `status()` と `profiles.list()` を除く) 、中断されると `AbortError` で reject します。Crust コマンドの `ctx.signal` をそのまま渡してください。
-- **最初の書き込みの前と後:** 変更操作は、最初の書き込みが始まるまで (ロック待ちの間も含む) キャンセルできます。ただし、リフレッシュマーク、ログインのコミット、ログアウト時の削除、リセットといった書き込みがいったん始まると、その処理は最後まで実行されます。
-- **`logout()` の中断:** ローカルでの削除の後に中断した場合は、リモートでの失効処理だけがキャンセルされ、`remote: "unknown"` が報告されます。
+[action の `signal`](/ja/docs/guide/login) を `auth.token({ signal })` などの呼び出しに渡します。`status()` と `profiles.list()` は引数を取りません。
+
+- 保留中の読み取りは、キャンセル後でもキャッシュ済みのトークンを返すことがあります。トークンを使用する前に `signal.throwIfAborted()` で確認してください。
+- ロックの待機中はキャンセルできます。ただし、書き込み (リフレッシュのマーク、ログインのコミット、ログアウトによる削除、リセット) が始まると、完了まで実行されます。
+- ローカルでの削除後に `logout()` を中止した場合、キャンセルされるのはリモートでの失効のみで、`remote: "unknown"` が報告されます。

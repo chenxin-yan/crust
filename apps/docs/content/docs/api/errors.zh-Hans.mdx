@@ -1,6 +1,6 @@
 ---
 title: "错误"
-description: CrustError 错误码、结构化详情及错误边界行为。
+description: 定义应用错误、处理 CrustError 错误码并检查结构化详情。
 ---
 
 ## `CrustError` [#crusterror]
@@ -45,6 +45,19 @@ app.args({ name: "script", type: "string", required: true }).action(({ args, com
 
 - **命令路径：** 请传入该 action 的 `command`。若 `command` 来自当前运行的调用，`details.commandPath` 为路由路径，否则为 `[command.meta.name]`。
 
+## `defineError(code, make)` [#defineerrorcode-make]
+
+从 `crustjs` 导入 `defineError`，即可创建[类型化的应用错误](/zh-Hans/docs/guide/error-handling#define-error-classes)。调用返回的构造函数时需使用 `new`，并传入 `make` 的参数。每次定义都会创建一个独立的类，即使错误码相同也不例外。
+
+- **`code`：** 匹配 `/^[A-Za-z][\w.-]{0,63}$/` 的字符串字面量。错误码无效时，会在定义阶段抛出 `TypeError`。
+- **`make(...args)`：** 返回一个对象，其中包含字符串类型的 `message`，以及可选的 `details`、`exitCode` 和 `cause`。请为接受的参数标注类型；转发失败时，也要标注 `(cause: unknown)`。像 `(name = "config")` 这样的标量默认值可以自动推断类型。解构默认值则需写成 `({ name = "config" }: { name?: string } = {})`。如果缺少类型标注，TypeScript 可能会把必需参数推断为 `never`，或者拒绝默认值对象。
+- **`details`：** 一个 [JSON 对象](/zh-Hans/docs/modules/extensions/json#what-can-i-return)。构造函数会为其生成快照；如果值无法经 JSON 无损往返转换，则抛出 `TypeError`。
+- **`exitCode`：** 1 到 255 之间的整数 (默认值为 1) 。传入其他值时，构造函数会抛出 `RangeError`。
+
+实例是继承自 `Error` 的 `ApplicationError<Code, Details, ExitCode>`。配合构造函数使用 `instanceof`，即可收窄字面量 `code` 和推断出的 `details` 的类型 (省略时为 `undefined`) 。
+
+构造函数通过 [`errorDetails`](#errordetails) 暴露 `details`。`--json` 只会输出 `code`、`message` 以及存在的 `details`，绝不会输出 `cause` 或构造函数参数本身。使用外部 JSON 前请先校验：仅凭错误码匹配，并不能确保其 details 的类型结构正确。
+
 ## `errorDetails` [#errordetails]
 
 已注册的 Symbol `Symbol.for("crustjs.error.details")`。在非 `CrustError` 的 `Error` 上设置此键，即可附加可安全序列化为 JSON 的结构化详情，供以数据形式呈现错误的渲染器使用，例如 [`json()`](/zh-Hans/docs/modules/extensions/json#behavior)。
@@ -87,7 +100,9 @@ class ApiError extends Error {
 | `foreign-group-handle`                                                            | [`.group()`](/zh-Hans/docs/api/crust#grouptitle-block) 代码块返回的 handle 不是它所接收的那个                                                                                      |
 | `foreign-handle`                                                                  | 作为 Context 或 扩展 传给应用的值由另一份 `crustjs` 副本 (例如安装的第二个版本) 定义，或者根本不是 Context 或 扩展                                                                 |
 | `unowned-key`                                                                     | 定义中设置了 Core 不读取的键 (例如拼写错误或某个包添加的键) ，且该路径上没有任何已激活的 扩展 在该层面上[拥有](/zh-Hans/docs/guide/extensions#own-a-definition-key)该键            |
-| `root-only-extension`                                                             | 使用 `{ scope: "root" }` 创建或定义了 `.renderer()` 的 扩展 被注册在非根命令上                                                                                                     |
+| `renderer-scope`                                                                  | 扩展 调用了 `.renderer()`，但未声明 `{ scope: "root" }`                                                                                                                            |
+| `factory-scope-mismatch`                                                          | 扩展 工厂返回的 扩展 作用域与工厂不一致                                                                                                                                            |
+| `root-only-extension`                                                             | 使用 `{ scope: "root" }` 创建的 扩展 被注册在非根命令上                                                                                                                            |
 | `duplicate-id`                                                                    | [`.extend()`](/zh-Hans/docs/api/crust#extendextensions) 在同一命令上或沿祖先到后代的路径上多次注册了同一个 扩展 id (互不相交的兄弟子树可以复用 id)                                 |
 | `duplicate-renderer`, `duplicate-no-action`                                       | 应用中有多个 扩展 定义了 `.renderer()`，或同一命令路径上有多个 扩展 定义了 `.noAction()`                                                                                           |
 | `duplicate-owner`                                                                 | 两个 扩展 声明拥有同一个定义键，但并非两者都设置了 `shared: true`；或者某个 Context 名称在同一提供者层级和作用域中重复 (包括调用时的覆盖)                                          |

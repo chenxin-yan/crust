@@ -15,6 +15,7 @@ En estas páginas se documenta la API raíz de `crustjs`. Para la instalación y
 | [`defineArg(name, definition)`](/es/docs/api/types#defineflag-and-definearg)   | Definir un argumento posicional con nombre                                                                                                                                                                         |
 | [`defineFlag(definition)`](/es/docs/api/types#defineflag-and-definearg)        | Definir un flag reutilizable sin ampliar su tipo                                                                                                                                                                   |
 | [`declareResult<T>(jsonSchema?)`](/es/docs/api/crust#declareresulttjsonschema) | Declarar un tipo de resultado y un JSON Schema opcional sin validación en el entorno de ejecución                                                                                                                  |
+| [`defineDiagnostic(code, make)`](/es/docs/api/crust#definediagnosticcode-make) | Definir un aviso o advertencia tipado para enviar con `report`                                                                                                                                                     |
 | [`defineContext(name)`](/es/docs/api/types#contextbuilder)                     | Definir un Context y su función de inicialización                                                                                                                                                                  |
 | [`defineExtension(id, options?)`](/es/docs/api/types#extensionbuilder)         | Definir una extensión (con ámbito de subárbol por defecto, o `{ scope: "root" }` para un comportamiento exclusivo del punto de entrada y [metadatos de la raíz](/es/docs/guide/extensions#required-root-metadata)) |
 
@@ -41,6 +42,7 @@ En estas páginas se documenta la API raíz de `crustjs`. Para la instalación y
 
 | exportación                                                                       | Úsalo para                                                                           |
 | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [`defineError(code, make)`](/es/docs/api/errors#defineerrorcode-make)             | Definir un error de la aplicación con argumentos tipados y detalles públicos         |
 | [`CrustError`](/es/docs/api/errors)                                               | Informar un error del framework con un código estable y detalles tipados             |
 | [`unknownCommand(command, name)`](/es/docs/api/errors#unknowncommandcommand-name) | Crear un error `COMMAND_NOT_FOUND` para una palabra que la acción no puede gestionar |
 | [`errorDetails`](/es/docs/api/errors#errordetails)                                | Exponer detalles estructurados de errores a un renderer como `json()`                |

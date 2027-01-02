@@ -26,7 +26,7 @@ Llama a `spinner({ task })` para obtener un indicador vinculado a una tarea. Lla
 
 ### `spinner(options)` [#spinneroptions]
 
-`spinner({ task })` se resuelve con el resultado de la tarea. Si falla, imprime `✗ <message>` y la promesa se rechaza con el error de la tarea. En un [stream no interactivo](#non-interactive-behavior), solo aparece la línea final.
+`spinner({ task })` se resuelve con el resultado de la tarea. Si falla, imprime `✗ <message>` y la promesa se rechaza. En los [streams no interactivos](#non-interactive-behavior), solo aparece la línea final. Evita que las funciones `theme` personalizadas y `output.write()` lancen excepciones: un error al redibujar puede escaparse de la promesa de la tarea u ocultar el error de la tarea.
 
 <auto-type-table path="../../../../../packages/progress/src/spinner.ts" name="SpinnerOptions" />
 

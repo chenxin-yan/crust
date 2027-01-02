@@ -50,7 +50,7 @@ Error: Pass --approved under "acme billing"
 ```
 
 - **子树 (默认) ：** `.flags()`、贡献的命令、章节以及本地处理器属于挂载命令 (`billing` 或 `replica`) 。全局 flag、提供者默认值以及钩子会作用于 `invoice` 等后代命令，但不会作用于 `status` 等同级命令。
-- **仅限根级：** 对于面向整个 CLI 的策略和根元数据，请使用 `{ scope: "root" }`。定义了 [渲染器](#renderers) 的扩展会自动成为仅限根级的扩展。请将这些扩展安装在宿主上，以保持命令可复用。
+- **仅限根级：** 对于面向整个 CLI 的策略 (包括 [渲染器](#renderers) 和 [必需的根元数据](#required-root-metadata)) ，请使用 `{ scope: "root" }`。请将这些扩展安装在宿主上，以保持命令可复用。
 - **复用：** 同级分支可以共享同一个扩展 id，但同一条路径上不能包含它两次。请参阅 [挂载位置与冲突检查](/zh-Hans/docs/api/crust#extendextensions)。
 
 ## 在命令中使用扩展的 Context [#use-an-extensions-contexts-from-a-command]
@@ -98,7 +98,7 @@ nothing changed
   ../../../examples/guide/extensions-factory.ts
 </include>
 
-在传入的扩展上链式调用并返回结果，即可保留其 id。完整的接口约定请参阅 [`ExtensionBuilder` 和 `ExtensionFactory`](/zh-Hans/docs/api/types#extension-types)。
+在传入的扩展上链式调用并返回结果，即可保留其 id 和作用域。完整的接口约定请参阅 [`ExtensionBuilder` 和 `ExtensionFactory`](/zh-Hans/docs/api/types#extension-types)。
 
 ### Id 与构建器 [#ids-and-builders]
 
@@ -169,7 +169,8 @@ $ deploy
 deploying to the default region
 ```
 
-- 导入后，该键会在所有定义中获得类型，并原样传递到快照中，因此你的扩展无需类型转换即可读取 `flag.hint`。
+- 导入该包后，该键即可在整个 TypeScript 项目中使用，但这并不会安装扩展。Crust 会将该键原样传递到快照中，因此你的扩展无需类型转换即可读取 `flag.hint`。
+- 请在该命令或其祖先命令上安装所属扩展。你可以先定义子命令，再进行挂载。在调用 `execute()`、`run()`、`at()` 或 `snapshot()` 时，如果已知缺少所属扩展，TypeScript 会报错。安装在同级命令上的所属扩展不算数。
 - 自有键应保持可选，且仅由其所属扩展读取：扩展可以通过 [`bindText()` 或 `bindInput()`](#bind-values) 补全缺失的值，但绝不能改变给定值的解析方式或类型。
 
 有关验证器、共享所有权和保留名称规则，请参阅 [`ArgExtras`、`FlagExtras`、`ValueFlagExtras` 和 `CommandExtras`](/zh-Hans/docs/api/types#argextras-flagextras-valueflagextras-and-commandextras) 以及 [`.owns()`](/zh-Hans/docs/api/types#extensionbuilder)。
@@ -185,7 +186,7 @@ deploying to the default region
 | 钩子        | 运行时机                                                                                                                       | 适用场景                                                                                  |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | `setup`     | 该路径上的每次调用都会运行，由外向内执行 (同一作用域内按 `.extend()` 顺序) ；通过 `ctx.defer()` 注册清理操作                   | 处理颜色、日志级别等进程或子树设置                                                        |
-| `.handle()` | 传入对应 flag 时运行 (在作用域内) ；以 `handled` 结束本次调用                                                                  | 接管执行流程的 flag，例如 `--help`                                                        |
+| `.handle()` | 传入对应 标志 时运行 (在作用域内) ；以 `handled` 结束本次调用                                                                  | 接管执行流程的 flag，例如 `--help`                                                        |
 | `noAction`  | 既没有 action 也没有处理器时运行 (任一命令路径上最多只能有一个) ，在校验之后执行；纯命令组会跳过校验，但不会跳过该钩子         | 兜底处理，例如为命令组显示帮助                                                            |
 | `defaults`  | 在 action 之前运行，由内向外执行，位于 `setup` 之后、`preRun` 之前                                                             | 从配置文件或上次运行中读取的值；参见[提供已存储的值](#supply-stored-values)               |
 | `preRun`    | 在 action 之前由外向内运行。返回的回调会在所有 `preRun` 钩子之后运行，但仍在校验之前。                                         | 登录检查、弃用警告；在返回的回调中进行交互式提示                                          |
@@ -197,7 +198,7 @@ deploying to the default region
 
 - **初始化失败：** 如果外层扩展的 `setup` 抛出异常，后代作用域将永远不会被进入——`onError` 和 `postRun` 只会为失败的 setup 所在及其上层的作用域运行，`defer()` 注册的清理操作按 LIFO 顺序依次执行。
 - **路由或 argv 失败：** `onError` 会对匹配到的命令前缀上的扩展由外向内运行，但不会运行 `setup`，也不会获取 Context。
-- **扩展命令：** 扩展提供的命令 (例如 `help deploy`) 同样会触发 `preRun`。若要让某个命令绕过检查放行，请将 `command.extension` 与该扩展的 `id` 进行比对：
+- **扩展命令：** 扩展提供的命令 (例如 `help deploy`) 同样会触发 `preRun`。若要让某个命令绕过检查放行，请将 `command.extension` 与提供该命令的扩展的 `id` 进行比对。例如，即使帮助命令被重命名，`helpCommand.id` 仍能识别它；而 `help()` 提供的 `--help` 标志 会完全跳过 `preRun`：
 
 <include lang="ts" meta="title=&#x22;require-login.ts&#x22;">
   ../../../examples/guide/extensions-gate.ts
@@ -206,7 +207,7 @@ deploying to the default region
 [取消](/zh-Hans/docs/api/errors#cancellation)会跳过 `onError` 和渲染器的 `error`，但 `postRun` 仍能拿到失败的结果。
 
 <Callout type="warn">
-  钩子拿到的输入是**校验前的值**，而不是 schema 的输出结果。在校验之前读取拥有 flag 的 Context
+  钩子拿到的输入是**校验前的值**，而不是 schema 的输出结果。在校验之前读取拥有 标志 的 Context
   会被拒绝。纯命令组可能未经校验就进入 `noAction`。在 `postRun` 中读取此类 Context 之前， 请先确认
   action 已执行完成：已处理的 flag 和提前发生的失败同样可能跳过校验。
 </Callout>
@@ -295,13 +296,13 @@ Error: Missing required flag "--token". You can also:
 
 ### 渲染器 [#renderers]
 
-每个应用可以有一个根级扩展通过 `.renderer(select)` 返回 [`Renderer`](/zh-Hans/docs/api/types#renderer) (或返回 `undefined` 以保留 Core 的默认行为) ，从而控制 action 和 Context 输出的渲染方式：
+在调用 `.renderer(select)` 之前，请先在 `defineExtension()` 中声明 `{ scope: "root" }`。返回 [`Renderer`](/zh-Hans/docs/api/types#renderer) 即可控制 action 和 Context 输出的渲染方式，返回 `undefined` 则保留 Core 的默认行为：
 
 <include lang="ts" meta="title=&#x22;renderer.ts&#x22;">
   ../../../examples/guide/extensions-renderer.ts
 </include>
 
-设置 `.renderer()` 后，扩展会自动变为仅限根级使用——即使未指定 `{ scope: "root" }`，将其挂载到非根命令也会失败，并报告 `DEFINITION` (`root-only-extension`)。一个应用中最多只能有一个扩展设置 `.renderer()` (`duplicate-renderer`)。
+请将该扩展安装在应用根级上。一个应用中只能有一个扩展设置 `.renderer()`，即使其选择器有时会返回 `undefined` 也是如此。
 
 让渲染器返回 `interactive: false`，即可在本次调用中禁用交互式提示，[JSON](/zh-Hans/docs/modules/extensions/json) 就是这样做的。请在延迟执行的 `preRun` 回调或 action 中提问，切勿在 `setup` 中提问：在渲染器尚未选定时，[`canPrompt()`](/zh-Hans/docs/modules/prompts#non-interactive-environments) 会返回 `false`。
 
@@ -373,7 +374,7 @@ Environment:
 
 ## 构建钩子 [#build-hooks]
 
-构建钩子接收 `{ snapshot, scope }`，即完整且已冻结的根 Command Snapshot，以及该扩展在此命令树中的 [`scope`](/zh-Hans/docs/api/types#extensionscope) (`{ path, command }`) ，并返回由 Crust 写入的文件：
+构建钩子接收完整且已冻结的根 Command Snapshot、该扩展在此命令树中的 [`scope`](/zh-Hans/docs/api/types#extensionscope) (`{ path, command }`) ，以及 `stderr`。如需输出在快照准备成功后显示的文本提示，请使用 `stderr(message)`。此回调接收的是完整消息，而非原始写入内容。若要让构建失败，请抛出附带原因的错误。返回需要由 Crust 写入的文件：
 
 <include lang="ts" meta="title=&#x22;cli.ts&#x22;">
   ../../../examples/guide/extensions-build.ts

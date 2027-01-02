@@ -1,25 +1,19 @@
 ---
 title: 概要
-description: Crust で、人間にもエージェントにも使いやすい TypeScript CLI を構築しましょう。コマンドは一度定義するだけで、Bun でも Node.js でも実行できます。
+description: Bun または Node.js 向けの TypeScript CLI を構築しましょう。
 ---
 
-## Crust とは？ [#what-is-crust]
+## Crustとは？ [#what-is-crust]
 
-Crust は、Bun と Node.js でコマンドラインツールを構築するための TypeScript フレームワークです。コマンド、引数、フラグをコードで定義するだけで、Crust がコマンドラインを解析して action へルーティングし、action が受け取る値の型を推論します。
+TypeScriptでコマンドを定義するだけ。Crustが引数とフラグを解析し、型付きの値でactionを呼び出します。
 
-## なぜ Crust なのか？ [#why-crust]
+## Crust を選ぶ理由 [#why-crust]
 
-コマンド定義から、ヘルプ、シェル補完、マニュアルページを生成できます。action からデータを返せば、人向けのフォーマットは一度定義するだけで済み、スクリプトやエージェントはその結果を JSON として読み取れます。
-
-シェルにアクセスできるエージェントなら、CLI を直接実行できます。また、[エージェントスキル](/ja/docs/modules/skills)を生成したり、同じコマンドを [MCP ツール](/ja/docs/modules/mcp)として公開したりすることも可能です。
-
-`crustjs` を一度インストールすれば、`crustjs/extensions` などの[フレームワークのインポート](/ja/docs/modules#framework-modules)が使えます。ビルドの準備ができたら、`@crustjs/cli` を別途インストールしてください。スタイリングやプロンプトなどの[スタンドアロンライブラリ](/ja/docs/modules#standalone-libraries)は、フレームワークなしでも単体で使えます。
-
-コーディングエージェントを使っている場合は、プロジェクト内のパッケージに合わせたガイダンスを用意して、[エージェントをセットアップ](/ja/docs/agent-setup)しましょう。
+`.action()` からデータを返し、`.print()` で人が読みやすい形に整形できます。[`json()`](/ja/docs/modules/extensions/json) を登録すれば、スクリプト側では `--json` を指定して整形前のデータを受け取れます。
 
 ## 簡単な例 [#quick-example]
 
-このコマンドを `src/cli.ts` として保存してください。デフォルトでは、ファイルのサイズがテキストで出力されます。[`--json`](/ja/docs/modules/extensions/json) を指定すると、Crust は代わりに戻り値を出力します。プロジェクトのセットアップについては、[クイックスタート](/ja/docs/quick-start)をご覧ください。
+[`crustjs` をインストール](/ja/docs/quick-start#manual-setup)し、次のコードを `src/cli.ts` として保存してください。
 
 <include lang="ts" meta="title=&#x22;src/cli.ts&#x22; twoslash">
   ../../examples/landing/size.ts
@@ -37,24 +31,24 @@ $ bun run src/cli.ts message.txt --json
 
 - action の実行前に、[入力を宣言](/ja/docs/guide/arguments-and-flags)して[値を検証](/ja/docs/guide/values-and-validation)できます。
 - [Context](/ja/docs/guide/contexts) でリソースを共有したり、[拡張](/ja/docs/guide/extensions)で複数のコマンドにまたがる動作を追加したりできます。
+- 同じ[コマンド定義](/ja/docs/guide/commands)から、ヘルプ、シェル補完、man ページを生成できます。
+- CLI を実行するための[スキル](/ja/docs/modules/skills)をエージェントに提供したり、シェルを介さずに使える [MCP ツール](/ja/docs/modules/mcp)を公開したりできます。
 - テキストレイアウト、プロンプト、progress、フルスクリーンアプリ向けの[ターミナルライブラリ](/ja/docs/modules#standalone-libraries)から必要なものを選べます。
 - 型付きの結果、シェル出力、インタラクティブセッションを[テスト](/ja/docs/guide/testing)できます。
-- インストール済みのランタイム向けのパッケージとして、またはスタンドアロンバイナリとして[配布](/ja/docs/guide/build-and-distribution)できます。
+- `@crustjs/cli` を使って、ランタイムパッケージまたはスタンドアロンバイナリとして[配布](/ja/docs/guide/build-and-distribution)できます。
 
 ## 次のステップ [#next-steps]
+
+[コーディングエージェントをセットアップする](/ja/docs/agent-setup)か、次のガイドから始めてみよう：
 
 <Cards>
   <Card title="クイックスタート" description="最初の CLI を作って動かしてみよう" href="/ja/docs/quick-start" />
 
-<Card
-  title="ガイド"
-  description="コマンド、引数、フラグなどの定義方法を学ぼう"
-  href="/ja/docs/guide"
-/>
+<Card title="ガイド" description="コマンド、引数、フラグを追加しよう" href="/ja/docs/guide" />
 
 <Card
   title="モジュール"
-  description="自由に組み合わせられるモジュールのエコシステムを探ってみよう"
+  description="拡張やスタンドアロンライブラリを選ぼう"
   href="/ja/docs/modules"
 />
 

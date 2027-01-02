@@ -42,18 +42,23 @@ Global options:
   -h, --help                   Show help
 ```
 
-`help()` はルート専用 (`{ scope: "root" }`) なので、アプリケーションのルートに登録してください。`-h` を予約し、すべてのコマンドに `--help` を追加します。この例では、`my-cli help deploy` と `my-cli deploy --help` は同じ内容を出力します。
+どちらか一方、または両方の拡張機能をアプリケーションのルートに登録してください。
+
+- `help()` は、すべてのコマンドに `-h` と `--help` を追加し、action を持たないコマンドに対してはヘルプを表示します。
+- `helpCommand()` は、フラグを追加せずに `help [command...]` を追加します。
+
+両方を登録すると、`my-cli help deploy` と `my-cli deploy --help` は同じ内容を出力します。
 
 ## オプション [#options]
+
+### `help(options?)` [#helpoptions]
 
 <auto-type-table
   path="../../../../../../packages/crustjs/src/extensions/help.ts"
   name="HelpOptions"
 />
 
-`command: helpCommand` を渡すと、`help [command...]` が追加されます。`--help` とは異なり、このコマンドは [`preRun` フック](/ja/docs/guide/extensions#hooks)を実行します。ヘルプテキストを戻り値として返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) ではそれを `result` として受け取れ、[`--json`](/ja/docs/modules/extensions/json) を指定した場合は 1 つの JSON 文字列として出力されます。
-
-`onUnknownCommand: true` を設定すると、不明なコマンドのエラーの後に、親コマンドのヘルプが stderr に出力されます。終了コードは `2` のままです。
+`help({ onUnknownCommand: true })` を使用すると、不明なコマンドのエラーの後に、親コマンドのヘルプが stderr に出力されます。終了コードは `2` のままです。
 
 ```sh
 $ my-cli db migrat
@@ -65,9 +70,18 @@ my-cli db - Manage the database
 
 この候補は、[`didYouMean()`](/ja/docs/modules/extensions/did-you-mean) がインストールされている場合に表示されます。[`--json`](/ja/docs/modules/extensions/json) を指定している場合は、代わりに JSON 形式のエラーが出力されます。
 
+### `helpCommand(options?)` [#helpcommandoptions]
+
+<auto-type-table
+  path="../../../../../../packages/crustjs/src/extensions/help.ts"
+  name="HelpCommandOptions"
+/>
+
+`helpCommand({ commandName: "guide" })` を使うと、コマンド名を変更できます。`--help` とは異なり、このコマンドは [`preRun` フック](/ja/docs/guide/extensions#hooks)を実行します。ヘルプテキストを戻り値として返すため、[`run()`](/ja/docs/api/crust#runapp-path-input-options) ではそれを `result` として受け取れ、[`--json`](/ja/docs/modules/extensions/json) を指定した場合は 1 つの JSON 文字列として出力されます。
+
 ## 動作 [#behavior]
 
-action を持たないコマンドは、フラグのハンドラーが処理を引き継がない限り、入力チェックを通過した時点でヘルプを表示します。名前の後に何も入力されていないグループは入力チェックを省略するため、必須フラグが不足していてもヘルプを表示します。
+`help()` がインストールされている場合、action を持たないコマンドは、フラグのハンドラーが処理を引き継がない限り、入力チェックを通過した時点でヘルプを表示します。名前の後に何も入力されていないグループは入力チェックを省略するため、必須フラグが不足していてもヘルプを表示します。
 
 ### 優先順位と解析エラー [#precedence-and-parse-errors]
 
@@ -107,7 +121,7 @@ const documentedApp = defineCommand("my-cli", {
 });
 ```
 
-セクションの `only` または `except` リストに `help` を指定すると、そのセクションをヘルプ出力に含めたり、ヘルプ出力から除外したりできます。詳しくは[セクションコンシューマー](/ja/docs/guide/extensions#section-consumers)を参照してください。
+セクションの `only` または `except` リストに `help` を指定すると、`--help` とヘルプコマンドの両方を制御できます。`helpCommand()` のみをインストールしている場合、フィルターで `help` を参照すると、フラグのハンドラーは登録されないものの、バンドルには含まれてしまいます。このコードを含めないようにするには、[セクションコンシューマーの ID](/ja/docs/guide/extensions#section-consumers) を直接指定してください (`only: ["crust:help"]` または `except: ["crust:help"]`) 。
 
 ## `renderHelp` [#renderhelp]
 

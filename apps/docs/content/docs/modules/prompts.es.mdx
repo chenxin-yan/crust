@@ -22,11 +22,11 @@ Los prompts integrados devuelven el valor introducido. `input()` y `password()` 
 ✓ Project name? crust-app
 ```
 
-## Prompts [#prompts]
+## Preguntas [#prompts]
 
-Las funciones de prompt aceptan `(options, io?)`, y `input()`, `password()` y `editor()` permiten omitir `options`. Los prompts de selección conservan los tipos literales de los valores de las opciones y aceptan cadenas simples u objetos `{ label, value }` (los valores que no sean cadenas deben usar `{ label, value }`).
+Las funciones de pregunta aceptan `(options, io?)`, y `input()`, `password()` y `editor()` permiten omitir `options`. Las preguntas de selección conservan los tipos literales de los valores de las opciones y aceptan cadenas simples u objetos `{ label, value }` (los valores que no sean cadenas deben usar `{ label, value }`).
 
-Las teclas que se escriben por adelantado se almacenan en un búfer para los siguientes prompts de la misma entrada (así, al pegar `my-app⏎n⏎` se responden dos prompts seguidos, y Ctrl+C o Ctrl+D cancelan el prompt al que van dirigidas). Si se cancela un prompt, se descarta el resto del texto pegado para que una pregunta posterior no pueda usar esas respuestas.
+Las preguntas de la misma entrada comparten las pulsaciones de teclas almacenadas en el búfer. Ctrl+C o Ctrl+D cancelan la pregunta activa y descartan el resto del texto pegado. Evita pegar varias respuestas en las confirmaciones: en los streams que envían tanto CR como LF, la segunda tecla puede aceptar el siguiente valor predeterminado.
 
 ### `input(options?, io?)` [#inputoptions-io]
 
@@ -195,14 +195,14 @@ Dentro de un comando de Crust, la invocación proporciona `signal`. Ctrl+C, `SIG
 
 El ámbito implícito de `withTerminalIO()` se comparte con `@crustjs/progress`.
 
-## Preguntas personalizadas [#custom-prompts]
+## Prompts personalizados [#custom-prompts]
 
 <include lang="ts">../../../examples/modules/prompts.ts#custom</include>
 
-`runPrompt()` se encarga del renderizado, la entrada, el envío, la cancelación (Ctrl+C, Ctrl+D, el fin de la entrada y la `signal` resuelta), el redibujado al cambiar de tamaño y la combinación de temas. Haz que tu pregunta acepte `(options, io?)` y reenvíe `io` a `runPrompt()` para que quienes la llamen y las pruebas puedan inyectar streams. Los callbacks opcionales `renderSubmitted` y `renderCancelled` dibujan los estados finales; sin ellos, el último fotograma se queda en pantalla.
+`runPrompt()` se encarga del renderizado, la entrada, el envío, la cancelación (Ctrl+C, Ctrl+D, el fin de la entrada y la `signal` resuelta), el redibujado al cambiar de tamaño y la combinación de temas. Haz que tu prompt acepte `(options, io?)` y reenvíe `io` a `runPrompt()` para que quienes lo llamen y las pruebas puedan inyectar streams. Los callbacks opcionales `renderSubmitted` y `renderCancelled` dibujan los estados finales; sin ellos, el último fotograma se queda en pantalla.
 
-- Un mismo stream de entrada o de salida solo puede usarlo una pregunta a la vez.
-- Los errores de renderizado, de gestión de teclas y de salida hacen que la promesa se rechace después de la fase de limpieza. Si la limpieza también falla, un `SuppressedError` contiene el fallo original en `suppressed` y el fallo de la limpieza en `error`.
+- Un mismo stream de entrada o de salida solo puede usarlo un prompt a la vez.
+- Los errores de renderizado, de gestión de teclas y de escritura síncrona hacen que la promesa se rechace después de la fase de limpieza. Los eventos `error` asíncronos de los streams de salida personalizados debes gestionarlos tú. Si la limpieza también falla, un `SuppressedError` contiene el fallo original en `suppressed` y el fallo de la limpieza en `error`.
 - `handleTextEdit()` permite editar con cursor y devuelve `null` para las teclas que no gestiona. La raíz también exporta los helpers de coincidencia aproximada, renderizado de listas, formato y glifos; consulta [`index.ts`](https://github.com/chenxin-yan/crust/blob/main/packages/prompts/src/index.ts).
 
 ### Probar preguntas personalizadas [#testing-custom-prompts]

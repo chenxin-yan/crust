@@ -1,6 +1,6 @@
 {
   "title": "Crust - Framework de CLI en TypeScript",
   "siteName": "Framework de CLI Crust",
-  "description": "Define comandos una sola vez en TypeScript. Añade skills para agentes o herramientas MCP cuando las necesites.",
+  "description": "Define comandos una sola vez en TypeScript para Node.js o Bun. Añade skills para agentes o herramientas MCP cuando las necesites.",
   "roadmap": "Hoja de ruta"
 }

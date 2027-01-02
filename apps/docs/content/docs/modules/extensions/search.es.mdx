@@ -3,7 +3,7 @@ title: Búsqueda
 description: Encuentra los comandos adecuados para una tarea, pensado para agentes que trabajan con CLI de gran tamaño.
 ---
 
-`--llms` muestra todos los comandos visibles, una lista que ya no cabe en el contexto de un agente cuando una CLI tiene cientos de comandos, como ocurre con las generadas a partir de una especificación OpenAPI. `search()` añade un comando que devuelve solo los pocos que corresponden a una tarea.
+Usa `search()` para encontrar comandos según la tarea. Para ver la lista completa, registra [`schema()`](/es/docs/modules/extensions/schema#--llms) y ejecuta `my-cli --llms`.
 
 ## Uso [#usage]
 
@@ -49,7 +49,7 @@ Clasifica cada comando visible según las palabras de la tarea (entre comillas o
 
 El índice abarca todos los comandos visibles, incluidos los comandos de grupo y los que aportan las extensiones (como el propio `search`). Los comandos ocultos y todo lo que dependa de ellos quedan excluidos. Si una tarea no tiene coincidencias, se imprime `No command matches "<task>".` y se devuelve `[]`, con el código de salida `0`.
 
-El comando declara un schema [`.result()`](/es/docs/api/crust#resultschema) y devuelve las coincidencias, de modo que [`run()`](/es/docs/api/crust#runapp-path-input-options) las recibe en `outcome.result` y, con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array JSON:
+Con [`json()`](/es/docs/modules/extensions/json), `--json` imprime solo el array. Usa [`run()`](/es/docs/api/crust#runapp-path-input-options) para leer las [coincidencias tipadas](/es/docs/api/crust#resultschema) en el código:
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 

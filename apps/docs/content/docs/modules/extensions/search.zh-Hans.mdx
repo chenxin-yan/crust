@@ -3,7 +3,7 @@ title: 搜索
 description: 为使用大型 CLI 的智能体查找与任务匹配的命令。
 ---
 
-`--llms` 会列出所有可见命令。但当 CLI 拥有数百个命令时 (例如根据 OpenAPI 规范生成的 CLI) ，这份列表就会超出智能体的上下文容量。`search()` 会添加一个命令，只返回与任务匹配的少数几个命令。
+使用 `search()` 按任务查找命令。如需完整列表，请注册 [`schema()`](/zh-Hans/docs/modules/extensions/schema#--llms) 并运行 `my-cli --llms`。
 
 ## 用法 [#usage]
 
@@ -47,9 +47,9 @@ defineCommand("my-cli").extend(search({ commandName: "find" }));
 - `description`：命令的描述 (如果有) ；
 - `hasAction`：若命令仅用于归组子命令，则为 `false`。
 
-索引涵盖所有可见命令，包括分组命令以及由 Extensions 提供的命令 (例如 `search` 本身) 。隐藏命令及其下的所有内容均不在索引范围内。如果任务没有匹配到任何命令，则输出 `No command matches "<task>".` 并返回 `[]`，退出码为 `0`。
+索引涵盖所有可见命令，包括分组命令以及由 扩展 提供的命令 (例如 `search` 本身) 。隐藏命令及其下的所有内容均不在索引范围内。如果任务没有匹配到任何命令，则输出 `No command matches "<task>".` 并返回 `[]`，退出码为 `0`。
 
-该命令声明了 [`.result()`](/zh-Hans/docs/api/crust#resultschema) schema 并返回匹配结果，因此 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options) 会在 `outcome.result` 中获得这些匹配项；配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 只输出 JSON 数组：
+配合 [`json()`](/zh-Hans/docs/modules/extensions/json) 使用时，`--json` 只输出该数组。如需在代码中读取[带类型的匹配结果](/zh-Hans/docs/api/crust#resultschema)，请使用 [`run()`](/zh-Hans/docs/api/crust#runapp-path-input-options)：
 
 <include lang="ts">../../../../examples/modules/extensions/search.ts#run</include>
 
